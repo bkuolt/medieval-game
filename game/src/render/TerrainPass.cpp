@@ -302,6 +302,11 @@ void TerrainPass::Render(bgl::rhi::RenderPassEncoder& pass,
         return;
     }
 
+    if (terrain.IsHeightDirty()) {
+        BuildChunkMeshes(terrain);
+        terrain.ClearHeightDirty();
+    }
+
     if (terrain.IsSplatmapDirty()) {
         device_->WriteTexture(
             {.texture = splatTex_.texture.Get(), .mipLevel = 0},

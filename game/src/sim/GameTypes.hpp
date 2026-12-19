@@ -53,6 +53,9 @@ enum class BuildToolKind : uint8_t {
     RoadCobble,
     Fence,
     StoneWall,
+    SculptRaise,
+    SculptLower,
+    SculptFlatten,
     Demolish
 };
 

@@ -147,10 +147,13 @@ bgl::core::Result<void> GameHud::Initialize(bgl::rhi::Device* device, bgl::rhi::
     addBuildBtn(2, "Schmiede", "blacksmith", "Erz + Kohle -> Werkzeug (+25% Tempo)");
     addBuildBtn(2, "Lagerhaus", "warehouse", "Logistik-Puffer");
 
-    // Tab 3: Roads, Deco & Demolish
+    // Tab 3: Roads, Sculpting, Deco & Demolish
     tabContainers_[3].AddButton("Auswahl", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::Select, ""); });
     tabContainers_[3].AddButton("Erdweg", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::RoadDirt, ""); });
     tabContainers_[3].AddButton("Kopfstein", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::RoadCobble, ""); });
+    tabContainers_[3].AddButton("Hügel +", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::SculptRaise, ""); });
+    tabContainers_[3].AddButton("Tal -", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::SculptLower, ""); });
+    tabContainers_[3].AddButton("Ebnen", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::SculptFlatten, ""); });
     tabContainers_[3].AddButton("Zaun", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::Fence, "fence_segment"); });
     tabContainers_[3].AddButton("Mauer", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::StoneWall, "stone_wall_segment"); });
     addBuildBtn(3, "Laterne", "lantern_post", "Warmes Licht bei Nacht/Regen");
@@ -283,6 +286,9 @@ void GameHud::Sync(const sim::UiSnapshot& snap, const glm::mat4& viewProj, uint3
             modeBadge_.SetText("Kopfstein ziehen [LMB-Drag] · [RMB] Abbruch");
         } else if (snap.tool == sim::BuildToolKind::Demolish) {
             modeBadge_.SetText("Abriss-Modus: Gebäude anklicken [RMB] Abbruch");
+        } else if (snap.tool == sim::BuildToolKind::SculptRaise || snap.tool == sim::BuildToolKind::SculptLower ||
+                   snap.tool == sim::BuildToolKind::SculptFlatten) {
+            modeBadge_.SetText("Landschaft formen [LMB] · Speichern mit [F5] · [RMB] Abbruch");
         } else {
             modeBadge_.SetText("Ziehen [LMB-Drag] · [RMB] Abbruch");
         }

@@ -599,6 +599,7 @@ std::string SettlementWorld::SerializeJson() const {
         }
     }
     root["roads"] = roadsArr;
+    root["landscape"] = nlohmann::json::parse(terrain_.SerializeLandscapeJson());
 
     return root.dump(2);
 }
@@ -610,6 +611,9 @@ bgl::core::Result<void> SettlementWorld::DeserializeJson(std::string_view jsonTe
     }
 
     terrain_.Initialize();
+    if (root.contains("landscape") && root["landscape"].is_object()) {
+        (void)terrain_.DeserializeLandscapeJson(root["landscape"].dump());
+    }
     navGrid_.InitFromTerrain(terrain_);
     buildings_.clear();
     villagers_.clear();

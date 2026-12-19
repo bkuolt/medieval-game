@@ -156,6 +156,40 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device,
             indices.push_back(i11);
         }
     }
+    // Also append a disk/grid covering the western village pond at (-28, 8)
+    constexpr int kPondSegs{20};
+    constexpr float kPondRadius{9.0f};
+    const uint32_t pondBaseVert{static_cast<uint32_t>(verts.size())};
+    for (int iz{0}; iz <= kPondSegs; ++iz) {
+        const float v{static_cast<float>(iz) / static_cast<float>(kPondSegs)};
+        const float wz{8.0f + (v * 2.0f - 1.0f) * kPondRadius};
+        for (int ix{0}; ix <= kPondSegs; ++ix) {
+            const float u{static_cast<float>(ix) / static_cast<float>(kPondSegs)};
+            const float wx{-28.0f + (u * 2.0f - 1.0f) * kPondRadius};
+            const float bedDepth{std::max(0.0f, sim::TerrainWorld::kWaterLevel - terrain.HeightAt(wx, wz))};
+            bgl::core::Vertex vert{};
+            vert.position = {wx, sim::TerrainWorld::kWaterLevel, wz};
+            vert.normal = {0.0f, 1.0f, 0.0f};
+            vert.tangent = {bedDepth, 0.0f, 0.0f, 1.0f};
+            vert.uv = {u, v};
+            verts.push_back(vert);
+        }
+    }
+    constexpr int kPondStride{kPondSegs + 1};
+    for (int iz{0}; iz < kPondSegs; ++iz) {
+        for (int ix{0}; ix < kPondSegs; ++ix) {
+            const uint32_t i00{pondBaseVert + static_cast<uint32_t>(iz * kPondStride + ix)};
+            const uint32_t i10{i00 + 1u};
+            const uint32_t i01{i00 + static_cast<uint32_t>(kPondStride)};
+            const uint32_t i11{i01 + 1u};
+            indices.push_back(i00);
+            indices.push_back(i01);
+            indices.push_back(i10);
+            indices.push_back(i10);
+            indices.push_back(i01);
+            indices.push_back(i11);
+        }
+    }
     indexCount_ = static_cast<uint32_t>(indices.size());
 
     auto vb{device_->CreateBuffer({

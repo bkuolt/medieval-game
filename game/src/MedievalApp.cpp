@@ -478,6 +478,21 @@ void MedievalApp::HandleToolInteraction(const sim::RtsInputState& in) {
         return;
     }
 
+    if (world_.tool == sim::BuildToolKind::SculptRaise || world_.tool == sim::BuildToolKind::SculptLower ||
+        world_.tool == sim::BuildToolKind::SculptFlatten) {
+        if (ghostNode_) ghostNode_->scale = glm::vec3{0.0f};
+        if (in.lmbDown) {
+            if (world_.tool == sim::BuildToolKind::SculptRaise) {
+                world_.GetTerrain().SculptHeight(hoverGrid_.x, hoverGrid_.y, 5, 0.08f);
+            } else if (world_.tool == sim::BuildToolKind::SculptLower) {
+                world_.GetTerrain().SculptHeight(hoverGrid_.x, hoverGrid_.y, 5, -0.08f);
+            } else {
+                world_.GetTerrain().FlattenHeight(hoverGrid_.x, hoverGrid_.y, 5);
+            }
+        }
+        return;
+    }
+
     if (world_.tool == sim::BuildToolKind::Fence || world_.tool == sim::BuildToolKind::StoneWall) {
         if (ghostNode_) ghostNode_->scale = glm::vec3{0.0f};
         if (in.lmbClicked) {

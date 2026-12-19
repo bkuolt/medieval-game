@@ -42,4 +42,16 @@ TEST(TerrainWorldTest, PaintRoadMarksSplatmapDirtyAndUpdatesDirtChannel) {
     EXPECT_GT(splat[idx + 1], 180u);
 }
 
+TEST(TerrainWorldTest, SculptAndLandscapeSaveLoadRoundTrip) {
+    TerrainWorld terrain{};
+    const float before{terrain.HeightAt(20.0f, 20.0f)};
+    terrain.SculptHeight(128 + 20, 128 + 20, 4, 2.5f);
+    EXPECT_GT(terrain.HeightAt(20.0f, 20.0f), before + 1.5f);
+
+    const std::string json{terrain.SerializeLandscapeJson()};
+    TerrainWorld loaded{};
+    ASSERT_TRUE(loaded.DeserializeLandscapeJson(json).has_value());
+    EXPECT_NEAR(loaded.HeightAt(20.0f, 20.0f), terrain.HeightAt(20.0f, 20.0f), 0.01f);
+}
+
 } // namespace
