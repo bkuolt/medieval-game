@@ -1,6 +1,6 @@
 /**
  * @file MedievalApp.cpp
- * @brief Full v0.2 interactive settlement runtime (52 assets, 5 chains, A* tools, HUD, Save/Load, 3D audio).
+ * @brief Interactive settlement runtime v0.4 (HDR bloom, water, relief, crossfade anims, icon HUD, 5 foods, DualSense).
  */
 #include "MedievalApp.hpp"
 #include "core/Log.hpp"
@@ -31,6 +31,29 @@ std::filesystem::path ResolveShaderDirectory() {
     if (fs::exists(parent))
         return parent;
     return direct;
+}
+
+void ToggleFollowVillager(sim::SettlementWorld& world) {
+    world.followVillager = !world.followVillager;
+    if (world.followVillager && !world.selectedVillagerId && !world.GetVillagers().empty()) {
+        world.selectedVillagerId = world.GetVillagers().front().id;
+    }
+}
+
+void UpdateEveningLanterns(bgl::scene::Scene& scene, float timeOfDay) {
+    float eveningFactor{0.0f};
+    if (timeOfDay >= 17.0f) {
+        eveningFactor = std::clamp((timeOfDay - 17.0f) / 2.0f, 0.0f, 1.0f);
+    } else if (timeOfDay <= 7.0f) {
+        eveningFactor = std::clamp((7.0f - timeOfDay) / 2.0f, 0.0f, 1.0f);
+    }
+    const float range{eveningFactor > 0.01f ? 10.0f : 0.001f};
+    for (auto& pl : scene.lights) {
+        if (pl.name == "lantern_light") {
+            pl.intensity = 4.5f * eveningFactor;
+            pl.range = range;
+        }
+    }
 }
 
 std::string ReadFileText(std::string_view relPath) {
@@ -307,7 +330,7 @@ void MedievalApp::RebuildSceneFromWorld() {
         }
     }
 
-    BGL_LOG_INFO("V0.2 world scene ready ({} buildings, {} villagers, {} animals, {} primitives).",
+    BGL_LOG_INFO("V0.4 world scene ready ({} buildings, {} villagers, {} animals, {} primitives).",
                  world_.GetBuildings().size(), world_.GetVillagers().size(), world_.GetAnimals().size(),
                  totalPrimitives_);
 }
@@ -509,21 +532,7 @@ void MedievalApp::SyncSceneVisuals(float dt) {
         }
     }
 
-    // Dynamic evening lantern scaling (disable point lights during bright daytime)
-    {
-        float eveningFactor{0.0f};
-        if (world_.timeOfDay >= 17.0f) {
-            eveningFactor = std::clamp((world_.timeOfDay - 17.0f) / 2.0f, 0.0f, 1.0f);
-        } else if (world_.timeOfDay <= 7.0f) {
-            eveningFactor = std::clamp((7.0f - world_.timeOfDay) / 2.0f, 0.0f, 1.0f);
-        }
-        for (auto& pl : activeScene_->lights) {
-            if (pl.name == "lantern_light") {
-                pl.intensity = 4.5f * eveningFactor;
-                pl.range = eveningFactor > 0.01f ? 10.0f : 0.001f;
-            }
-        }
-    }
+    UpdateEveningLanterns(*activeScene_, world_.timeOfDay);
 
     if (sceneTopologyChanged) {
         activeScene_->Update();
@@ -935,12 +944,9 @@ void MedievalApp::PollInput(sim::RtsInputState& outInput) {
                     hud_.TogglePhotoMode();
                 else if (sym == SDLK_x)
                     world_.tool = sim::BuildToolKind::Demolish;
-                else if (sym == SDLK_f) {
-                    world_.followVillager = !world_.followVillager;
-                    if (world_.followVillager && !world_.selectedVillagerId && !world_.GetVillagers().empty()) {
-                        world_.selectedVillagerId = world_.GetVillagers().front().id;
-                    }
-                } else if (sym == SDLK_F5)
+                else if (sym == SDLK_f)
+                    ToggleFollowVillager(world_);
+                else if (sym == SDLK_F5)
                     SaveWorldToDisk();
                 else if (sym == SDLK_F9)
                     LoadWorldFromDisk();
@@ -1001,12 +1007,8 @@ void MedievalApp::PollInput(sim::RtsInputState& outInput) {
             outInput.buildMenuPressed = true;
         if (pad.buttonStart && !prevPadState_.buttonStart)
             outInput.pausePressed = true;
-        if (pad.leftStickBtn && !prevPadState_.leftStickBtn) {
-            world_.followVillager = !world_.followVillager;
-            if (world_.followVillager && !world_.selectedVillagerId && !world_.GetVillagers().empty()) {
-                world_.selectedVillagerId = world_.GetVillagers().front().id;
-            }
-        }
+        if (pad.leftStickBtn && !prevPadState_.leftStickBtn)
+            ToggleFollowVillager(world_);
         if (pad.dpadUp && !prevPadState_.dpadUp)
             world_.gameSpeed = std::min<uint8_t>(3, world_.gameSpeed + 1);
         if (pad.dpadDown && !prevPadState_.dpadDown)

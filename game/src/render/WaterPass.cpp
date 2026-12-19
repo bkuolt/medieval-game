@@ -13,6 +13,38 @@
 
 namespace medieval::render {
 
+namespace {
+
+void AppendWaterVertex(std::vector<bgl::core::Vertex>& verts, float wx, float waterY, float wz, float bedDepth,
+                       glm::vec2 flow, float cascade, float u, float v) {
+    bgl::core::Vertex vert{};
+    vert.position = {wx, waterY, wz};
+    vert.normal = {0.0f, 1.0f, 0.0f};
+    vert.tangent = {bedDepth, flow.x, flow.y, cascade};
+    vert.uv = {u, v};
+    verts.push_back(vert);
+}
+
+void AppendQuadGridIndices(std::vector<uint32_t>& indices, uint32_t baseVert, int segsX, int segsZ) {
+    const int stride{segsX + 1};
+    for (int iz{0}; iz < segsZ; ++iz) {
+        for (int ix{0}; ix < segsX; ++ix) {
+            const uint32_t i00{baseVert + static_cast<uint32_t>(iz * stride + ix)};
+            const uint32_t i10{i00 + 1u};
+            const uint32_t i01{i00 + static_cast<uint32_t>(stride)};
+            const uint32_t i11{i01 + 1u};
+            indices.push_back(i00);
+            indices.push_back(i01);
+            indices.push_back(i10);
+            indices.push_back(i10);
+            indices.push_back(i01);
+            indices.push_back(i11);
+        }
+    }
+}
+
+} // namespace
+
 WaterPass::~WaterPass() {
     Shutdown();
 }
@@ -130,33 +162,14 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
             const float bedDepth{std::max(0.0f, sim::TerrainWorld::kWaterLevel - terrain.HeightAt(wx, wz))};
             const float dzdx{sim::RiverCenterZ(wx + 0.5f) - sim::RiverCenterZ(wx - 0.5f)};
             const glm::vec2 flow{glm::normalize(glm::vec2{1.0f, dzdx})};
-
-            bgl::core::Vertex vert{};
-            vert.position = {wx, sim::TerrainWorld::kWaterLevel, wz};
-            vert.normal = {0.0f, 1.0f, 0.0f};
-            vert.tangent = {bedDepth, flow.x, flow.y, 0.0f};
-            vert.uv = {u, v};
-            verts.push_back(vert);
+            AppendWaterVertex(verts, wx, sim::TerrainWorld::kWaterLevel, wz, bedDepth, flow, 0.0f, u, v);
         }
     }
 
     std::vector<uint32_t> indices{};
     indices.reserve(static_cast<size_t>(kSegsX) * kSegsZ * 6u);
-    constexpr int kStride{kSegsX + 1};
-    for (int iz{0}; iz < kSegsZ; ++iz) {
-        for (int ix{0}; ix < kSegsX; ++ix) {
-            const uint32_t i00{static_cast<uint32_t>(iz * kStride + ix)};
-            const uint32_t i10{i00 + 1u};
-            const uint32_t i01{i00 + static_cast<uint32_t>(kStride)};
-            const uint32_t i11{i01 + 1u};
-            indices.push_back(i00);
-            indices.push_back(i01);
-            indices.push_back(i10);
-            indices.push_back(i10);
-            indices.push_back(i01);
-            indices.push_back(i11);
-        }
-    }
+    AppendQuadGridIndices(indices, 0u, kSegsX, kSegsZ);
+
     // Also append a disk/grid covering the western village pond at (-28, 8)
     constexpr int kPondSegs{22};
     constexpr float kPondRadius{10.5f};
@@ -168,29 +181,10 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
             const float u{static_cast<float>(ix) / static_cast<float>(kPondSegs)};
             const float wx{-28.0f + (u * 2.0f - 1.0f) * kPondRadius};
             const float bedDepth{std::max(0.0f, sim::TerrainWorld::kWaterLevel - terrain.HeightAt(wx, wz))};
-            bgl::core::Vertex vert{};
-            vert.position = {wx, sim::TerrainWorld::kWaterLevel, wz};
-            vert.normal = {0.0f, 1.0f, 0.0f};
-            vert.tangent = {bedDepth, 0.15f, 0.05f, 0.0f};
-            vert.uv = {u, v};
-            verts.push_back(vert);
+            AppendWaterVertex(verts, wx, sim::TerrainWorld::kWaterLevel, wz, bedDepth, {0.15f, 0.05f}, 0.0f, u, v);
         }
     }
-    constexpr int kPondStride{kPondSegs + 1};
-    for (int iz{0}; iz < kPondSegs; ++iz) {
-        for (int ix{0}; ix < kPondSegs; ++ix) {
-            const uint32_t i00{pondBaseVert + static_cast<uint32_t>(iz * kPondStride + ix)};
-            const uint32_t i10{i00 + 1u};
-            const uint32_t i01{i00 + static_cast<uint32_t>(kPondStride)};
-            const uint32_t i11{i01 + 1u};
-            indices.push_back(i00);
-            indices.push_back(i01);
-            indices.push_back(i10);
-            indices.push_back(i10);
-            indices.push_back(i01);
-            indices.push_back(i11);
-        }
-    }
+    AppendQuadGridIndices(indices, pondBaseVert, kPondSegs, kPondSegs);
 
     // NW mountain tributary stream flowing downhill from (-64, -14) into the millpond at (-28, 6.5)
     constexpr int kStreamSegsX{44};
@@ -213,29 +207,10 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
             const float slope{terrain.HeightAt(wx - 0.5f, sim::TributaryCenterZ(wx - 0.5f)) -
                               terrain.HeightAt(wx + 0.5f, sim::TributaryCenterZ(wx + 0.5f))};
             const float cascade{std::clamp(slope * 1.4f, 0.0f, 1.0f)};
-            bgl::core::Vertex vert{};
-            vert.position = {wx, waterY, wz};
-            vert.normal = {0.0f, 1.0f, 0.0f};
-            vert.tangent = {bedDepth, flow.x, flow.y, cascade};
-            vert.uv = {u, v};
-            verts.push_back(vert);
+            AppendWaterVertex(verts, wx, waterY, wz, bedDepth, flow, cascade, u, v);
         }
     }
-    constexpr int kStreamStride{kStreamSegsX + 1};
-    for (int iz{0}; iz < kStreamSegsZ; ++iz) {
-        for (int ix{0}; ix < kStreamSegsX; ++ix) {
-            const uint32_t i00{streamBaseVert + static_cast<uint32_t>(iz * kStreamStride + ix)};
-            const uint32_t i10{i00 + 1u};
-            const uint32_t i01{i00 + static_cast<uint32_t>(kStreamStride)};
-            const uint32_t i11{i01 + 1u};
-            indices.push_back(i00);
-            indices.push_back(i01);
-            indices.push_back(i10);
-            indices.push_back(i10);
-            indices.push_back(i01);
-            indices.push_back(i11);
-        }
-    }
+    AppendQuadGridIndices(indices, streamBaseVert, kStreamSegsX, kStreamSegsZ);
     indexCount_ = static_cast<uint32_t>(indices.size());
 
     auto vb{device_->CreateBuffer({

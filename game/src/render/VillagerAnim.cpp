@@ -398,25 +398,17 @@ void VillagerAnim::UpdateBuildingVisual(const std::shared_ptr<bgl::scene::SceneN
         return;
     }
     // Growing multi-stage construction progress
-    if (b.phase == sim::BuildingPhase::Constructing) {
-        const float prog{std::clamp(b.progressSec / std::max(0.01f, b.durationSec), 0.0f, 1.0f)};
-        if (auto meshNode{PrefabRegistry::FindNodeByName(root, "BuildingMesh")}) {
-            meshNode->scale = {1.0f, std::lerp(0.15f, 1.0f, prog), 1.0f};
-            meshNode->UpdateLocalTransform();
-        }
-        if (auto scaffold{PrefabRegistry::FindNodeByName(root, "ConstructionScaffold")}) {
-            scaffold->scale = glm::vec3{1.0f};
-            scaffold->UpdateLocalTransform();
-        }
-    } else {
-        if (auto meshNode{PrefabRegistry::FindNodeByName(root, "BuildingMesh")}) {
-            meshNode->scale = glm::vec3{1.0f};
-            meshNode->UpdateLocalTransform();
-        }
-        if (auto scaffold{PrefabRegistry::FindNodeByName(root, "ConstructionScaffold")}) {
-            scaffold->scale = glm::vec3{0.0f};
-            scaffold->UpdateLocalTransform();
-        }
+    const bool isConstructing{b.phase == sim::BuildingPhase::Constructing};
+    const float buildScaleY{
+        isConstructing ? std::lerp(0.15f, 1.0f, std::clamp(b.progressSec / std::max(0.01f, b.durationSec), 0.0f, 1.0f))
+                       : 1.0f};
+    if (auto meshNode{PrefabRegistry::FindNodeByName(root, "BuildingMesh")}) {
+        meshNode->scale = {1.0f, buildScaleY, 1.0f};
+        meshNode->UpdateLocalTransform();
+    }
+    if (auto scaffold{PrefabRegistry::FindNodeByName(root, "ConstructionScaffold")}) {
+        scaffold->scale = glm::vec3{isConstructing ? 1.0f : 0.0f};
+        scaffold->UpdateLocalTransform();
     }
 
     // Scale-bounce reveal after construction completion
