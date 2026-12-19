@@ -1,16 +1,16 @@
-# 06 – UI, HUD & Audio-System (Native `bgl::gui` + `miniaudio` & Web-Adapter)
+# 06 – UI, HUD & Audio-System (`bgl::ui::UiContext` + `miniaudio` & Web-Adapter)
 
-> **Navigation:** [← Asset-Katalog](./asset_beschreibung.md) · [Master-Übersicht](../Plan.md) · **Weiter:** [07 – Arbeitspakete (`T01`–`T14`)](./07_implementierungsplan_arbeitspakete.md) · [Engine `Gui.hpp`](../engine/include/bgl/Gui.hpp)
+> **Navigation:** [← Asset-Katalog](./asset_beschreibung.md) · [Master-Übersicht](../Plan.md) · **Weiter:** [07 – Arbeitspakete (`T01`–`T14`)](./07_implementierungsplan_arbeitspakete.md) · [Engine `UiContext.hpp`](../engine/src/ui/UiContext.hpp)
 
 Dieses Dokument definiert das UI- und Audio-Interface passend zum Siedlungsbau-Konzept in [`pics/`](../game/pics/) für beide Zielplattformen:
-- **Nativ (SDL2, Primärziel):** Direktes Rendering über das vorhandene **`bgl::gui`** (Retained Frosted-Glass SDF-UI mit FreeType 2 / HarfBuzz) und 3D-Audio über **`bgl::audio::SoundEngine`** (`miniaudio`).
+- **Nativ (SDL2, Primärziel):** Direktes Rendering über das vorhandene **`bgl::ui::UiContext`** (Retained Frosted-Glass SDF-UI mit FreeType 2 / HarfBuzz) und 3D-Audio über **`bgl::audio::SoundEngine`** (`miniaudio`).
 - **Web (Phase E):** Derselbe `UiSnapshot` / `UiCommand` / `AudioEvent`-Vertrag an HTML/CSS-HUD und Web Audio API (`PannerNode`) oder direkt `bgl::ui` über `emdawnwebgpu`.
 
 ---
 
 ## 1. Verbindliche `UiSnapshot` & `UiCommand` Verträge (`sim/GameTypes.hpp`)
 
-Beide Backends (natives `bgl::gui`-HUD und späteres Web-HUD) lesen exakt dieselben Zustandstypen aus `SettlementWorld`:
+Beide Backends (natives `bgl::ui::UiContext`-HUD und späteres Web-HUD) lesen exakt dieselben Zustandstypen aus `SettlementWorld`:
 
 ### 1.1 `UiSnapshot`
 ```cpp
@@ -71,20 +71,49 @@ struct UiSnapshot {
 
 ## 2. Native Umsetzung mit `bgl::ui::UiContext` (`game/src/render/GameHud.cpp`)
 
-Da `MedievalApp` von `EngineCore` erbt (wie `engine/tools/asset_inspector`), nutzt das Spiel **`bgl::ui::UiContext`** (`engine/src/ui/UiContext.hpp`, nicht die `bgl::Engine`-Fassade `bgl::gui`) für die native SDF-UI:
-1. **Oben Links → Mitte (Ressourcen-Topbar):**
-   - `hudUi_.CreatePanel({.anchor = ui::Anchor::TopLeft, .frosted = true})` mit horizontalem Container für Holz, Bretter, Rohstein, Quaderstein, Weizen, Mehl, Brot, Äpfel und Siedler (`frei / gesamt`).
-   - Warmes Holz-/Pergament-/Gold-Styling über `hudUi_.SetAccentColor(...)` und `WidgetStyle` (`backgroundColor`, `borderColor`, `cornerRadius`).
+Da `MedievalApp` von `EngineCore` erbt (wie [`engine/tools/asset_inspector/Application.cpp`](../engine/tools/asset_inspector/Application.cpp)), nutzt das Spiel **`bgl::ui::UiContext`** ([`UiContext.hpp`](../engine/src/ui/UiContext.hpp), [`UiTypes.hpp`](../engine/src/ui/UiTypes.hpp)) + `engine::FeedUiSdlEvent` ([`InputBackend.hpp`](../engine/src/engine/InputBackend.hpp)) direkt:
+
+### 2.1 Exakter Lifecycle (Verifizierte Signaturen!)
+1. **Initialisierung (einmalig):**
+   ```cpp
+   // Swapchain-Format + sampleCount = 1 (NICHT GetHdrFormat() / NICHT 4!)
+   hudUi_.Initialize(gpuContext_.GetDevicePtr(), gpuContext_.GetPreferredFormat(), 1);
+   hudUi_.SetAccentColor(glm::vec3{0.85f, 0.62f, 0.22f}); // Nimmt glm::vec3 (nicht vec4)!
+   ```
+2. **Pro Frame (Update vor Picking):**
+   ```cpp
+   uiInput_.BeginFrame();
+   while (SDL_PollEvent(&ev)) {
+       engine::FeedUiSdlEvent(ev, uiInput_);
+       // ... Resize -> gpuContext_.Resize(w, h) + pipelineManager_.GetPostProcessPass().InvalidateBindGroup()
+   }
+   hudUi_.Update(dt, gpuContext_.GetWidth(), gpuContext_.GetHeight(), uiInput_);
+   if (!hudUi_.WantsMouse()) { /* Terrain-Picking / Bauen / Orbit */ }
+   ```
+3. **Render-Hooks (`EngineCore`-Overrides):**
+   ```cpp
+   void OnPrepareOverlay() override {
+       hudUi_.SetBackdropTextureView(pipelineManager_.GetUiBackdropView());
+   }
+   void OnRenderOverlay(rhi::RenderPassEncoder& swapchainPass) override {
+       hudUi_.Render(swapchainPass, gpuContext_.GetWidth(), gpuContext_.GetHeight());
+   }
+   ```
+
+### 2.2 Verifizierte Panel-Struktur (`UiTypes.hpp`)
+1. **Oben Links (Ressourcen-Topbar):**
+   - `hudUi_.CreatePanel(ui::PanelDesc{.title = "Siedlung", .x = 14.0f, .y = 14.0f, .width = 620.0f, .anchor = ui::Anchor::TopLeft, .frosted = true, .accentBar = true})` mit `AddContainer({.horizontal = true, .spacing = 10.0f})` für Holz, Bretter, Rohstein, Quaderstein, Weizen, Mehl, Brot, Äpfel und Siedler (`frei / gesamt`).
+   - Styling über `WidgetStyle` (`backgroundColor`, `borderColor`, `cornerRadius`).
 2. **Oben Rechts (Zeit, Wetter & F3-Debug):**
-   - `Panel` mit `ui::Anchor::TopRight`: Speed-Buttons (`Pause`, `1x`, `2x`, `3x`), Wetter-Toggle (`Sonne` / `Regen` → schaltet `bgl::gpu::WeatherMode::Rain`), `F3`-Debug-Panel mit `AddSparkline` für Frame-Time.
+   - `Panel` mit `.anchor = ui::Anchor::TopRight`: Speed-Buttons (`Pause`, `1x`, `2x`, `3x`), Wetter-Toggle (`Sonne` / `Regen` → `pipelineManager_.SetWeatherMode(gpu::WeatherMode::Rain / None)`), `F3`-Debug-Panel mit `AddSparkline(ui::SparklineDesc{...})` (`SetValues(...)`) für Frame-Time.
 3. **Unten Mitte (Baumenü-Dock):**
-   - Panel unten zentriert mit `AddTabs` (`Wohnen`, `Nahrung`, `Handwerk`, `Wege`), Gebäude-Buttons mit Tooltip (`AddButton(...)`), ausgegraut via `SetEnabled(canAfford)` bei fehlenden Ressourcen.
-   - Status-Badge (`[R] Drehen · [LMB] Bauen · [RMB] Abbrechen`) bei aktivem Bau-/Straßenmodus.
+   - Panel (`.anchor = ui::Anchor::BottomLeft` oder per `SetPosition` unten zentriert) mit `AddTabs` (`Wohnen`, `Nahrung`, `Handwerk`, `Wege`), `AddButton(ui::ButtonDesc{.label = ..., .onClick = ..., .tooltip = ...})`, ausgegraut via `SetEnabled(canAfford)` bei fehlenden Ressourcen.
+   - Status-Badge (`[R] Drehen · [LMB] Bauen · [RMB] Abbrechen`) via `CreateBadge(ui::BadgeDesc{...})` bei aktivem Bau-/Straßenmodus.
 4. **Rechts Unten (Gebäude-Inspektor, nur sichtbar wenn `selectedBuilding.has_value()`):**
    - Entspricht der selektierten Bäckerei aus [`pics/image copy.png`](../game/pics/image%20copy.png):
-   - Titel, Status-Label („Produziert“ / „Wartet auf Mehl“ / „Pausiert“), `AddProgress`, Input-/Output-Lagerbestände, Buttons `Pausieren` & `Abreißen`.
+   - Titel, Status-Label („Produziert“ / „Wartet auf Mehl“ / „Pausiert“), `AddProgress(ui::ProgressDesc{...})`, Input-/Output-Lagerbestände, Buttons `Pausieren` & `Abreißen`.
 5. **Titel- & Ladebildschirm:**
-   - `hudUi_.ShowLoadingScreen` während Initial-Load, danach ein zentriertes Titel-Panel (`Siedlung betreten`) über dem laufenden 3D-Dorf.
+   - `hudUi_.ShowLoadingScreen(...)` während Initial-Load, danach ein zentriertes Titel-Panel (`Siedlung betreten`) über dem laufenden 3D-Dorf.
 
 > **Input-Schutz:** Vor jedem Terrain-Picking/Bau-Klick prüft `MedievalApp`: `if (hudUi_.WantsMouse()) return;` – UI-Klicks schlagen niemals ins 3D-Terrain durch.
 
@@ -117,7 +146,10 @@ Um flackerfreie 60-FPS-Updates ohne UI-Neubau pro Frame zu garantieren:
 ### 3.2 Native Anbindung (`miniaudio` via `bgl::audio::SoundEngine`)
 - `EngineCore::SyncCameraAndListener()` aktualisiert bereits automatisch die 3D-Hörerposition (`soundEngine_.UpdateListener(pos, forward)`).
 - `AudioAdapter` mappt `soundId` auf Dateien in `game/assets/audio/*.wav` (`build_place_wood`, `build_place_stone`, `road_paint`, `select_building`, `bakery_oven`, `watermill_stream`, `stonemason_hammer`, `sawmill_work`, `rain_ambience_loop`).
-- Fehlt eine `.wav`-Datei beim Entwickeln noch auf Disk, loggt `AudioAdapter` genau einmal eine Warnung und bricht **niemals** den Spielstart ab (`PlaySound3D` liefert `Result<void>`).
+- Exakte Signaturen in [`SoundEngine.hpp`](../engine/src/audio/SoundEngine.hpp):
+  - `soundEngine_.PlaySound3D(soundId, filePath, worldPos, loop)` *(kein `volume`-Parameter!)*
+  - `soundEngine_.SetEmitterPosition(soundId, worldPos)` / `soundEngine_.StopSound(soundId)`
+- Fehlt eine `.wav`-Datei beim Entwickeln noch auf Disk (`!std::filesystem::exists`), loggt `AudioAdapter` genau einmal eine Warnung und bricht **niemals** den Spielstart ab (`PlaySound3D` liefert `Result<void>`).
 
 ### 3.3 Web-Anbindung (Phase E)
 - Im Browser übernimmt die Web Audio API (`masterGain`, `sfxGain` mit `PannerNode`, `ambienceGain`, `musicGain`), freigeschaltet beim Klick auf „Siedlung betreten“ (`AudioContext.resume()`).

@@ -157,6 +157,13 @@ public:
     void RenderTransparentScene(rhi::RenderPassEncoder& pass, scene::Scene& scene, const glm::mat4& viewProj,
                                 bool wireframe = false);
 
+    /** @brief Returns the shared @group(0) scene globals bind group layout (lights, IBL, shadow map). */
+    [[nodiscard]] rhi::BindGroupLayoutHandle GetSceneGlobalsBindGroupLayout() const noexcept {
+        return sceneGlobalsBgl_.Get();
+    }
+    /** @brief Returns the shared @group(0) scene globals bind group handle. */
+    [[nodiscard]] rhi::BindGroupHandle GetSceneGlobalsBindGroup() const noexcept { return sceneGlobalsBindGroup_.Get(); }
+
     /**
      * @brief Executes pre-swapchain depth linearization, GTAO, 5-Mip Bloom, and GPU auto-exposure.
      */

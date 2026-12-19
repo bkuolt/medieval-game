@@ -245,6 +245,7 @@ void EngineCore::Render() {
                           pipelineManager_.GetVisiblePrimitiveCount(), pipelineManager_.GetOccludedPrimitiveCount());
         }
     }
+    OnRenderOpaque(hdrPass, frameView);
 
     // 2. Procedural Atmospheric Skybox (rendered before opaque snapshot so glass refracts the skybox)
     skybox_.Render(hdrPass, vp, camPos, sunDir, pipelineManager_.GetSolarElevationFactor(),
@@ -281,6 +282,7 @@ void EngineCore::Render() {
 
     // 5. Render depth-tested / additive HDR 3D billboards, then end HDR MSAA pass for RT reflections, outline &
     // post-process
+    OnRenderTransparent(transparentPass, frameView);
     spriteRenderer_.Render3D(transparentPass, vp, camPos, camera_.GetViewMatrix());
     gpuContext_.FinishHdrPass(transparentPass);
 
@@ -352,6 +354,17 @@ void EngineCore::Shutdown() {
     if (hadActiveState) {
         BGL_LOG_INFO("bgl Engine shutdown completed cleanly.");
     }
+}
+
+void EngineCore::RebuildSpatialIndex() {
+    if (!activeScene_) {
+        return;
+    }
+    core::AABB bounds{.minBound = {-140.0f, -30.0f, -140.0f}, .maxBound = {140.0f, 50.0f, 140.0f}};
+    quadtree_ = std::make_unique<scene::Quadtree>(bounds);
+    quadtree_->InsertNodes(activeScene_->rootNodes);
+    cachedQuadtreeNodeCount_ = quadtree_->GetNodeCount();
+    lastQuadtreeTransformVersion_ = activeScene_->transformVersion_;
 }
 
 void EngineCore::PollShaderHotReload(float deltaTime) {

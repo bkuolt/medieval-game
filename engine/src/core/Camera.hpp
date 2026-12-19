@@ -140,6 +140,8 @@ public:
     [[nodiscard]] glm::vec3 GetPosition() const noexcept { return position_; }
     [[nodiscard]] glm::vec3 GetTarget() const noexcept { return target_; }
     [[nodiscard]] float GetDistance() const noexcept { return distance_; }
+    void SetTarget(const glm::vec3& target) noexcept { target_ = target; }
+    void SetDistance(float distance) noexcept { distance_ = std::clamp(distance, 0.1f, 2000.0f); }
     [[nodiscard]] float GetNearPlane() const noexcept { return dynamicNear_; }
     [[nodiscard]] float GetFarPlane() const noexcept { return dynamicFar_; }
     [[nodiscard]] float GetYaw() const noexcept { return yaw_; }

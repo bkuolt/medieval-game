@@ -4,7 +4,7 @@
 [![Engine](https://img.shields.io/badge/Engine-bgl--Engine%20v1.6.0-0f766e?style=flat)](engine/README.md)
 [![Backend](https://img.shields.io/badge/Backend-Vulkan%201.3%20%7C%20WebGPU-0284c7?style=flat)](https://gpuweb.github.io/gpuweb/)
 
-**3D-Mittelalter-Aufbau- & Siedlungsspiel** auf Basis der klar gekapselten **`bgl`-Engine (`engine/`)** (`C++23`, `bgl::rhi` mit **Vulkan 1.3** & **WebGPU**, `SDL2`, `FastGltfLoader`, `bgl::gui` Retained SDF-UI und `miniaudio` 3D-Audio).
+**3D-Mittelalter-Aufbau- & Siedlungsspiel** auf Basis der klar gekapselten **`bgl`-Engine (`engine/`)** (`C++23`, `bgl::rhi` mit **Vulkan 1.3** & **WebGPU**, `SDL2`, `FastGltfLoader`, `bgl::ui::UiContext` Retained SDF-UI und `miniaudio` 3D-Audio).
 
 - **Primärfokus:** Native Desktop-Version (**SDL2**) unter [`game/`](game/README.md)
 - **Browser-Ziel:** Plattformneutrale Spielsimulation (`medieval_sim`) für Emscripten / WebGPU (`emdawnwebgpu`)

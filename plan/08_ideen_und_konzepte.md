@@ -27,7 +27,7 @@ Konkrete, kompakte Ideen direkt abgeleitet aus den Zielbildern in [`pics/`](../g
    - Klickt man auf die Bäckerei, erscheinen nicht nur der goldene Bodenring und die `outline.wgsl`-Kontur, sondern über `AabbRenderer` / Linien-Overlay auch dezente gepunktete **3D-Flusslinien** zur liefernden Windmühle und den belieferten Wohnhäusern!
 2. **Intelligente Straßen-Vorschau (Auto-A\* Preview):**
    - Im Straßen-Modus berechnet `NavGrid` schon während des Mausziehens den kürzesten Pfad zwischen Start- und Endpunkt und zeigt die geplante Schmutzstraße vorab an.
-3. **Kontext-Warn-Badges über Gebäuden (`bgl::gui::CreateBadge`):**
+3. **Kontext-Warn-Badges über Gebäuden (`bgl::ui::UiContext::CreateBadge`):**
    - Fehlt einer Bäckerei Mehl oder Holz, schwebt ein kleines dezentes UI-Badge (projiziert via `viewProj`) über dem Dach – klickbar, um direkt zur fehlenden Quelle zu springen.
 4. **Eingebauter Foto-/Diorama-Modus (`H` blendet HUD komplett aus):**
    - Perfekt, um Screenshots genau im Stil von `pics/` aufzunehmen!

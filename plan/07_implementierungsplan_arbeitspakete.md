@@ -14,19 +14,19 @@ Jedes Arbeitspaket enthält **exakte Schritte**, **Fallstrick-Schutz** (damit au
 - **Dateien:** `game/CMakeLists.txt`, `engine/scripts/check_layering.py`, `game/src/main.cpp`, `game/src/MedievalApp.hpp/.cpp`, `game/src/sim/GameTypes.hpp`
 - **Exakte Schritte:**
   1. [`engine/scripts/check_layering.py`](../engine/scripts/check_layering.py) erzwingt für `game/src/sim/` bereits strikte Plattform-Neutralität (keine SDL-, RHI-, GPU-, UI- oder Audio-Includes).
-  2. In [`game/CMakeLists.txt`](../game/CMakeLists.txt) `medieval_sim` (`STATIC`, linkt `bgl::core`) und `medieval_game` (Executable, linkt `medieval_sim`, `bgl::engine`) mit `target_include_directories(... src)` registrieren (s. [00 – Masterplan](./00_masterplan_und_projektstruktur.md)). Zunächst nur die in `T01` angelegten `.cpp`-Dateien listen.
-  3. `MedievalApp` erbt von `bgl::engine::EngineCore`, parst `--backend auto|vulkan|webgpu`, `--headless`, `--validation`, `--frames N` und lädt als Smoke-Test `engine/assets/ToyCar.glb`.
+  2. In [`game/CMakeLists.txt`](../game/CMakeLists.txt) `medieval_sim` (`STATIC`, linkt `bgl::core`, außerhalb `if(NOT EMSCRIPTEN)`) und `medieval_game` (`if(NOT EMSCRIPTEN)`, linkt `medieval_sim`, `bgl::engine`) gemäß [00 – Masterplan](./00_masterplan_und_projektstruktur.md) registrieren. Zunächst nur die in `T01` angelegten `.cpp`-Dateien listen.
+  3. `MedievalApp` erbt von `bgl::engine::EngineCore`, integriert `SDL_PollEvent` + `SDL_GetKeyboardState(nullptr)` + `engine::FeedUiSdlEvent(ev, uiInput_)` (`#include "engine/InputBackend.hpp"`), setzt `ShaderManager::Instance().SetShaderDirectory(...)` auf `engine/src/gpu/shaders`, parst `--backend auto|vulkan|webgpu`, `--headless`, `--validation`, `--frames N` und lädt als Smoke-Test via `ResolveAssetPath("engine/assets/ToyCar.glb")` (prüft `rel` & `"../" + rel`).
 - **Fallstrick-Schutz:** Keine `<SDL2/SDL.h>`-Includes in `sim/`; bei `--headless` muss `EngineCoreConfig::headless = true` gesetzt sein; GLFW niemals verwenden.
 - **Verifikation:** `python3 engine/scripts/check_layering.py && cmake --build build/Release -j$(nproc) && ./build/Release/medieval_game --headless --frames 5`.
 
 ### `T02` – Multi-Prefab glTF-Registry & RTS-Aufbaukamera
-- **Dateien:** `engine/src/core/Camera.hpp` (`SetTarget`, `SetDistance`), `game/src/render/PrefabRegistry.hpp/.cpp`, `game/src/MedievalApp.cpp`
+- **Dateien:** `engine/src/core/Camera.hpp` (`SetTarget`, `SetDistance`), `engine/src/engine/EngineCore.hpp/.cpp` (`RebuildSpatialIndex`), `game/src/render/PrefabRegistry.hpp/.cpp`, `game/src/MedievalApp.cpp`
 - **Exakte Schritte:**
-  1. `SetTarget()` und `SetDistance()` in `Camera.hpp` ergänzen; `EngineCore::RebuildSpatialIndex()` für dynamische `Quadtree`-Updates bereitstellen.
-  2. `PrefabRegistry` lädt jedes `.glb` einmalig über `bgl::scene::FastGltfLoader::LoadFromFile` (oder `LoadFromMemory`) in einen Cache `std::unordered_map<std::string, std::shared_ptr<bgl::scene::Scene>>`.
-  3. `InstantiatePrefab(id, targetScene, pos, rotYRad, scale)` klont den Node-Teilbaum mit geteilten `std::shared_ptr<bgl::scene::Mesh>`-Pointern in `targetScene.rootNodes`, remappt `materialIndex` + `cpuImages` in `targetScene.materials` und ruft `pipelineManager_.PrepareScene(targetScene)` + `RebuildSpatialIndex()` auf. Für wiederholte Natur-Props füllt `AddInstance(id, glm::mat4)` direkt `SceneNode::instanceTransforms`.
-  4. RTS-Kamera exakt nach der Formel (Smoothing + Pitch-Kurve `26°..56°`) in [04 – Gameplay](./04_gameplay_ecs_und_systeme.md#4-rts-aufbaukamera-medievalapp-auf-bglcorecamera) mit **unskaliertem `dt`** umsetzen (`SDL_PollEvent` + `SDL_GetKeyboardState`).
-- **Fallstrick-Schutz:** Material-Indizes beim Zusammenführen mehrerer Prefabs in eine `Scene` niemals ungemappt lassen; `SceneNode::scale` für Gebäude uniform `1.0f` halten.
+  1. `SetTarget()` und `SetDistance()` in `Camera.hpp` ergänzen; `EngineCore::RebuildSpatialIndex()` für dynamische `Quadtree`-Updates (`[-140,-30,-140]`..`[140,50,140]`) bereitstellen.
+  2. `PrefabRegistry` lädt jedes `.glb` einmalig über `bgl::scene::FastGltfLoader::LoadFromFile` in einen Cache `std::unordered_map<std::string, std::shared_ptr<bgl::scene::Scene>>`.
+  3. `InstantiatePrefab(id, targetScene, pos, rotYRad, scale)` klont den Node-Teilbaum mit geteilten `std::shared_ptr<bgl::scene::Mesh>`-Pointern in `targetScene.rootNodes` (und `allNodes`), remappt `materialIndex` + `cpuImages` in `targetScene.materials`, ruft **zwingend `targetScene.gpuTextures.resize(targetScene.cpuImages.size());`** vor `pipelineManager_.PrepareScene(targetScene)` auf und triggert `RebuildSpatialIndex()`. Für wiederholte Natur-Props füllt `AddInstance(id, glm::mat4)` direkt `SceneNode::instanceTransforms`.
+  4. RTS-Kamera exakt nach der Formel (Smoothing + Pitch-Kurve `26°..56°`) in [04 – Gameplay](./04_gameplay_ecs_und_systeme.md#4-rts-aufbaukamera-medievalapp-auf-bglcorecamera) mit **unskaliertem `dt`** umsetzen (`EngineCore::UpdateSimulation(dt)` ruft `SyncCameraAndListener()` / `camera_.Update(aspect)` bereits automatisch auf!).
+- **Fallstrick-Schutz:** `targetScene.gpuTextures.resize(...)` vor `PrepareScene` niemals vergessen (`PipelineScene.cpp:517` überspringt sonst neue Texturen!); Material-Indizes niemals ungemappt lassen; `SceneNode::scale` für Gebäude uniform `1.0f` halten.
 - **Verifikation:** Mehrere Test-`.glb` (`ToyCar.glb`, `Soldier.glb`) erscheinen gemeinsam im SDL2-Fenster; Kamera schwenkt/zoomt auch im Pause-Zustand weich.
 
 ---
@@ -38,18 +38,18 @@ Jedes Arbeitspaket enthält **exakte Schritte**, **Fallstrick-Schutz** (damit au
 - **Exakte Schritte:**
   1. In `EngineCore` die 2 virtuellen Hooks `OnRenderOpaque(hdrPass, frameView)` und `OnRenderTransparent(transparentPass, frameView)` sowie in `PipelineManager` `GetSceneGlobalsBindGroup()` / `GetSceneGlobalsBindGroupLayout()` ergänzen ([01 – Architektur](./01_architektur_wasm_host.md)).
   2. `TerrainWorld` mit exakter `ComputeValleyHeight`, `HeightAt` (bilinear) und `NormalAt` (zentrale Differenz) aus [03 – Welt & Terrain](./03_welt_terrain_und_physik.md) implementieren; initialisiert `256×256` RGBA8-Splatmap (`Grass`, `Dirt`, `Cobble`, `Rock`) + `PaintRoad(gx, gz, radius)`.
-  3. `engine/src/gpu/shaders/terrain.wgsl` exakt nach [02 – Rendering-Pipeline (Abschnitt 3.1)](./02_webgpu_rendering_pipeline.md) erstellen, per `#embed` in `ShaderManager.cpp` einbinden und in `compile_shaders_spirv.mjs` für Vulkan SPIR-V erzeugen.
-  4. `TerrainPass` baut `4×4` Chunks (`65×65` Vertices aus `bgl::core::Vertex`, 96 B), culls per `Frustum::IntersectsAABB`, lädt dirty Splatmap via `device.WriteTexture` hoch und rendert in `OnRenderOpaque`.
-- **Fallstrick-Schutz:** Pipeline-Descriptor muss zwingend `RGBA16Float`, `Depth24Plus` (`depthWriteEnabled = true`, `CompareFunction::Less`) und `sampleCount = 4` verwenden, sonst Validation-Error!
-- **Verifikation:** `node engine/scripts/compile_shaders_spirv.mjs --check`, Unit-Test für `HeightAt` an Chunk-Grenzen, Terrain rendert unter `--backend vulkan --validation` und `--backend webgpu` fehlerfrei.
+  3. `engine/src/gpu/shaders/terrain.wgsl` exakt nach [02 – Rendering-Pipeline (Abschnitt 3.1)](./02_webgpu_rendering_pipeline.md) erstellen (**eigenes `TerrainVertexInput` `@location(0..3)`**, nicht `VertexInput` mit Instancing `@location(6..9)`!), mit `--backend webgpu` direkt testen und für `--backend vulkan` via `compile_shaders_spirv.mjs` (`naga-wasm`) + `#embed` in `ShaderManager.cpp` registrieren.
+  4. `TerrainPass` baut `4×4` Chunks (`65×65` Vertices aus `bgl::core::Vertex`, 96 B, Stride `sizeof(core::Vertex)`), holt `lightViewProj` per `pipelineManager_.GetShadowPass().GetLightViewProjMatrix()`, culls per `Frustum::IntersectsAABB`, lädt dirty Splatmap via `device.WriteTexture` hoch und rendert in `OnRenderOpaque`.
+- **Fallstrick-Schutz:** Pipeline-Descriptor muss zwingend `RGBA16Float`, `Depth24Plus` (`depthWriteEnabled = true`, `rhi::CompareOp::Less`, nicht `CompareFunction`!) und `sampleCount = 4` verwenden, sonst Validation-Error!
+- **Verifikation:** Unit-Test für `HeightAt` an Chunk-Grenzen, Terrain rendert unter `--backend webgpu` direkt fehlerfrei (sowie unter `--backend vulkan --validation` nach `naga-wasm`/SPIR-V-Compile).
 
 ### `T04` – Ray-Picking (`Picking`), `256×256` `NavGrid`, A\* & Bau-/Straßen-Platzierung
 - **Dateien:** `game/src/sim/Picking.hpp/.cpp`, `game/src/sim/NavGrid.hpp/.cpp`, `game/src/MedievalApp.cpp`
 - **Exakte Schritte:**
-  1. `RayFromNdc` + `IntersectRayTerrain` (Step `1.0 m` bis `160 m`, 8× Binary Search, `< 4 mm` Fehler) + `IntersectRayBuilding` (`bgl::core::AABB::Intersects`).
+  1. In `MedievalApp` direkt `camera_.ScreenPointToRay(mouseX, mouseY, width, height)` nutzen; in `sim/Picking` `RayFromNdc`, `IntersectRayTerrain` (Step `1.0 m` bis `160 m`, 8× Binary Search, `< 4 mm` Fehler) & `IntersectRayBuilding` (`bgl::core::AABB::Intersects`).
   2. `NavGrid` (`256×256`, `Grass=3`, `Road=1`, `Water/Cliff/Building=Blocked`) + 8-Wege-A\* ohne Corner-Cutting (max. `4096` Knoten, Oktile-Heuristik).
   3. Bauplatz-Ghost (grün `[0.35, 1.0, 0.45]` / rot `[1.0, 0.3, 0.3]`, `[R]` dreht `90°`), Straße per Mauszug (Bresenham -> `NavGrid` + `TerrainWorld::PaintRoad`).
-- **Fallstrick-Schutz:** Vor jedem Terrain-Klick `if (bgl::gui::WantsMouse()) return;` prüfen; Gebäude-Footprint erst nach Kostenabzug und `CanPlace()`-Prüfung sperren.
+- **Fallstrick-Schutz:** Vor jedem Terrain-Klick `hudUi_.Update(...)` und danach `if (hudUi_.WantsMouse()) return;` prüfen; Gebäude-Footprint erst nach Kostenabzug und `CanPlace()`-Prüfung sperren.
 - **Verifikation:** GTest-Unit-Tests für A\* (Straße schlägt Gras, kein Corner-Cutting) & Ray-Terrain-Schnitt; Gebäude & Wege interaktiv setzbar.
 
 ---
@@ -90,22 +90,22 @@ Jedes Arbeitspaket enthält **exakte Schritte**, **Fallstrick-Schutz** (damit au
 - **Dateien:** `engine/src/gpu/shaders/selection_ring.wgsl`, `engine/src/gpu/ShaderManager.cpp`, `engine/scripts/compile_shaders_spirv.mjs`, `game/src/render/Overlay3D.hpp/.cpp`
 - **Exakte Schritte:**
   1. Selektiertes Gebäude als `EngineCore::selectedNode_` setzen → `PipelineManager::RenderSelectionOutline` (`outline.wgsl`) zeichnet automatisch die Kontur.
-  2. `selection_ring.wgsl` (`RGBA16Float`, `4× MSAA`, `Depth24Plus` mit `depthWriteEnabled = false`, Alpha-Blend) zeichnet in `OnRenderTransparent` den animierten goldenen Segment-Ring (`RingUniforms`, 80 Bytes) am Boden (`Y = terrainHeight + 0.06 m`).
+  2. `selection_ring.wgsl` (`RGBA16Float`, `4× MSAA`, `Depth24Plus` mit `depthWriteEnabled = false`, `rhi::CompareOp::LessEqual`, `rhi::BlendState::AlphaBlend()`) zeichnet in `OnRenderTransparent` den animierten goldenen Segment-Ring (`RingUniforms`, `96` Bytes) am Boden (`Y = terrainHeight + 0.06 m`).
 - **Verifikation:** Selektierte Bäckerei zeigt goldene Kontur + Bodenring (wie `pics/image copy.png`); `RMB`/`Esc` hebt Auswahl auf.
 
 ### `T09` – Flusswasser (`water.wgsl`), Kaminrauch & Regen-Atmosphäre
 - **Dateien:** `engine/src/gpu/shaders/water.wgsl`, `engine/src/gpu/ShaderManager.cpp`, `engine/scripts/compile_shaders_spirv.mjs`, `game/src/render/WaterPass.hpp/.cpp`, `game/src/MedievalApp.cpp`
 - **Exakte Schritte:**
-  1. `WaterPass` erzeugt das Fluss-Mesh (`Y = -0.8 m`) mit vorgespeicherter `bedDepth = waterLevel - terrainHeight` im Vertex (vermeidet MSAA-Depth-Readback-Fehler!) und rendert in `OnRenderTransparent`.
-  2. `SmokeEmitter` der aktiven Häuser/Bäckerei ruft `SubmitBillboard` auf `bgl::gpu::SpriteRenderer` auf (Wind-Drift + Skalierung + Fade-Out).
-  3. Wetter-Toggle schaltet `pipelineManager_.SetWeatherMode(WeatherMode::Rain / Clear)` und speist `rainWetness` in `TerrainPass` (`G`-Kanal-Pfützenglanz!).
-- **Verifikation:** Bach fließt mit Uferschaum unter der Brücke; Kaminrauch und Regen-Pfützen laufen unter `--backend vulkan --validation` und `--backend webgpu` mit 0 Errors.
+  1. `WaterPass` erzeugt das Fluss-Mesh (`Y = -0.8 m`) mit vorgespeicherter `bedDepth = waterLevel - terrainHeight` im Vertex-`tangent.x` (vermeidet MSAA-Depth-Readback-Fehler!) und rendert in `OnRenderTransparent` (`Depth24Plus`, `depthWriteEnabled = false`, `CompareOp::LessEqual`, `BlendState::AlphaBlend()`).
+  2. `SmokeEmitter` der aktiven Häuser/Bäckerei lädt `particle_smoke.png` einmalig via `NetworkFetcher::FetchSync` + `TextureDecoder::DecodePNG` + `core::SpriteTexture::FromRGBA8` und ruft `SubmitBillboard(bgl::core::Billboard{...})` auf `bgl::gpu::SpriteRenderer` auf (Wind-Drift + Skalierung + Fade-Out).
+  3. Wetter-Toggle schaltet `pipelineManager_.SetWeatherMode(WeatherMode::Rain / None)` und speist `rainWetness` in `TerrainPass` (`G`-Kanal-Pfützenglanz!).
+- **Verifikation:** Bach fließt mit Uferschaum unter der Brücke; Kaminrauch und Regen-Pfützen laufen unter `--backend webgpu` (bzw. `--backend vulkan --validation` nach `.spv`-Build) mit 0 Errors.
 
 ### `T10` – Vollständiges Natives Siedlungs-HUD (`bgl::ui::UiContext`)
 - **Dateien:** `game/src/render/GameHud.hpp/.cpp`
 - **Exakte Schritte:**
-  1. Alle Widgets einmalig in `GameHud::Initialize()` über `bgl::ui::UiContext` (`CreatePanel`, `AddTabs`, `AddButton`, `AddProgress`, `AddSparkline`, `ShowLoadingScreen`) aufbauen; warme Gold-/Pergament-Akzente setzen.
-  2. Pro Frame nur `GameHud::Sync(UiSnapshot)` aufrufen (`SetText`, `SetProgress`, `SetEnabled`, `SetVisible`) und in `OnRenderOverlay()` `hudUi_.Render(swapchainPass)` aufrufen – **niemals** `Clear()` im Render-Loop!
+  1. Alle Widgets einmalig in `GameHud::Initialize()` über `bgl::ui::UiContext` (`gpuContext_.GetDevicePtr()`, `gpuContext_.GetPreferredFormat()`, `sampleCount = 1`, `SetAccentColor(glm::vec3{...})`, `CreatePanel`, `AddTabs`, `AddButton`, `AddProgress`, `AddSparkline`, `ShowLoadingScreen`) aufbauen.
+  2. Event-Loop füttert `uiInput_.BeginFrame()` → `engine::FeedUiSdlEvent(ev, uiInput_)` → `hudUi_.Update(dt, w, h, uiInput_)`. Pro Frame ruft `GameHud::Sync(UiSnapshot)` nur `SetText`/`SetProgress`/`SetEnabled`/`SetVisible` auf, `OnPrepareOverlay()` setzt `hudUi_.SetBackdropTextureView(pipelineManager_.GetUiBackdropView())` und `OnRenderOverlay()` ruft `hudUi_.Render(swapchainPass, w, h)` auf (**niemals** `Clear()` im Render-Loop!).
   3. `F3` schaltet Debug-Telemetry-Panel (`FPS`, `Frame ms`, `Draw Calls`, `Tris`, `Siedler`) um.
 - **Verifikation:** Bauen, Straße ziehen, Gebäude pausieren/abreißen und Speed/Wetter steuern funktioniert komplett über das SDL2-HUD; `hudUi_.WantsMouse()` verhindert Durchklicken.
 
@@ -137,7 +137,7 @@ Jedes Arbeitspaket enthält **exakte Schritte**, **Fallstrick-Schutz** (damit au
 ### `T14` – Finales Performance-, Sanitizer- & Validation-Audit (Native + Web)
 - **Verifikations-Checkliste:**
   - `python3 engine/scripts/check_layering.py && python3 engine/scripts/check_shader_sync.py`
-  - `node engine/scripts/compile_shaders_spirv.mjs --check`
+  - `node engine/scripts/compile_shaders_spirv.mjs --check` *(falls `naga-wasm` installiert)*
   - `ctest --test-dir build/Release --output-on-failure -E BrowserE2ETest`
   - `cmake --preset sanitizers && cmake --build build/sanitizers && ctest --test-dir build/sanitizers --output-on-failure -R "Medieval|AllUnitTests"`
   - Headless-Smoke-Run (`--backend vulkan --validation --headless` + `--backend webgpu --headless`)

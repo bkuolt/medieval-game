@@ -3,7 +3,7 @@
 > **Navigation:** [← 00 – Projektstruktur](./00_masterplan_und_projektstruktur.md) · [Master-Übersicht](../Plan.md) · **Weiter:** [02 – Rendering-Pipeline](./02_webgpu_rendering_pipeline.md) · [ADR 0003 (WASM)](../engine/docs/ADR/0003-wasm-emdawnwebgpu-unification.md)
 
 Dieses Dokument definiert die **Dual-Target-Architektur** auf Basis der `bgl`-Engine:
-1. **Primärfokus (Phase A–D):** Native Desktop-Anwendung (`game/`) auf Basis von `bgl::engine::EngineCore` mit **SDL2**, **Vulkan 1.3 / `wgpu-native`**, **`bgl::gui`** und **`bgl::audio::SoundEngine`**.
+1. **Primärfokus (Phase A–D):** Native Desktop-Anwendung (`game/`) auf Basis von `bgl::engine::EngineCore` mit **SDL2**, **Vulkan 1.3 / `wgpu-native`**, **`bgl::ui::UiContext`** und **`bgl::audio::SoundEngine`**.
 2. **Browser-/WebGPU-Ziel (Phase E):** Wiederverwendung derselben plattformneutralen `medieval::sim`-Logik im Browser über Emscripten (**`emdawnwebgpu`** gemäß `engine/docs/ADR/0003-wasm-emdawnwebgpu-unification.md` bzw. `engine/src/wasm/` + `web/`).
 
 ---
@@ -12,7 +12,7 @@ Dieses Dokument definiert die **Dual-Target-Architektur** auf Basis der `bgl`-En
 
 | Schicht | Zuständigkeit | Verboten |
 |---|---|---|
-| **Simulation (`game/src/sim/`)** | `TerrainWorld`, `NavGrid`, A*-Pathfinding, Ray-Picking, `Economy`, `Logistics`-FSM, `UiSnapshot`/`UiCommand`/`AudioEvent` | Keine `<SDL2/SDL.h>`, keine `webgpu.h`/`vulkan.hpp`, keine direkten Dateipfad-Hardcodings (nur Buffer/Streams über `AssetManager`) |
+| **Simulation (`game/src/sim/`)** | `TerrainWorld`, `NavGrid`, A*-Pathfinding, Ray-Picking, `Economy`, `Logistics`-FSM, `UiSnapshot`/`UiCommand`/`AudioEvent` | Keine `<SDL2/SDL.h>`, keine `webgpu.h`/`vulkan.hpp`, keine Engine-Module außer `"core/Types.hpp"`, keine festen Pfade |
 | **Render- & Scene-Adapter (`game/src/render/`)** | Multi-Prefab-Instancing in `bgl::scene::Scene`, Per-Siedler-Animation, Terrain/Water/Selection-Ring-Hooks auf `bgl::gpu` | Keine Gameplay-Logik, kein direktes RHI außerhalb `engine/src/rhi/` |
 | **Native App (`game/src/MedievalApp.*`)** | Erbt von `bgl::engine::EngineCore` (wie `engine/tools/asset_inspector/Application`), pollt SDL2-Input (`SDL_PollEvent` + `SDL_GetKeyboardState`), steuert RTS-Kamera, baut `bgl::ui::UiContext`-HUD und füttert `SoundEngine` (`miniaudio`) | Keine Simulationsregeln direkt im UI-Code |
 | **Web-Host (`web/` + `engine/src/wasm/`)** | `<canvas>`, Streaming-Download (`BglNetwork`), HTML/CSS-HUD (oder `bgl::ui` über `emdawnwebgpu`), Web Audio API (`PannerNode`) | Keine doppelte Spiellogik in JS (Pathfinding, Ökonomie, Picking bleiben in C++23!) |
@@ -32,13 +32,14 @@ Dieses Dokument definiert die **Dual-Target-Architektur** auf Basis der `bgl`-En
    - 256×256 NavGrid + Startgebäude, Startstraßen, Start-Siedler und PointLights.
 5. Titelzustand (`screen = Title`):
    - Engine rendert bereits das lebendige Startdorf im Hintergrund (inkl. Mühlenflügel & Rauch),
-     `bgl::gui` zeigt ein kompaktes Start-Overlay („Siedlung betreten“).
+     `bgl::ui::UiContext` (`hudUi_`) zeigt ein kompaktes Start-Overlay („Siedlung betreten“).
 6. Frame-Loop (Fixed Timestep `FIXED_DT = 1.0f / 60.0f`, max. 4 Substeps):
-   - SDL2-Events → `InputState` (wenn `!bgl::gui::WantsMouse()` / `!WantsKeyboard()`)
+   - `uiInput_.BeginFrame()`, `SDL_PollEvent` → `engine::FeedUiSdlEvent(ev, uiInput_)` (Resize ruft `gpuContext_.Resize` + `pipelineManager_.GetPostProcessPass().InvalidateBindGroup()`), `SDL_GetKeyboardState(nullptr)` → `RtsInputState` (wenn `!hudUi_.WantsMouse()` / `!hudUi_.WantsKeyboard()`)
+   - `hudUi_.Update(dt, gpuContext_.GetWidth(), gpuContext_.GetHeight(), uiInput_)`
    - RTS-Kamera läuft immer mit unskaliertem `dt` (auch bei `gameSpeed == 0` / Pause!)
    - `SettlementWorld::Step(FIXED_DT * gameSpeed)` (Produktion, Logistik-FSM, Wetter, Animationen)
-   - `EngineCore::UpdateSimulation(dt)` + `SyncCameraAndListener()`
-   - `EngineCore::Render()` (ShadowPass → HDR Opaque + `OnRenderOpaque()` → Skybox → Transparent + `OnRenderTransparent()` + Billboards → Outline → PostProcess → `OnRenderOverlay()` für `bgl::gui`)
+   - `EngineCore::UpdateSimulation(dt)` (ruft automatisch `SyncCameraAndListener()` → `camera_.Update(aspect)` + `soundEngine_.UpdateListener(...)` auf!)
+   - `EngineCore::Render()` (ShadowPass → HDR Opaque + `OnRenderOpaque()` → Skybox → Transparent + `OnRenderTransparent()` + Billboards → Outline → PostProcess → `OnPrepareOverlay()` → `OnRenderOverlay()` für `hudUi_`)
    - `GameHud::Sync(snapshot)` + Audio-Event-Verarbeitung via `SoundEngine`.
 ```
 
@@ -64,7 +65,7 @@ virtual void OnRenderTransparent(rhi::RenderPassEncoder& transparentPass, const 
 Damit `medieval::sim` sowohl in der nativen SDL2-App als auch im WebAssembly-Build identisch kompiliert:
 - **Dateizugriff:** Assets und JSONs werden **ausschließlich** als `std::span<const uint8_t>` bzw. `std::string_view` an `WorldLoader` und `PrefabRegistry` übergeben. Nativ liest ein dünner Loader (`NetworkFetcher` / `std::ifstream`), im Browser liefert `fetch()` die Bytes.
 - **UI- & Audio-Entkopplung:** `SettlementWorld` erzeugt ein reines Daten-Struct `UiSnapshot` und eine `std::vector<AudioEvent>`-Queue sowie verarbeitet `UiCommand`.
-  - **Nativ:** `GameHud` bindet `UiSnapshot` direkt an `bgl::gui::Widget`-Handles; `AudioAdapter` übersetzt `AudioEvent` in `bgl::audio::SoundEngine::PlaySound3D()`.
+  - **Nativ:** `GameHud` bindet `UiSnapshot` direkt an `bgl::ui::UiWidget`-Handles; `AudioAdapter` übersetzt `AudioEvent` in `bgl::audio::SoundEngine::PlaySound3D()`.
   - **Web:** Die WASM-Brücke serialisiert `UiSnapshot` / `AudioEvent` als JSON/TypedArray an `web/` (oder nutzt `bgl::ui` direkt via `emdawnwebgpu`).
 - **Fixed Timestep & Resize-Sicherheit:** `gpuContext_.Resize(w, h)` ignoriert `0×0`-Minimierungen automatisch; `EngineCore` kapselt Swapchain-Recreation sauber für Vulkan und WebGPU.
 
@@ -87,10 +88,10 @@ In `bgl`-Engine existieren bereits zwei Bausteine für den Browser:
 Statt eines starren 40-Byte-Wasm-Puffers ab Tag 1 definiert `game/` ein sauberes C++23-Struct `RtsInputState`:
 - `moveAxes` (`W/S/A/D` + Pfeile), `rotateAxis` (`Q/E`), `fastPan` (`Shift`)
 - `mouseNdc` (`vec2` in `[-1, +1]`), `mouseDeltaPx`, `wheelDelta`
-- `lmbDown`, `rmbDown`, `mmbDown`, `lmbClicked` (nur wenn `< 5 px` Drag **und** `!bgl::gui::WantsMouse()`!), `rmbClicked`
+- `lmbDown`, `rmbDown`, `mmbDown`, `lmbClicked` (nur wenn `< 5 px` Drag **und** `!hudUi_.WantsMouse()`!), `rmbClicked`
 - `rotateBuildingPressed` (`R`), `buildMenuPressed` (`B`), `debugPressed` (`F3`), `pausePressed` (`Space`), `escapePressed` (`Esc`).
 
-Dieses Struct wird nativ direkt aus `bgl::Input` befüllt und lässt sich im Browser 1:1 aus DOM-Pointer/Key-Events speisen.
+Dieses Struct wird nativ direkt in `MedievalApp` aus `SDL_PollEvent` + `SDL_GetKeyboardState(nullptr)` befüllt (`bgl::Input` existiert nur in der High-Level-Fassade `bgl::Engine`, nicht in `EngineCore`) und lässt sich im Browser 1:1 aus DOM-Pointer/Key-Events speisen.
 
 ---
 

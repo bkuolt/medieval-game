@@ -189,6 +189,9 @@ public:
     [[nodiscard]] gpu::SpriteRenderer& GetSpriteRenderer() noexcept { return spriteRenderer_; }
     [[nodiscard]] const std::shared_ptr<scene::Scene>& GetScene() const noexcept { return activeScene_; }
 
+    /** @brief Rebuilds the spatial Quadtree covering the settlement world bounds. */
+    void RebuildSpatialIndex();
+
     /** @brief Enqueues a 2D sprite into the frame's swapchain sprite batch. */
     void SubmitSprite(const core::Sprite& sprite) { spriteRenderer_.SubmitSprite(sprite); }
     /** @brief Enqueues a 3D billboard into the frame's HDR transparent pass batch. */
@@ -197,6 +200,16 @@ public:
 protected:
     /** @brief Called inside ActivateScene() after currentModelName_ is set. Override for UI sync hooks. */
     virtual void OnSceneActivated(std::string_view sourceUri) { (void)sourceUri; }
+    /** @brief Called inside Render() right after RenderOpaqueScene in the 4x MSAA HDR pass. */
+    virtual void OnRenderOpaque(rhi::RenderPassEncoder& hdrPass, const gpu::FrameView& frameView) {
+        (void)hdrPass;
+        (void)frameView;
+    }
+    /** @brief Called inside Render() right before SpriteRenderer::Render3D in the 4x MSAA transparent pass. */
+    virtual void OnRenderTransparent(rhi::RenderPassEncoder& transparentPass, const gpu::FrameView& frameView) {
+        (void)transparentPass;
+        (void)frameView;
+    }
     /** @brief Called inside Render() right before the swapchain pass is opened. Override to prepare overlay resources.
      */
     virtual void OnPrepareOverlay() {}

@@ -61,7 +61,14 @@ Die Splatmap wird in `TerrainWorld` (`sim/TerrainWorld.cpp`) prozedural initiali
 | `B` | **Kopfsteinpflaster** | Marktplatz, Bereich vor Bäckerei/Steinmetz |
 | `A` | **Fels / Klippe** | Automatisch hoch bei `normal.y < 0.74` (Steinbruch-Wände) |
 
-> **Dynamisches Weg-Zeichnen:** Sobald der Spieler im Straßen-Modus über das Terrain zieht oder zwei Gebäude verbindet, malt `TerrainWorld::PaintRoad(gx, gz, /*radius=*/1)` in den `G`-Kanal und setzt `splatmapDirty_ = true` für den GPU-Upload (`rhi::Device::WriteTexture`).
+> **Dynamischer GPU-Upload (`TerrainPass`):** Sobald `terrain.IsSplatmapDirty()` wahr ist, lädt `TerrainPass` die `256×256` RGBA8-Splatmap per `rhi::Device::WriteTexture` hoch und setzt das Flag zurück:
+> ```cpp
+> device.WriteTexture(
+>     {.texture = splatTex_.Get(), .mipLevel = 0},
+>     std::as_bytes(std::span<const uint8_t>{terrain.SplatmapRgba()}),
+>     {.offset = 0, .bytesPerRow = 256u * 4u, .rowsPerImage = 256u},
+>     {256u, 256u, 1u});
+> ```
 
 ---
 
@@ -69,7 +76,9 @@ Die Splatmap wird in `TerrainWorld` (`sim/TerrainWorld.cpp`) prozedural initiali
 
 Nutzung von `bgl::core::Ray` und `bgl::core::AABB` (`engine/src/core/Types.hpp`):
 
-### 3.1 Screen-NDC → World-Ray
+### 3.1 Screen → World-Ray
+- **In `MedievalApp`:** Nutzt direkt die fertige Engine-Methode **`camera_.ScreenPointToRay(screenX, screenY, width, height)`** ([`Camera.hpp`](../engine/src/core/Camera.hpp#L161)), die WebGPU-Depth `[0, 1]` und SDL2 Y-Flip bereits exakt berücksichtigt!
+- **In `sim/Picking.hpp` (für pure Headless-Unit-Tests ohne `Camera`):**
 ```cpp
 inline bgl::core::Ray RayFromNdc(glm::vec2 ndc, const glm::mat4& invViewProj) noexcept {
     const glm::vec4 nearH = invViewProj * glm::vec4{ndc.x, ndc.y, 0.0f, 1.0f};
@@ -130,7 +139,12 @@ Beide Systeme teilen sich das `256 × 256` Zell-Grid (`1.0 m` je Zelle, Index `(
     { "id": "terrain_dirt", "path": "game/assets/textures/terrain_dirt.png", "srgb": true },
     { "id": "terrain_cobble", "path": "game/assets/textures/terrain_cobble.png", "srgb": true },
     { "id": "terrain_rock", "path": "game/assets/textures/terrain_rock.png", "srgb": true },
-    { "id": "particle_smoke", "path": "game/assets/textures/particle_smoke.png", "srgb": true }
+    { "id": "billboard_grass_tuft", "path": "game/assets/textures/billboard_grass_tuft.png", "srgb": true },
+    { "id": "billboard_wildflower", "path": "game/assets/textures/billboard_wildflower.png", "srgb": true },
+    { "id": "particle_smoke", "path": "game/assets/textures/particle_smoke.png", "srgb": true },
+    { "id": "particle_rain_drop", "path": "game/assets/textures/particle_rain_drop.png", "srgb": true },
+    { "id": "particle_spark", "path": "game/assets/textures/particle_spark.png", "srgb": true },
+    { "id": "selection_ring", "path": "game/assets/textures/selection_ring.png", "srgb": true }
   ],
   "models": [
     { "id": "bakery", "path": "game/assets/models/gebaeude/bakery.glb" },
@@ -182,7 +196,9 @@ Beide Systeme teilen sich das `256 × 256` Zell-Grid (`1.0 m` je Zelle, Index `(
   ]
 }
 ```
-*Hinweis: `scale` für platzierbare Gebäude ist immer uniform `1.0f`, damit die Normal-Matrix im Shader exakt bleibt.*
+*Hinweise:*
+- `scale` für platzierbare Gebäude ist immer uniform `1.0f`, damit die Normal-Matrix im Shader exakt bleibt.
+- Ein kleiner Pfad-Helper `ResolveAssetPath(relPath)` in `game/src/render/` prüft `relPath` und `"../" + relPath`, sodass `./build/Release/medieval_game` sowohl aus dem Repo-Root als auch aus `build/Release/` startet.
 
 ---
 

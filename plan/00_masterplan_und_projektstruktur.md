@@ -20,7 +20,7 @@ Die Konzeptbilder in [`pics/`](../game/pics/) definieren die verbindliche Vision
 | **Sprache & Engine** | **C++23 (`-std=c++23`) + `bgl`-Engine** (`glm`, `fastgltf`, `spdlog`, `freetype`, `harfbuzz`, `miniaudio`, `gtest`) | Nutzt fertige RHI (**Vulkan 1.3** + **`wgpu-native`** + **`emdawnwebgpu`**), PBR/Shadow/IBL/PostFX-Pipeline, `FastGltfLoader`, `Quadtree`, `RayPicker` und Retained SDF-UI. |
 | **Windowing & Input** | **SDL2 (nativ)** / **Emscripten HTML5 (Web)** – **GLFW ist strikt verboten** | Vorgabe der `bgl`-Engine (`InputBackendSdl.cpp`, `AGENT_INSTRUCTIONS.md`). |
 | **Kollision & Picking** | **Leichtgewichtige eigene Grid- & Ray-Physik** (`256×256` Bau-Grid + Heightmap-Raymarch + `bgl::core::AABB`/Ray-Picking + A*-Pathfinding) | Keine schwere 3D-Physik-Engine nötig; deterministisch und sofort kompatibel mit Native & WASM. |
-| **UI & Audio** | **Nativ:** `bgl::gui` (Retained SDF-UI) + `bgl::audio::SoundEngine` (`miniaudio`)<br>**Web:** HTML5/CSS-Overlay-HUD + Web Audio API (`PannerNode`) | Nativ zero-dependency im Fenster gerendert; Web nutzt bestehende DOM-/Audio-Brücke. |
+| **UI & Audio** | **Nativ:** `bgl::ui::UiContext` (Retained SDF-UI via `engine::FeedUiSdlEvent`) + `bgl::audio::SoundEngine` (`miniaudio`)<br>**Web:** HTML5/CSS-Overlay-HUD + Web Audio API (`PannerNode`) | Nativ zero-dependency im Fenster gerendert (direkt in `EngineCore`-Subklassen ohne `bgl::Engine`-Wrapper); Web nutzt DOM-/Audio-Brücke. |
 | **Koordinatensystem** | **Rechtshändig, Y-Up** (`+X` rechts/Ost, `+Y` oben, `-Z` vorwärts/Nord), **1 Unit = 1 Meter**, WebGPU/Vulkan Clip-Depth `Z ∈ [0, 1]` | Einheitlich für glTF 2.0, `glm::perspective` (`GLM_FORCE_DEPTH_ZERO_TO_ONE` / Engine-Kamera), WGSL-Shader und Blender-Export. |
 
 ---
@@ -33,27 +33,27 @@ Dependencies werden deterministisch über [`conanfile.py`](../conanfile.py) und 
 1. Alle Spiel- & Engine-Quellen nutzen `bgl::core::Result<T>` (`std::expected<T, std::string>`) ohne Exceptions über Modulgrenzen.
 2. `engine/include/bgl/` darf **niemals** `<vulkan/vulkan.hpp>`, `<webgpu/webgpu.h>` oder `<SDL2/SDL.h>` einbinden.
 3. Direkte RHI-/Backend-Header sind strikt auf `engine/src/rhi/` beschränkt.
-4. Die Spiel-Simulation (`game/src/sim/`) darf **niemals** SDL2-, RHI-, GPU-, UI- oder Audio-Header einbinden (`engine/scripts/check_layering.py` prüft dies direkt mit) und keine Filesystem-Pfade erzwingen, damit derselbe C++23-Code nativ und im Browser läuft.
-5. [`game/CMakeLists.txt`](../game/CMakeLists.txt) setzt `target_include_directories(... ${CMAKE_CURRENT_SOURCE_DIR}/src)` und linkt `bgl::core` bzw. `bgl::engine`.
-6. Shader-Änderungen an `pbr.wgsl` / `uniforms.wgsl` müssen weiterhin `python3 engine/scripts/check_shader_sync.py` und neue Shader `node engine/scripts/compile_shaders_spirv.mjs` bestehen!
+4. Die Spiel-Simulation (`game/src/sim/`) darf **niemals** SDL2-, RHI-, GPU-, UI- oder Audio-Header einbinden (`engine/scripts/check_layering.py` prüft dies direkt mit; maximal `"core/Types.hpp"` + STL/`glm`/`nlohmann_json`) und keine Filesystem-Pfade erzwingen, damit derselbe C++23-Code nativ und im Browser läuft.
+5. `bgl::core` und `bgl::engine` exportieren über `bgl_common_settings` bereits `engine/src` als Public-Include-Pfad (`#include "engine/EngineCore.hpp"`, `"engine/InputBackend.hpp"`, `"ui/UiContext.hpp"` funktionieren in `game/` direkt ohne manuelle Pfad-Hacks).
+6. Shader-Änderungen an `pbr.wgsl` / `uniforms.wgsl` müssen weiterhin `python3 engine/scripts/check_shader_sync.py` bestehen. Neue Spiel-WGSL-Shader (`terrain.wgsl`, `water.wgsl`, `selection_ring.wgsl`) laufen mit `--backend webgpu` direkt aus `.wgsl`; für `--backend vulkan` ist vorab `node engine/scripts/compile_shaders_spirv.mjs` (erfordert `naga-wasm`) + `#embed`-Registrierung in `ShaderManager.cpp` erforderlich.
 
-### Verbindlicher `game/CMakeLists.txt`-Block für `T01`
+### Verbindlicher `game/CMakeLists.txt`-Block für `T01` (plattformneutral für `medieval_sim`)
 ```cmake
-if(NOT EMSCRIPTEN)
-    add_library(medieval_sim STATIC
-        src/sim/TerrainWorld.cpp
-        src/sim/NavGrid.cpp
-        src/sim/Picking.cpp
-        src/sim/Economy.cpp
-        src/sim/Logistics.cpp
-        src/sim/WorldLoader.cpp
-        src/sim/SettlementWorld.cpp
-    )
-    target_include_directories(medieval_sim PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
-    )
-    target_link_libraries(medieval_sim PUBLIC bgl::core)
+add_library(medieval_sim STATIC
+    src/sim/TerrainWorld.cpp
+    src/sim/NavGrid.cpp
+    src/sim/Picking.cpp
+    src/sim/Economy.cpp
+    src/sim/Logistics.cpp
+    src/sim/WorldLoader.cpp
+    src/sim/SettlementWorld.cpp
+)
+target_include_directories(medieval_sim PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
+)
+target_link_libraries(medieval_sim PUBLIC bgl::core)
 
+if(NOT EMSCRIPTEN)
     add_executable(medieval_game
         src/main.cpp
         src/MedievalApp.cpp

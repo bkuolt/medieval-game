@@ -21,22 +21,70 @@ Ziel ist **maximaler visueller „Wow“-Faktor im Stil von [`game/pics/`](../ga
 
 ## 2. Kritische Engine-Integrationsregeln (Aus Code-Review von `engine/`)
 
-Damit beim Implementieren keine versteckten Engine-Fallen auftreten, gelten **exakt diese 5 geprüften Fakten**:
+Damit beim Implementieren **kein günstiges KI-Modell raten oder Engine-Dateien suchen muss**, gelten exakt diese **7 geprüften Engine-Verträge** inklusive Copy-Paste-Patches:
 
-1. **UI in `EngineCore`-Subklassen läuft über `bgl::ui::UiContext` (NICHT `bgl::gui`!):**
-   - `bgl::gui::CreatePanel(...)` funktioniert nur mit `bgl::Engine` (`bgl::App`), nicht in einer direkten `EngineCore`-Subklasse (`activeUiContext` wäre dort `nullptr`).
-   - `MedievalApp` besitzt daher wie [`engine/tools/asset_inspector/Application.hpp`](../engine/tools/asset_inspector/Application.hpp) direkt ein `bgl::ui::UiContext hudUi_{}`, initialisiert es in `Initialize()`, füttert SDL2-Events über `hudUi_.ProcessSdlEvent(ev)`, prüft `hudUi_.WantsMouse()` vor Terrain-Klicks und rendert es in `OnRenderOverlay(swapchainPass)`!
-2. **SDL2-Event-Loop direkt in `MedievalApp::Run()`:**
-   - `EngineCore` besitzt keine eigene `PollEvents()`-Schleife (`bgl::Input` gehört zu `bgl::Engine`).
-   - `MedievalApp` implementiert die schlanke `SDL_PollEvent`-Schleife + `SDL_GetKeyboardState(nullptr)` (für glattes `WASD`/`Q`/`E`/`Shift`) analog zu [`engine/tools/asset_inspector/Application.cpp`](../engine/tools/asset_inspector/Application.cpp).
-3. **`bgl::core::Camera` um `SetTarget` & `SetDistance` ergänzen (`P01`):**
-   - [`engine/src/core/Camera.hpp`](../engine/src/core/Camera.hpp) hat aktuell `SetYawPitch` und `SetPositionAndTarget`, aber noch **kein** `SetTarget()` / `SetDistance()`. In `P01` werden diese 2 Einzeiler sauber in `Camera.hpp` ergänzt.
-4. **`Quadtree`-Rebuild nach dynamischem Gebäudebau (`P01` / `P06`):**
-   - `EngineCore::UpdateSimulation()` ruft nur `quadtree_->Refit()` auf (fügt keine neuen Nodes ein!).
-   - Sobald `P05` das Dorf spawnt oder `P06` ein neues Haus platziert, muss `RebuildSpatialIndex()` in `EngineCore` den `Quadtree` mit festen Tal-Grenzen (`[-140, -30, -140]` bis `[+140, +50, +140]`) neu mit `activeScene_->rootNodes` befüllen!
-5. **Unabhängige Per-Siedler-Animation über geklonte Skeleton-Nodes (`P05`):**
-   - `Skin::ComputeJointMatrices` liest `scene.allNodes[joints[j]]->worldTransform`. Teilen sich mehrere Siedler dieselben Joint-Nodes, bewegen sich alle identisch!
-   - Deshalb klont `PrefabRegistry::InstantiatePrefab("villager", ...)` für jeden Siedler seine eigene Skelett-Node-Unterhierarchie in `targetScene.allNodes`, legt einen eigenen `Skin`-Eintrag mit geoffsetteten `joints[j]` an und bindet nur die `Mesh`-Geometrie (`std::shared_ptr<scene::Mesh>`) geteilt ein.
+1. **UI in `EngineCore`-Subklassen über `bgl::ui::UiContext` + `engine::FeedUiSdlEvent` (`UiContext` hat KEIN `ProcessSdlEvent`!):**
+   - `bgl::gui::CreatePanel(...)` funktioniert nur mit `bgl::Engine` (`bgl::App`).
+   - `MedievalApp` hält stattdessen direkt `bgl::ui::UiContext hudUi_{}` + `bgl::ui::UiInputState uiInput_{}` (`#include "ui/UiContext.hpp"`, `#include "engine/InputBackend.hpp"`):
+     ```cpp
+     // Initialize(): Swapchain-Format + sampleCount = 1!
+     hudUi_.Initialize(gpuContext_.GetDevicePtr(), gpuContext_.GetPreferredFormat(), 1);
+     hudUi_.SetAccentColor(glm::vec3{0.85f, 0.62f, 0.22f}); // Nimmt glm::vec3!
+
+     // Frame-Loop vor Picking:
+     uiInput_.BeginFrame();
+     while (SDL_PollEvent(&ev)) {
+         engine::FeedUiSdlEvent(ev, uiInput_);
+         if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_RESIZED &&
+             ev.window.data1 > 0 && ev.window.data2 > 0) {
+             gpuContext_.Resize(uint32_t(ev.window.data1), uint32_t(ev.window.data2));
+             pipelineManager_.GetPostProcessPass().InvalidateBindGroup();
+         }
+         // ... weitere SDL-Events ...
+     }
+     hudUi_.Update(dt, gpuContext_.GetWidth(), gpuContext_.GetHeight(), uiInput_);
+     if (!hudUi_.WantsMouse()) { /* Picking / Bau-Klick */ }
+
+     // Overrides in MedievalApp:
+     void OnPrepareOverlay() override { hudUi_.SetBackdropTextureView(pipelineManager_.GetUiBackdropView()); }
+     void OnRenderOverlay(rhi::RenderPassEncoder& pass) override { hudUi_.Render(pass, gpuContext_.GetWidth(), gpuContext_.GetHeight()); }
+     ```
+2. **Direkte `SDL_PollEvent` + `SDL_GetKeyboardState(nullptr)` Schleife in `MedievalApp`:**
+   - `EngineCore` besitzt keine eigene `PollEvents()`-Schleife; Kamera (`SetMode`/`SetTarget`/`SetDistance`/`SetYawPitch`) wird mit unskaliertem `dt` gesteuert; `EngineCore::UpdateSimulation(dt)` ruft `SyncCameraAndListener()` (`camera_.Update(aspect)`) danach **automatisch** auf!
+3. **Verbindliche 3 kleine Engine-Vorbereitungs-Patches (`P01`):**
+   - [`engine/src/core/Camera.hpp`](../engine/src/core/Camera.hpp):
+     ```cpp
+     void SetTarget(const glm::vec3& target) noexcept { target_ = target; }
+     void SetDistance(float distance) noexcept { distance_ = std::clamp(distance, 0.1f, 2000.0f); }
+     ```
+   - [`engine/src/gpu/Pipeline.hpp`](../engine/src/gpu/Pipeline.hpp) (public):
+     ```cpp
+     [[nodiscard]] rhi::BindGroupLayoutHandle GetSceneGlobalsBindGroupLayout() const noexcept { return sceneGlobalsBgl_.Get(); }
+     [[nodiscard]] rhi::BindGroupHandle GetSceneGlobalsBindGroup() const noexcept { return sceneGlobalsBindGroup_.Get(); }
+     ```
+   - [`engine/src/engine/EngineCore.hpp`](../engine/src/engine/EngineCore.hpp) (`public` `RebuildSpatialIndex`, `protected` 2 Render-Hooks) & `EngineCore.cpp::Render()` (`OnRenderOpaque(hdrPass, frameView)` direkt nach `RenderOpaqueScene`, `OnRenderTransparent(transparentPass, frameView)` direkt vor `spriteRenderer_.Render3D(...)`):
+     ```cpp
+     void RebuildSpatialIndex() {
+         if (!activeScene_) return;
+         core::AABB bounds{.minBound = {-140.0f, -30.0f, -140.0f}, .maxBound = {140.0f, 50.0f, 140.0f}};
+         quadtree_ = std::make_unique<scene::Quadtree>(bounds);
+         quadtree_->InsertNodes(activeScene_->rootNodes);
+         cachedQuadtreeNodeCount_ = quadtree_->GetNodeCount();
+         lastQuadtreeTransformVersion_ = activeScene_->transformVersion_;
+     }
+     ```
+4. **RHI-Enums, Vertex-Layout & Shader-Regel (`P02` / `P03`, extrem wichtig!):**
+   - `rhi::DepthStencilState` nutzt **`.format = rhi::Format::Depth24Plus`** und **`.depthCompare = rhi::CompareOp::Less`** (bzw. `CompareOp::LessEqual`) – das Enum heißt `CompareOp` (NICHT `CompareFunction`), Blend-Preset ist `rhi::BlendState::AlphaBlend()`.
+   - **`terrain.wgsl` verwendet ein eigenes `TerrainVertexInput` (`@location(0..3)` matching `core::Vertex`, Stride `96`, Offsets `0/16/32/48`)** – niemals `VertexInput` aus `common/uniforms.wgsl` (würde `@location(6..9)` Instancing erwarten!).
+   - **`WebGpuBackend` (`--backend webgpu`) kompiliert neue `.wgsl` direkt; `VulkanBackend` (`--backend vulkan`) verlangt `.spv` (`naga-wasm`)!** Deshalb im Prototyp neue Shader zuerst mit `--backend webgpu` entwickeln & verifizieren, und in `MedievalApp::Initialize()` `gpu::ShaderManager::Instance().SetShaderDirectory(...)` auf `engine/src/gpu/shaders` setzen (inkl. Repo-Root/Fallback-Check!).
+5. **Kritische `PipelineScene.cpp:517`-Regel in `PrefabRegistry::PrepareScene`:**
+   - `PrepareScene` überspringt Texturen mit `i >= scene.gpuTextures.size()`! Nachdem `PrefabRegistry` neue `cpuImages` in `targetScene` kopiert hat, **zwingend `targetScene.gpuTextures.resize(targetScene.cpuImages.size());`** aufrufen vor `pipelineManager_.PrepareScene(targetScene)`.
+6. **Unabhängige Per-Siedler-Animation über geklonte Skeleton-Nodes (`P05`):**
+   - `Skin::ComputeJointMatrices` liest `scene.allNodes[joints[j]]->worldTransform`. Deshalb klont `PrefabRegistry::InstantiatePrefab("villager", ...)` für jeden Siedler seine Skelett-Node-Hierarchie in `targetScene.allNodes`, legt einen eigenen `Skin`-Eintrag mit geoffsetteten `joints[j]` an und bindet nur `std::shared_ptr<scene::Mesh>` geteilt ein.
+7. **Fertige Engine-Helfer statt Eigenbau (`Camera` & `SpriteTexture` & Pfad-Auflösung):**
+   - Picking nutzt direkt `camera_.ScreenPointToRay(mouseX, mouseY, width, height)`.
+   - Rauch-Textur lädt über `core::NetworkFetcher::FetchSync(...)` → `scene::TextureDecoder::DecodePNG(...)` → `core::SpriteTexture::FromRGBA8(img.rgbaData, img.width, img.height, false, true)` → `spriteRenderer_.SubmitBillboard(...)`.
+   - Asset-Pfade über `ResolveAssetPath(rel)` (`rel` oder `"../" + rel`) auflösen.
 
 ---
 
@@ -59,28 +107,28 @@ Damit beim Implementieren keine versteckten Engine-Fallen auftreten, gelten **ex
 ### `P01` – `EngineCore`-Prep, `PrefabRegistry` & RTS-Kamera
 - **Dateien:** `engine/src/core/Camera.hpp` (`SetTarget`, `SetDistance`), `engine/src/engine/EngineCore.hpp/.cpp` (`OnRenderOpaque`, `OnRenderTransparent`, `RebuildSpatialIndex`), `engine/src/gpu/Pipeline.hpp` (`GetSceneGlobalsBindGroup*()`), `game/CMakeLists.txt`, `game/src/main.cpp`, `game/src/MedievalApp.hpp/.cpp`, `game/src/render/PrefabRegistry.hpp/.cpp`
 - **Exakte Schritte:**
-  1. Die 2 fehlenden Setter in `Camera.hpp`, die 2 Render-Hooks + `RebuildSpatialIndex()` in `EngineCore` und `GetSceneGlobalsBindGroup*()` in `PipelineManager` ergänzen.
-  2. `game/CMakeLists.txt` für `medieval_sim` + `medieval_game` aktivieren.
-  3. `MedievalApp` mit eigener `SDL_PollEvent` + `SDL_GetKeyboardState`-Schleife implementieren (`--backend auto|vulkan|webgpu`, `--headless`, `--validation`, `--frames N`).
-  4. `PrefabRegistry` lädt `.glb` einmalig via `FastGltfLoader`, überträgt `cpuImages` + `materials` (inkl. Image-Index-Offset) einmalig pro Prefab-Typ in die Master-`Scene`, teilt `std::shared_ptr<scene::Mesh>` und ruft `PrepareScene` + `RebuildSpatialIndex` auf.
+  1. Die exakten Patches aus Abschnitt 2 (Punkt 3) in `Camera.hpp`, `EngineCore.hpp/.cpp` und `Pipeline.hpp` einfügen.
+  2. `game/CMakeLists.txt` aktivieren (`medieval_sim` vor `if(NOT EMSCRIPTEN)` mit `bgl::core`; `medieval_game` in `if(NOT EMSCRIPTEN)` mit `medieval_sim bgl::engine`).
+  3. `MedievalApp` mit eigener `SDL_PollEvent` + `engine::FeedUiSdlEvent` + `SDL_GetKeyboardState`-Schleife implementieren (`--backend auto|vulkan|webgpu`, `--headless`, `--validation`, `--frames N`) und `ShaderManager::Instance().SetShaderDirectory(...)` setzen.
+  4. `PrefabRegistry` lädt `.glb` einmalig via `FastGltfLoader`, überträgt `cpuImages` + `materials` (inkl. Image-Index-Offset) in die Master-`Scene`, ruft **`targetScene.gpuTextures.resize(targetScene.cpuImages.size())`**, teilt `std::shared_ptr<scene::Mesh>` und ruft `PrepareScene` + `RebuildSpatialIndex` auf.
   5. RTS-Kamera nach [04 – Gameplay](./04_gameplay_ecs_und_systeme.md#4-rts-aufbaukamera-medievalapp-auf-bglcorecamera).
 - **Verifikation:** `python3 engine/scripts/check_layering.py && cmake --build build/Release -j$(nproc) && ./build/Release/medieval_game` zeigt `bakery.glb` + `villager.glb` gemeinsam unter RTS-Kamera.
 
 ### `P02` – `256×256` Tal-Terrain & `terrain.wgsl`
-- **Dateien:** `game/src/sim/TerrainWorld.hpp/.cpp`, `engine/src/gpu/shaders/terrain.wgsl`, `engine/src/gpu/ShaderManager.cpp`, `engine/scripts/compile_shaders_spirv.mjs`, `game/src/render/TerrainPass.hpp/.cpp`
+- **Dateien:** `game/src/sim/TerrainWorld.hpp/.cpp`, `engine/src/gpu/shaders/terrain.wgsl`, `engine/src/gpu/ShaderManager.cpp`, `game/src/render/TerrainPass.hpp/.cpp`
 - **Exakte Schritte:**
   1. `TerrainWorld` mit `ComputeValleyHeight`, `HeightAt`, `NormalAt` und `256×256` RGBA8-Splatmap (`PaintRoad`) gemäß [03 – Welt & Terrain](./03_welt_terrain_und_physik.md).
-  2. `terrain.wgsl` (`RGBA16Float`, `Depth24Plus`, `4× MSAA`) exakt nach [02 – Rendering-Pipeline](./02_webgpu_rendering_pipeline.md) einbauen + in `ShaderManager.cpp` (`#embed`) und `compile_shaders_spirv.mjs` (SPIR-V) registrieren.
+  2. `terrain.wgsl` (`RGBA16Float`, `Depth24Plus`, `rhi::CompareOp::Less`, `4× MSAA`, eigenes `TerrainVertexInput` `@location(0..3)`) exakt nach [02 – Rendering-Pipeline](./02_webgpu_rendering_pipeline.md#31-terrain-splatmap-pass-terrainwgsl--terrainpass) erstellen; `sunDir` + `lightViewProj` (`GetShadowPass().GetLightViewProjMatrix()`) in `TerrainUniforms` (`160` Bytes) schreiben.
   3. `TerrainPass` rendert `4×4` Chunks per `Frustum::IntersectsAABB` in `OnRenderOpaque`.
-- **Verifikation:** `node engine/scripts/compile_shaders_spirv.mjs --check`, Tal rendert unter `--backend vulkan --validation` und `--backend webgpu` mit Schatten.
+- **Verifikation:** `./build/Release/medieval_game --backend webgpu --headless --frames 5` und interaktiv mit `--backend webgpu` rendert Tal mit Schatten (`0` Validation-Errors; für `--backend vulkan` vorher `.spv` über `compile_shaders_spirv.mjs` mit `naga-wasm` + `#embed` in `ShaderManager.cpp` ergänzen).
 
 ### `P03` – Flusswasser (`water.wgsl`), Kaminrauch (`SmokeAnchor`) & Auswahlring (`selection_ring.wgsl`)
-- **Dateien:** `engine/src/gpu/shaders/water.wgsl`, `engine/src/gpu/shaders/selection_ring.wgsl`, `engine/src/gpu/ShaderManager.cpp`, `engine/scripts/compile_shaders_spirv.mjs`, `game/src/render/WaterPass.hpp/.cpp`, `game/src/render/Overlay3D.hpp/.cpp`
+- **Dateien:** `engine/src/gpu/shaders/water.wgsl`, `engine/src/gpu/shaders/selection_ring.wgsl`, `game/src/render/WaterPass.hpp/.cpp`, `game/src/render/Overlay3D.hpp/.cpp`
 - **Exakte Schritte:**
-  1. `WaterPass` zeichnet das Bach-Mesh (`Y = -0.8 m`) mit vorgespeicherter `bedDepth` im Vertex in `OnRenderTransparent` (keine MSAA-Depth-Konflikte).
-  2. `Overlay3D` zeichnet `selection_ring.wgsl` (4 goldene Bogen-Segmente) am Boden; `selectedNode_` aktiviert Engine-`RenderSelectionOutline`.
-  3. `PrefabRegistry` merkt sich die lokale Position jedes Child-Nodes namens `"SmokeAnchor"` (in `bakery.glb` & `stonemason.glb` vorhanden) und speist damit `SpriteRenderer::SubmitBillboard` für aufsteigenden Rauch mit Wind-Drift.
-- **Verifikation:** Bach mit Uferschaum, Kaminrauch und Auswahlring laufen ohne Validation-Errors.
+  1. `WaterPass` zeichnet das Bach-Mesh (`Y = -0.8 m`, `bedDepth` in `tangent.x`) in `OnRenderTransparent` (`Depth24Plus`, `depthWriteEnabled = false`, `rhi::CompareOp::LessEqual`, `rhi::BlendState::AlphaBlend()`).
+  2. `Overlay3D` zeichnet `selection_ring.wgsl` (`RingUniforms`, `96` Bytes, 4 goldene Bogen-Segmente) am Boden; `selectedNode_` aktiviert Engine-`RenderSelectionOutline`.
+  3. `PrefabRegistry` merkt sich die lokale Position jedes Child-Nodes namens `"SmokeAnchor"` (in `bakery.glb` & `stonemason.glb`), lädt `particle_smoke.png` per `NetworkFetcher::FetchSync` + `TextureDecoder::DecodePNG` + `core::SpriteTexture::FromRGBA8` und speist `SpriteRenderer::SubmitBillboard`.
+- **Verifikation:** `./build/Release/medieval_game --backend webgpu` zeigt Bach mit Uferschaum, Kaminrauch und Auswahlring mit 0 Validation-Errors.
 
 ### `P04` – Fehlende 2 Prototyp-Modelle erzeugen (`cottage_thatch` & `wooden_bridge`)
 - **Dateien:** `game/tools/assets/gen_cottage_thatch.py`, `game/tools/assets/gen_wooden_bridge.py` → `game/assets/models/gebaeude/{cottage_thatch,wooden_bridge}.glb`
@@ -100,8 +148,8 @@ Damit beim Implementieren keine versteckten Engine-Fallen auftreten, gelten **ex
 ### `P06` – Ray-Picking, Straße malen, Wohnhaus bauen & `UiContext`-HUD
 - **Dateien:** `game/src/sim/Picking.hpp/.cpp`, `game/src/sim/NavGrid.hpp/.cpp`, `game/src/render/GameHud.hpp/.cpp`, `game/src/MedievalApp.cpp`
 - **Exakte Schritte:**
-  1. `RayFromNdc`, `IntersectRayTerrain` (8× Binary Search) & `IntersectRayBuilding` (`AABB::Intersects`).
-  2. `GameHud` nutzt **`bgl::ui::UiContext`** direkt (einmalig aufgebaut in `Initialize()`, `Sync()` aktualisiert nur Texte/Sichtbarkeit, `hudUi_.WantsMouse()` blockt Terrain-Klicks!): Top-Leiste (Wetter `Sonne`/`Regen`, Tageszeit-Slider `0..24h`, `F3`-Stats), Bau-Dock (`Auswahl`, `Straße`, `Wohnhaus`), Gebäude-Inspektor.
+  1. Direkt `camera_.ScreenPointToRay(mouseX, mouseY, width, height)` + `IntersectRayTerrain` (8× Binary Search) + `IntersectRayBuilding` (`AABB::Intersects`).
+  2. `GameHud` nutzt **`bgl::ui::UiContext`** direkt (einmalig aufgebaut in `Initialize()` mit `GetPreferredFormat()`, `sampleCount = 1`, `SetAccentColor(glm::vec3{...})`; Event-Pump über `engine::FeedUiSdlEvent`; `Sync()` aktualisiert nur Texte/Sichtbarkeit; `hudUi_.WantsMouse()` blockt Terrain-Klicks!): Top-Leiste (Wetter `Sonne`/`Regen`, Tageszeit-Slider `0..24h`, `F3`-Stats), Bau-Dock (`Auswahl`, `Straße`, `Wohnhaus`), Gebäude-Inspektor.
   3. Im Modus `Straße`: Mauszug malt `PaintRoad` auf Splatmap & `NavGrid`; im Modus `Wohnhaus`: grüner/roter `cottage_thatch`-Ghost (`[R]` dreht `90°`), Klick platziert Haus + `RebuildSpatialIndex()`.
 - **Verifikation:** Alle Interaktionen funktionieren flüssig im SDL2-Fenster ohne UI-Durchklicken.
 
@@ -109,7 +157,7 @@ Damit beim Implementieren keine versteckten Engine-Fallen auftreten, gelten **ex
 - **Exakte Schritte:**
   1. Licht/Bloom auf [`game/pics/`](../game/pics/) abstimmen (`Environment::MediterraneanCourtyard`, Sonnen-Azimut `42°`, Elevation `40°`, Bloom-Threshold `0.95`, Regen-Pfützen auf Erdwegen).
   2. `python3 engine/scripts/check_layering.py && ctest --test-dir build/Release --output-on-failure -E BrowserE2ETest`.
-  3. Smoke-Run unter `--backend vulkan --validation` und `--backend webgpu`; `F3`-Budget prüfen (`<= 120` Draw Calls, `<= 350.000` Tris, `<= 16.6 ms` Frame-Zeit).
+  3. Smoke-Run unter `--backend webgpu --headless` (und nach `compile_shaders_spirv.mjs` mit `naga-wasm` + `ShaderManager.cpp` `#embed` unter `--backend vulkan --validation`); `F3`-Budget prüfen (`<= 120` Draw Calls, `<= 350.000` Tris, `<= 16.6 ms` Frame-Zeit).
 
 ---
 

@@ -5,7 +5,7 @@
 Die komplette Spezifikation befindet sich modular im Ordner [`plan/`](./plan/), visuell abgestimmt auf die Konzeptbilder in [`game/pics/`](./game/pics/) (lebendiges Mittelalter-Aufbau- & Siedlungsspiel im Stil von *Die Siedler* / *Foundation*).
 
 Als technische Basis dient die im Unterordner [`engine/`](./engine/) gekapselte **`bgl`-Engine (v1.6.0, C++23)**:
-- **Primärfokus (Phase A–D):** Native Desktop-Version (`game/src/`, Target `medieval_game`) mit **SDL2** + RHI (**Vulkan 1.3** / **`wgpu-native`**), **`bgl::gui`** (Retained SDF-UI mit FreeType 2 / HarfBuzz) und **`bgl::audio::SoundEngine`** (`miniaudio` 3D Spatial Audio).
+- **Primärfokus (Phase A–D):** Native Desktop-Version (`game/src/`, Target `medieval_game`) mit **SDL2** + RHI (**Vulkan 1.3** / **`wgpu-native`**), **`bgl::ui::UiContext`** (Retained SDF-UI mit FreeType 2 / HarfBuzz) und **`bgl::audio::SoundEngine`** (`miniaudio` 3D Spatial Audio).
 - **Browser-Ziel (Phase E):** Plattformneutrale Spielsimulation (`game/src/sim/`, `medieval_sim`) + Web-Auslieferung über **Emscripten / WebGPU (`emdawnwebgpu` / `engine/web/`)** mit HTML5-HUD & Web Audio API.
 
 ---
@@ -31,7 +31,7 @@ Als technische Basis dient die im Unterordner [`engine/`](./engine/) gekapselte 
 | [05_asset_spezifikation_fuer_ki.md](./plan/05_asset_spezifikation_fuer_ki.md) | `.glb`-Standards (`FastGltfLoader`), Socket-Rigging (`socket_carry` + Attachment-Matrix), Budgets, `asset_template.py` & `validate_glb.mjs` |
 | [asset_beschreibung.md](./plan/asset_beschreibung.md) | **Detail-Katalog aller 27 Basis-/Deko-Assets** aus [`game/pics/`](./game/pics/): exakte Hex-Farben, PBR-Werte & `medieval_kit.py` |
 | [assets.md](./plan/assets.md) | **Aktueller Asset-Produktionsstatus:** Übersicht über die **18 / 29** validierten `.glb`-Modelle, **10** PNG-Texturen & `ingame_preview.png` |
-| [06_ui_hud_und_audio.md](./plan/06_ui_hud_und_audio.md) | `UiSnapshot`/`UiCommand`-Vertrag, natives `bgl::gui`-HUD & `miniaudio` 3D-Sound + Web-HUD & Web Audio API (`PannerNode`) |
+| [06_ui_hud_und_audio.md](./plan/06_ui_hud_und_audio.md) | `UiSnapshot`/`UiCommand`-Vertrag, natives `bgl::ui::UiContext`-HUD & `miniaudio` 3D-Sound + Web-HUD & Web Audio API (`PannerNode`) |
 
 ### Gruppe D – Umsetzung, Prototyp & Erweiterungsideen
 | Datei | Inhalt |

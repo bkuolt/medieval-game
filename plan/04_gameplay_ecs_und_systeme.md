@@ -162,19 +162,20 @@ const float tZoom = (smoothDistance_ - 10.0f) / (52.0f - 10.0f);
 const float pitchRad = glm::radians(std::clamp(glm::mix(26.0f, 56.0f, tZoom) + pitchOffsetDeg_, 18.0f, 68.0f));
 const glm::vec3 target3D{targetXZ_.x, terrain.HeightAt(targetXZ_.x, targetXZ_.y), targetXZ_.y};
 
-camera.SetMode(bgl::CameraMode::Orbit);
+camera.SetMode(bgl::core::CameraMode::Orbit);
 camera.SetTarget(target3D);
 camera.SetDistance(smoothDistance_);
 camera.SetYawPitch(smoothYaw_, pitchRad);
+// camera.Update(aspect) und SoundEngine::UpdateListener werden automatisch von EngineCore::SyncCameraAndListener() aufgerufen!
 ```
-*(Hinweis: `SetTarget()` und `SetDistance()` werden in `T02`/`P01` als 2-Zeiler in [`engine/src/core/Camera.hpp`](../engine/src/core/Camera.hpp) ergänzt, da `Camera` bisher nur `SetYawPitch` und `SetPositionAndTarget` besitzt.)*
+*(Hinweise: `SetTarget()` und `SetDistance()` werden in `T02`/`P01` als 2-Zeiler in [`engine/src/core/Camera.hpp`](../engine/src/core/Camera.hpp) ergänzt. `Camera::SetYawPitch` klemmt `pitch` in `[-1.55f, 1.55f]`, positive Werte kippen die Kamera von oben auf das Tal hinab.)*
 
 ---
 
 ## 5. Bau- & Auswahl-System
 
 - **Modus `Select` (Standard):** `lmbClicked` → `Picking::IntersectRayBuilding()`. Treffer setzt `selectedBuildingId` → Engine-Outline + goldener Auswahlring (`selection_ring.wgsl`). `rmbClicked` / `Escape` hebt Auswahl auf.
-- **Modus `Build(typeId)`:** Ray schneidet Terrain → auf `1.0 m`-Grid snappen (`gx = std::round(hit.x)`). Prüft `NavGrid`: alle Zellen im Footprint `Grass` & `slope <= 18°` & Baukosten vorhanden? Wenn ja → grüner Ghost-Tint `[0.35, 1.0, 0.45]`, sonst rot `[1.0, 0.3, 0.3]`. `KeyR` dreht um `90°`. `lmbClicked` zieht Ressourcen ab, blockiert Footprint im `NavGrid`, spawnt Gebäude + `SmokeEmitter`!
+- **Modus `Build(typeId)`:** Ray schneidet Terrain (`camera_.ScreenPointToRay(...)` → `Picking::IntersectRayTerrain`) → auf `1.0 m`-Grid snappen (`gx = std::round(hit.x)`). Prüft `NavGrid`: alle Zellen im Footprint `Grass` & `slope <= 18°` & Baukosten vorhanden? Wenn ja → grüner Ghost-Tint `[0.35, 1.0, 0.45]`, sonst rot `[1.0, 0.3, 0.3]`. `KeyR` dreht um `90°`. `lmbClicked` zieht Ressourcen ab, blockiert Footprint im `NavGrid`, spawnt Gebäude + `SmokeEmitter` (bei `cottage_*` erhöht sich zudem `popTotal` um `+4` bzw. es werden freie Siedler nachgezogen)!
 - **Modus `Road`:** `lmbDown` zieht über Terrain → malt `RoadDirt` in Splatmap & `NavGrid` (`cost = 1`) entlang Bresenham-Linie zwischen letztem und aktuellem Grid-Feld!
 
 ---
