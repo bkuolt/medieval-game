@@ -28,15 +28,15 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
 
 | Schritt | Paket | Ziel | Primäre Dateien |
 |---|---|---|---|
-| **1** | `V4-01` | **Kein Schattenflimmern mehr & saubere Auswahl** | `ShadowPass.hpp/.cpp`, `shadow.wgsl`, `terrain.wgsl`, `pbr.wgsl`, `PipelineHelpers.hpp`, `EngineCore.hpp/.cpp`, `MedievalApp.cpp` |
-| **2** | `V4-02` | **HDR-Blooming-Shader, `pics/`-Grading & Abendlicht + Bloom-Glühwürmchen** | `PostProcessPass.hpp/.cpp`, `PostProcessPassRender.cpp`, `bloom.wgsl`, `tonemap.wgsl`, `pbr.wgsl`, `FloraSystem.cpp`, `medieval_kit.py` |
-| **3** | `V4-03` | **Realistisches Wasser (Fresnel, Cubemap, Caustics, Schaum)** | `WaterPass.hpp/.cpp`, `water.wgsl`, `MedievalApp.cpp` |
-| **4** | `V4-04` | **Terrain-Höhenunterschiede, Triplanar-Fels, Hang-Rampen & Desire-Paths** | `TerrainWorld.hpp/.cpp`, `NavGrid.cpp`, `Logistics.cpp`, `terrain.wgsl`, `medieval_kit.py`, `FloraSystem.cpp` |
-| **5** | `V4-05` + `V4-Perf` | **Animation-Crossfade, wachsende Baustellen, üppige Flora & Zero-Scale-Perf** | `VillagerAnim.hpp/.cpp`, `gen_villager.py`, `FloraSystem.cpp`, `pbr.wgsl`, `DrawHelpers.hpp`, `Quadtree.cpp`, `PipelineRender.cpp`, `EngineCore.cpp` |
-| **6** | `V4-06` | **`bgl::ui` Icon-Quads & Pergament-Icon-HUD (~85 % weniger Text)** | `UiTypes.hpp`, `UiContext.hpp`, `UiGpu.cpp`, `UiBuilder*.cpp`, `ui.wgsl`, `ui.spv`, `gen_ui_icons.py`, `GameHud.hpp/.cpp` |
-| **7** | `V4-07` | **5 Speisen (`Brot`, `Äpfel`, `Gemüse`, `Käse`, `Fisch`), Dorf-Festmahl & Diorama-Level** | `GameTypes.hpp/.cpp`, `Economy.cpp`, `SettlementWorld.cpp`, `gen_audio.py`, `AudioAdapter.cpp`, `buildings.json`, `world_01.json`, `gen_buildings*.py`, `gen_props.py` |
+| **1** | `V4-01` + `E-Perf` | **Flüssige flimmerfreie Schatten, Engine-Shadow-Fast-Path & Auswahl-Clean-Up** | `ShadowPass.hpp/.cpp`, `shadow.wgsl`, `terrain.wgsl`, `pbr.wgsl`, `PipelineHelpers.hpp`, `EngineCore.hpp/.cpp`, `MedievalApp.cpp` |
+| **2** | `V4-02` + `E-Eng` | **HDR-Bloom, `AgX`, Abend-Glühwürmchen, `lights[32]` & Post-Pass-Hygiene** | `PostProcessPass*.cpp`, `bloom.wgsl`, `tonemap.wgsl`, `gtao_blur.wgsl`, `Uniforms.hpp`, `PipelineRender.cpp`, `pbr.wgsl`, `FloraSystem.cpp`, `medieval_kit.py` |
+| **3** | `V4-03` + `E-Eng` | **Realistisches Wasser mit echter Tiefen- & Screen-Refraktion (`OpaqueSnapshot`)** | `Context.cpp`, `Pipeline.hpp`, `EngineCore.cpp`, `WaterPass.hpp/.cpp`, `water.wgsl`, `MedievalApp.cpp` |
+| **4** | `V4-04` + `G-Perf` | **Terrain-Höhen, Triplanar-Fels, Rampen, Desire-Paths, `NavGrid` `0 B`-A\* & `TerrainPass`-IB** | `TerrainWorld.hpp/.cpp`, `NavGrid.hpp/.cpp`, `TerrainPass.cpp`, `Logistics.cpp`, `terrain.wgsl`, `medieval_kit.py` |
+| **5** | `V4-05` + `E/G-Perf` | **Crossfade-Anims, wachsende Baustellen, Per-Instance-Tint (`64B`), `UpdateTransforms` & `Zero-Scale`** | `VillagerAnim.hpp/.cpp`, `gen_villager.py`, `Scene.hpp/.cpp`, `DrawHelpers.hpp`, `Quadtree.cpp`, `FloraSystem.cpp`, `pbr.wgsl`, `MedievalApp.cpp` |
+| **6** | `V4-06` + `G-UI-FPS` | **Stale-Text-Fix in `UiLayout`, `bgl::ui` Icon-Quads, Pergament-HUD & Live-FPS-Zähler** | `UiLayout.cpp`, `UiTypes.hpp`, `UiContext.hpp`, `UiGpu.cpp`, `UiBuilder*.cpp`, `ui.wgsl/.spv`, `gen_ui_icons.py`, `GameHud.hpp/.cpp` |
+| **7** | `V4-07` + `G-Perf` | **5 Speisen (`Brot`, `Äpfel`, `Gemüse`, `Käse`, `Fisch`), Dorf-Festmahl, `Logistics`-Cache & Diorama-Level** | `GameTypes.hpp/.cpp`, `Economy.cpp`, `Logistics.cpp`, `SettlementWorld.cpp`, `gen_audio.py`, `AudioAdapter.cpp`, `buildings.json`, `world_01.json` |
 | **8** | `V4-08` | **PS5 DualSense Controller, Nahzoom (`4.2 m`) & Schulter-Verfolgerkamera** | `Gamepad.hpp/.cpp`, `EngineCore.cpp`, `MedievalApp.cpp`, `GameHud.cpp` |
-| **9** | `V4-09` | **Gesamt-Verifikation, Benchmarks & Multi-Angle Screenshots** | `test_terrain.cpp`, `test_sim.cpp`, `ctest`, `--screenshot` |
+| **9** | `V4-09` | **Gesamt-Verifikation, Benchmarks, Vulkan/WebGPU RHI-Check & Multi-Angle Screenshots** | `test_rendering_features.cpp`, `test_terrain.cpp`, `test_sim.cpp`, `ctest`, `--screenshot` |
 
 ---
 
@@ -56,6 +56,10 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
      - Im `ShadowPass::Render`: `prepared.uniforms.drawParams.z = windStrength; prepared.uniforms.drawParams.w = windTimeSec;`.
      - Bei aktivem Wind (`std::abs(windStrength) > 1e-4f && std::abs(windTimeSec - lastWindTime_) > 0.016f`) Cache-Early-Out (`277-281`) umgehen, damit Baumschatten flüssig mitwehen statt einzufrieren (`lastWindTime_` als `float` Member ergänzen).
      - In `PipelineRender.cpp` (`RenderShadowPass`): `shadowPass_.Render(..., windStrength_, weatherTimeSec_);` übergeben.
+   - **Problem 4 (Verschwendete Textur-Samplings, verworfenes Quadtree & `CullMode::None` in `ShadowPass.cpp` / `shadow.wgsl`):**
+     - `shadow.wgsl:58-63` ruft aktuell für **jedes** opake Fragment mit BaseColor-Textur `textureSample(...)` auf, nur um den Wert wegzuwerfen! -> Mit `if (matUbo.alphaMode != 0u)` kapseln (spart ~90 % aller Shadow-Textur-Fetches!).
+     - `ShadowPass.cpp:369` (`&& !isAnimating`) wirft bei jeder glTF-Animation den kompletten `Quadtree` weg und fällt auf volle `TraverseSceneTransforms` zurück -> `&& !isAnimating` entfernen, sodass auch animierte Szenen den Quadtree nutzen.
+     - Optional `ShadowPass.cpp:512`: Per-Material-Culling (`doubleSided ? None : Back`) / Front-Cull für Opaque-Geometrie sowie Fokus-Hysterese (`4.0 m` World-Snap + `+4 m` Padding) zur Vermeidung ständiger 2048²-Neuzeichnungen beim langsamen Panning.
 2. **`engine/src/gpu/PipelineHelpers.hpp` (Zeile `154-169`, `FillMaterialUniforms`):**
    - **Bugfix:** `name.find("pine") != npos || name.find("birch") != npos` markiert aktuell auch **`mat_pine_bark_tex`** und **`mat_birch_bark_tex`** mit `IsFoliage` (`1 << 26`), wodurch Baumstämme im Wind wackeln!
    - **Fix:** Explizit ausschließen: `const bool isBark{lowerName.find("bark") != std::string::npos || lowerName.find("trunk") != std::string::npos};` und nur `!isBark` als `IsFoliage` markieren.
@@ -104,6 +108,13 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
    - **Abend-Emissive-Skalierung (Zero-UBO-Change):** `pbr.wgsl` liest bereits `let solarElev = sceneLighting.lightDir.w;` (`+1.0` mittags, `0.0` Dämmerung, `-0.38` um `19:30h`). In `pbr.wgsl:799`: `let eveningFactor = 1.0 - smoothstep(-0.10, 0.35, solarElev);` -> `emissive *= mix(0.40, 2.05, eveningFactor);` für automatisches warmes Einschalten bei Abenddämmerung.
    - **Punktlicht-Budget (strikt `<= 16u` in `pbr.wgsl`):** `activeScene_->lights[idx].intensity` & `.color` in `MedievalApp::SyncSceneVisuals` abhängig von `eveningFactor` live skalieren (kein Scene-Rebuild nötig). **Wichtig:** Wenn tagüber `intensity <= 0.01f`, ebenfalls **`light.range = 0.001f`** setzen, damit `BuildClusteredLightGrid` alle Cluster überspringt! Gesamtlichter strikt auf `<= 16` deckeln; en passant `GameHud.cpp:211` `lantern_post` als `DecoProp` (statt `BuildToolKind::Building`) verdrahten!
    - **Bloom-Glühwürmchen (`FloraSystem.cpp`):** `SpriteRenderer::Render3D` rendert in `RGBA16F` vor Bloom ohne Clamping (`sprite.wgsl`). Bei `eveningFactor > 0.35` emittiert `FloraSystem` abends weiche HDR-Glühwürmchen (`SpriteTexture::CreateRadialGlow`, `size ~0.20 m`, HDR-Tint `{3.2f, 2.8f, 0.75f}`, `alpha ~0.65f` -> Radiance `> 1.5 HDR` triggert weichen Karis-Bloom über Schilf und Eichen).
+6. **Core Engine Extensions & Post-Process-Performance (`Uniforms.hpp`, `PipelineRender.cpp`, `PostProcessPassRender.cpp`, `gtao_blur.wgsl`):**
+   - **Core-Upgrade `lights[32]` + Zero-Traversal-Licht-Sammlung:** `UpdateSceneLightingUniforms` (`PipelineRender.cpp:341`) scannt direkt `scene.allNodes` (ohne per-Frame `TraverseSceneTransforms` + `unordered_set`!) und sortiert frustum-sichtbare Punkt-/Spotlichter nach Kamera-Distanz (`32` Slots in `SceneLightingUniforms`, Cluster-Bitmasken sind bereits 32-Bit! **`test_rendering_features.cpp:782-787` Byte-Assert `5424 -> 6448` mitaktualisieren!**).
+   - **Unnötige Post-Process-Arbeit sparen (`PostProcessPassRender.cpp`):**
+     - `Pass_AutoExposure` (`241-273`, Compute Pass mit Sync-Break) läuft aktuell **jeden Frame trotz `enableAutoExposure_ == false`** -> strikt mit `if (enableAutoExposure_)` gaten!
+     - `Pass_DepthLinearize` überspringen wenn `!enableSsao_ && !enableDof_ && (!enableSsr_ || suppressSsr_) && !enableGodRays_`.
+     - `gtao_blur.wgsl:40-54` von 5×5 (25 bilateral Taps = 50 `textureLoad`s/px) auf **3×3 (9 Taps)** reduzieren (-60 % AO-Blur-Bandbreite).
+     - Bloom-UI-Backdrop-Downsample (3 Mips) nur ausführen, wenn tatsächlich ein UI-Backdrop genutzt wird oder `enableBloom_` an ist.
 
 **Verifikation Schritt 2:** `--screenshot` bei `13.5h` und `19.5h` (`world_.timeOfDay`) prüfen — Laternen, Bäckerei-Ofen, Schmiede-Esse und Fenster müssen weiche goldwarme Lichthöfe erzeugen.
 
@@ -124,6 +135,10 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
    - `WaterPass::Initialize(device, sampleCount, terrain, envCubemapView, envSampler)` und `WaterPass::SetEnvironmentCubemap(TextureViewHandle view)` (baut `bindGroup_` neu falls Environment gewechselt wird).
    - In `MedievalApp.cpp`: `pipelineManager_.GetEnvironmentCubemapView()` und `pipelineManager_.GetDefaultSampler()` übergeben (bereits vor `waterPass_.Initialize` erstellt!).
    - **Vertex-Daten (`WaterPass.cpp`):** In `vert.tangent` packen: `x = bedDepth`, `y = flowDirX`, `z = flowDirZ`, `w = cascadeFactor` (beim NW-Zufluss `cascadeFactor = clamp(slope, 0, 1)`, im Hauptbach `flowDir` entlang `(1, dRiverZ/dx)` normalisiert, im Teich `(0,0)`). Wellen-Vertex-Displace in `vs_water` mit `clamp(bedDepth * 2.5, 0.0, 1.0) * (1.0 - cascadeFactor * 0.6)` multiplizieren, damit flache Uferränder nicht ins Gelände sinken.
+   - **Core-Engine-Upgrade `OpaqueSnapshot + DepthReadOnly` (`Context.cpp:341`, `Pipeline.hpp`, `EngineCore.cpp:264-270`):**
+     - In `Context::OpenTransparentPass()` `depthReadOnly = true;` setzen (kein Transparent-/Water-/Sprite-Pass schreibt Tiefe → macht `gpuContext_.GetDepthReadView()` auf WebGPU & Vulkan legal samplebar!).
+     - `PipelineManager::SetOpaqueSnapshotEnabled(bool)` / `GetOpaqueColorCopyView()` ergänzen (`MedievalApp` aktiviert es bei sichtbarem Wasser), und in `EngineCore::Render` den HDR-Pass **nur dann** splitten (`FinishHdrPass -> SnapshotOpaqueToCopy -> OpenTransparentPass`), wenn `HasTransparentItems() || pipelineManager_.IsOpaqueSnapshotEnabled()` aktiv ist (sonst bleibt alles im Single-Pass ohne MSAA Load/Store-Split). So kann `water.wgsl` optional echte Bildschirm-Refraktion & Szenentiefe lesen, ohne Dummy-glTF-Objekte!
+     - Außerdem in `WaterPass::Render`: `Frustum` vom Caller übergeben statt jeden Frame neu zu berechnen.
 2. **`engine/src/gpu/shaders/water.wgsl`:**
    - **Analytische Dual-Layer-Wellen-Normalen:** Aus `flowDir` abgeleitete gegenläufige Wellen-Ableitungen `(dWaveDx, dWaveDz)` -> `let N = normalize(vec3<f32>(-gradX, 1.0, -gradZ));`.
    - **Schlick-Fresnel + Skybox-Cubemap-Reflexion:** `let V = normalize(waterUbo.cameraPos.xyz - in.worldPos);`, `let R = reflect(-V, N);`, `let envRefl = textureSampleLevel(envCubemap, envSampler, R, 0.6).rgb;`, `let fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);`.
@@ -163,6 +178,11 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
    - `Logistics::Step` erhält `TerrainWorld& terrain` (non-const) und zählt **nur bei bewegten Siedlern auf Zellenwechsel (`curGrid != v.lastWearGrid`)** auf `CellKind::Grass`.
    - Alle `4.0 s` einmalig auswerten: Zellen ab Schwellwert `>= 3` rufen `terrain.PaintDesireWear(wx, wz, 0.65f, 0.22f)` auf -> verändert ausschließlich `hiResSplatRgba_` (`512×512`), verschont Cobble/Rock (`> 64`), deckelt Dirt auf `<= 175` (optisch zarter als gebaute Feldwege `235`) und setzt `splatmapDirty_ = true` **nur wenn `anyWorn == true`** (vermeidet unnötige `1.25 MiB` GPU-Texture-Uploads in `TerrainPass`).
 
+   - Alle `4.0 s` einmalig auswerten: Zellen ab Schwellwert `>= 3` rufen `terrain.PaintDesireWear(wx, wz, 0.65f, 0.22f)` auf -> verändert ausschließlich `hiResSplatRgba_` (`512×512`), verschont Cobble/Rock (`> 64`), deckelt Dirt auf `<= 175` (optisch zarter als gebaute Feldwege `235`) und setzt `splatmapDirty_ = true` **nur wenn `anyWorn == true`** (verhindert unnötige `1.25 MiB` GPU-Texture-Uploads in `TerrainPass`).
+7. **Game-Layer Terrain & A\*-Performance (`NavGrid.cpp:178-281`, `TerrainPass.cpp:72-144, 343-364`, `MedievalApp.cpp:484`):**
+   - **Kritischer `NavGrid`-Fix (`576 KiB/Call -> 0 B/Call`):** `NavGrid::FindPath` allokiert aktuell bei *jedem* Pfadaufruf drei `256×256` Vektoren (`gScore`, `cameFrom`, `closed`) + Priority Queue = `576 KiB` Heap & Memset! Klassen-eigenen `AStarScratch`-Buffer mit **`uint32_t searchGen_` + `stamp_`-Array** (`O(1)` Reset statt `memset`) + wiederverwendeten `openVec_` (`push_heap`/`pop_heap`) einführen. In `MedievalApp.cpp:540` `roadPreviewPath_` nur bei `hoverGrid_ != prevHoverGrid_` neu suchen; in `HandleToolInteraction` `ScreenPointToRay`/`IntersectRayTerrain` nur bei `lmbClicked` oder aktivem Bau-/Sculpt-Tool aufrufen (spart 168× `HeightAt`/Frame im Leerlauf!).
+   - **`TerrainPass` Chunk-IB & Dirty-Splat-Split:** Statt 16 identischen GPU-Indexbuffern (je `96 KiB`) **1 gemeinsamen Indexbuffer** für alle 16 Chunks nutzen, beim Sculpten nur betroffene Chunks (`dirtyChunkMask_`) statt aller 16 neu laden und `splatDirty_`/`aoDirty_` trennen (`1.0 MiB` vs `256 KiB`).
+
 **Verifikation Schritt 4:** `ctest --test-dir build/Release -R "TerrainWorldTest|NavGridTest|SettlementWorldTest"` (MUSS 100 % bestehen!).
 
 ---
@@ -186,11 +206,17 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
      - **Stufe 2 (Ast-Welle):** Mittelfrequente Welle mit Phasenversatz über `worldPos.xz`.
      - **Stufe 3 (Blatt-Flattern):** Hochfrequentes Mikrowippen (`sin(t * 6.5 + dot(worldPos.xyz, vec3(7.1, 3.3, 5.7))) * 0.012`) an äußeren Vertices.
    - `FloraSystem.cpp`: Ausbau der Tal-Dichte auf **~380–440 Bäume + ~320 Sträucher/Farne/Schilf + ~750 Bodenflora-Cluster** in feinen `16×16 m`-Sektoren (Mikro-Kraut weiterhin `maxRenderDistance = 52–54 m` und `castsShadow = false`). Zusätzlich Schmetterlings-/Pollen-Partikel (`SpriteRenderer`) um Obstgarten, Blumenbeete und Wiesen.
-4. **Gezielte `V4-Perf` Engine-Beschleunigung (`EngineCore.cpp`, `Scene.cpp`, `Quadtree.cpp`, `DrawHelpers.hpp`, `PipelineRender.cpp`):**
-   - **Zero-Scale Early-Out (~150–300 tote Draws pro Frame sparen!):** Versteckte Socket-Props (`scale = {0.0f}`) an Siedlern, leere `DoorwayStockpile`s und unsichtbarer `ghostNode_` lösen aktuell noch immer Quadtree-Tests, PerDraw-UBOs und DrawCalls aus! In `QuadtreeNode::QueryFrustum`, `PipelineRender::PrepareFrameScene`, `ShadowPass::Render` sowie `CollectVisibleInstanceTransforms`:
-     `if (std::max({std::abs(node.scale.x), std::abs(node.scale.y), std::abs(node.scale.z)}) <= 1e-4f) skip!`
-   - **Pre-Cached Flora-Instance-AABBs (`Scene.hpp` + `DrawHelpers.hpp`):** In `SceneNode` optionale `std::vector<core::AABB> cachedWorldInstanceAABBs;` + `bool instanceBoundsDirty{true};`. Wenn gesetzt (z. B. nach `SyncGroupTransforms` in `FloraSystem`), testet `CollectVisibleInstanceTransforms` direkt `frustum.IntersectsAABB(cachedBox)` statt pro Frame & pro Sektor hunderte `primBox.Transformed(worldTransform * instMat)` neu zu multiplizieren!
-   - **Ungenutztes `GpuCuller::Dispatch` im Frame überspringen (`EngineCore.cpp:224-228`):** Solange `PipelineRender` kein GPU-Indirect-Consumer nutzt, nur bei Bedarf/Tests dispatchen (spart 1 Compute-Pass/Frame; `GpuCuller` bleibt für `test_shaders_pipeline_safety` voll funktionsfähig).
+4. **Core Engine Extensions & `E/G-Perf` Beschleunigung (`Scene`, `DrawHelpers`, `Quadtree`, `VillagerAnim`, `MedievalApp`):**
+   - **Core-Upgrade Per-Instance Color Tint & Wind-Phase im bestehenden 64B Slot (`Scene.hpp`, `DrawHelpers.hpp`, `common/uniforms.wgsl`, `pbr.wgsl`):**
+     - `@location(6..9)` (`instCol0..instCol3`) trägt die `glm::mat4` Instanz-Matrix (Row 3 ist sonst immer `(0,0,0,1)`!).
+     - Optionales `std::vector<glm::vec4> instanceCustomData` (`rgb = tintDelta`, `a = windPhaseOffset`) auf `SceneNode` anlegen; in `CollectVisibleInstanceTransforms` in Row 3 der hochgeladenen `mat4` packen (`w = 1.0f + phase`); in `common/uniforms.wgsl:60` `resolveWorldModel` Row 3 auf `(0,0,0,1)` zurückmaskieren und per `extractInstanceTint(in)`/`extractInstancePhase(in)` in `pbr.wgsl` lesen -> **0 Byte Stride-Änderung, 0 extra BGL/Shader-Bruch**, aber hunderte Bäume/Blumen mit natürlicher Laub-/Blütenvariation & asynchronem Wind!
+   - **Zero-Scale Early-Out (~150–300 tote Draws pro Frame sparen!):** Versteckte Socket-Props (`scale = {0.0f}`), leere `DoorwayStockpile`s und unsichtbarer `ghostNode_` lösen aktuell noch immer Quadtree-Tests, PerDraw-UBOs und DrawCalls aus! In `QuadtreeNode::QueryFrustum`, `PipelineRender::PrepareFrameScene`, `ShadowPass::Render` sowie `CollectVisibleInstanceTransforms`: `if (maxComponent(abs(node.scale)) <= 1e-4f) skip!`.
+   - **Pre-Cached Flora-Instance-AABBs (`Scene.hpp` + `DrawHelpers.hpp`):** `std::vector<core::AABB> cachedWorldInstanceAABBs;` + `bool instanceBoundsDirty{true};` auf `SceneNode` -> verhindert doppeltes `primBox.Transformed(world * instMat)` in Haupt- & Schattenpass.
+   - **Heap-`unordered_set`-Killer in `SceneNode::UpdateTransforms` + `VillagerAnim` beheben (`Scene.cpp:173`, `VillagerAnim.cpp:122-298`):**
+     - `UpdateTransforms` darf keinen `std::unordered_set` am Heap pro Aufruf (~41+/Frame) anlegen (Depth-Guard bzw. `thread_local` Stack/Vector nutzen).
+     - In `AnimatedActorVisual` `const PrefabEntry*` + vorgemappte Clip-Channel-Ptrs cachen (eliminiert ~2.000 Map/String-Lookups/Frame & `std::string`-Allocs); bei Anim-LOD-Skip nur Root-Transform setzen (`UpdateRootOnly`) statt 30 Bones zu traversieren; Prop/Tool/Umbrella-Sichtbarkeit nur bei Zustandsänderung setzen.
+     - **`struct BuildingVisual` + Smoke-Budget (`MedievalApp.cpp:382-443`, `FloraSystem.cpp:416`):** Gecachte Pointer (`buildingMesh`, `constructionScaffold`, `rotatingPart`, `doorwayStockpile`, `smokeAnchorPositions`) statt rekursivem `FindNodeByName` je Gebäude pro Frame; `FloraSystem::smokeEmitAccum_` pro Gebäude/Phase entzerren (statt geteiltem Zähler, der `~9×` schneller triggert) + `particles_.reserve(384)`. Also `prefabs_` beim `F9`-Savegame-Laden behalten statt 48 GLBs neu zu parsen!
+   - **Ungenutztes `GpuCuller::Dispatch` im Frame gaten (`EngineCore.cpp:226`):** Nur ausführen, wenn explizit ein Indirect-Consumer aktiv ist (spart Compute-Pass & Barrier; `test_shaders_pipeline_safety` bleibt voll aktiv).
 5. **Wachsende Baustellen & wuselnde Zimmerleute (`MedievalApp.cpp`, `VillagerAnim.cpp`, `SettlementWorld`):**
    - **Struktur ohne Per-Frame `PrepareScene`:** `SpawnBuildingVisual` legt für `Constructing`-Gebäude einen `wrapperRoot` (`isDynamic = true`) an, der sowohl `"BuildingMesh"` (`b.typeId`, inkl. verstecktem `"DoorwayStockpile"` at scale `0`) als auch `"ConstructionScaffold"` (`construction_site`) als Kinder hält.
    - **5 Audit-Fixes dafür:**
@@ -206,7 +232,8 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
 
 ### Schritt 6 (`V4-06`) – `bgl::ui` Icon-Pipeline & Pergament-HUD (~85 % weniger Text)
 
-1. **Engine `bgl::ui` Textur-/Icon-Erweiterung (`engine/src/ui/`):**
+1. **Kritische `bgl::ui` Engine-Fixes & Icon-Textur-Pipeline (`engine/src/ui/`):**
+   - **Kritischer Stale-Text-Bug (`UiLayout.cpp:999-1039`):** `SetText` setzt aktuell `Text | Geometry` *ohne* `Layout`, aber `EnsureNodeTextCaches` aktualisiert nur 5 Widget-Typen (`Slider`, `Dropdown`, `Progress`, `Sparkline`, `LoadingBanner`) — `LabelData`, `ButtonData`, `CheckboxData`, `ToggleData`, `PanelData`, `WindowData`, `SectionData`, `GroupData`, `TextInputData` und `Vec3EditData` zeigen **veralteten Text** solange kein Layout-Pass läuft! `EnsureNodeTextCaches` zwingend für alle diese Typen ergänzen (HarfBuzz bleibt trotzdem rein per-dirty-Widget!).
    - **`engine/src/ui/shaders/ui.wgsl` + `ui.spv`:**
      - Ergänze `@group(0) @binding(5) var iconSampler : sampler;` und `@group(0) @binding(6) var iconTexture : texture_2d<f32>;`.
      - **WebGPU Uniform Control Flow:** `let iconSample = textureSampleLevel(iconTexture, iconSampler, in.uv, 0.0);` direkt am Anfang von `fs_main` (neben `backdropSample`!), dann `if (mode == 6) { return iconSample * in.color; }`.
@@ -229,6 +256,14 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
    - **Unten zentriert:** 4 Kategorie-Icon-Tabs → **quadratische Baukarten (`56×56 px`)** mit Gebäude-Icon + kleiner Kosten-Badges; vollständiger Name/Rezept nur im Hover-Tooltip!
    - **Inspektor (unten rechts, nur bei Auswahl):** Visuelle Rezept-Pfeile (`[Mehl-Icon] + [Holz-Icon] → [Brot-Icon]`) + Fortschritts-Leiste + `[-]` / `[Arbeiter]` / `[+]` + Icon-Buttons (Upgrade/Pause/Abriss).
 
+   - **Inspektor (unten rechts, nur bei Auswahl):** Visuelle Rezept-Pfeile (`[Mehl-Icon] + [Holz-Icon] → [Brot-Icon]`) + Fortschritts-Leiste + `[-]` / `[Arbeiter]` / `[+]` + Icon-Buttons (Upgrade/Pause/Abriss).
+4. **Immer sichtbarer Live-FPS-Zähler & UI-Performance-Hygiene (`GameHud.hpp/.cpp`, `SettlementWorld.cpp`):**
+   - **Live-FPS-Zähler (`G-UI-FPS`):** Kompaktes `fpsPanel_` (**`118×26 px`**, `Anchor::Custom`, kollisionsfrei im 258-px-Freiraum links neben `ctrlPanel_` bei `x = width - ctrlW - 16 - 8 - 118, y = 16`, nur bei `[H]`-Fotomodus ausgeblendet). Zeigt **`60 FPS · 11 ms`** (farbcodiert: Salbeigrün `>= 55`, Warm-Amber `30..54`, Koralle `< 30`; Klick darauf schaltet `[F3]` um!).
+   - **`[F3]`-Overlap-Bug fixen (`GameHud.cpp:110`):** `ComputeAnchorRect` ignoriert `p.y` auf `Anchor::TopRight` (`debugPanel_` überdeckt aktuell `ctrlPanel_`!) -> `debugPanel_` auf `Anchor::Custom` direkt unter `ctrlPanel_` positionieren.
+   - **Kein 60-Hz-UI-Rebuild / HarfBuzz-Cache-Thrash (`GameHud.cpp:322-443`, `SettlementWorld.cpp:499`):**
+     - FPS- und `[F3]`-Telemetrie-Labels mit **`4 Hz`-Takt (`0.25 s` Accum)** + Ganzzahl-Rundung + Stack-`std::snprintf` (0 Heap-Allocs) aktualisieren → `shaperCache_` bleibt unter `1024` (kein `O(1024)`-Scan!).
+     - `SettlementWorld` bekommt `uint64_t uiStateVersion_` (wird nur bei echter Wirtschaft-/Gebäude-/Quest-Änderung erhöht); `GameHud::Sync` baut Resource-/Quest-Widgets **nur** bei Änderung, `inspProgress_` nur bei `>= 0.5 %` Delta, und Welt-Warnbadges nur bei `>= 0.5 px` Positionsänderung!
+
 **Verifikation Schritt 6:** `node engine/scripts/compile_shaders_spirv.mjs --check && python3 engine/scripts/check_layering.py && ctest -R "Ui|EngineApi"` + `--screenshot` visuelle UI-Inspektion.
 
 ---
@@ -241,6 +276,7 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
    - **Savegame-Trap beheben (`SettlementWorld.cpp:702-706`):** Beim Laden von `inputs`/`outputs` in `DeserializeJson` auf `size() <= kItemCount` prüfen (nicht `== kItemCount`) und `std::min(arr.size(), kItemCount)` kopieren -> `0.2`/`0.3` Saves bleiben ladbar!
    - **Nahrungsvielfalt & Verbrauch (`Economy.cpp`, `SettlementWorld.cpp`):**
      - Helfer `CountAvailableFoodVarieties(const ResourceCounts&)`: zählt wie viele der 5 Speisen (`Bread`, `Apples`, `Vegetables`, `Cheese`, `Fish`) `> 0` sind (`0..5`).
+     - **Sim-Skalierungs-Performance (`Logistics.cpp`, `Economy.cpp`):** `const BuildingDef* def` direkt auf `BuildingEntity` cachen (`defs.find(typeId)`-Scans entfernen); in `Logistics::Step` 1× je Tick `availableSendersByItem` sammeln (statt `O(V·B²·I)`), fehlgeschlagene A\*-Paare `2.5 s` abkühlen (`cooldown`/Pair-Cache), und `UpdateQuests()`/`ComputeHappiness()` auf `dirty`/Zustandsänderung drosseln.
      - Jede verfügbare Speisesorte erhöht die Basis-Zufriedenheit um `+0.04f` (bis `+0.20f` zusätzlich bei 5/5!).
      - `UpdatePopulationAndConsumption` verbraucht reihum verfügbare Speisen (`consumptionTimer_ >= 25.0f`; `Bread` zuerst oder im Wechsel so verteilt, dass `test_sim.cpp` `Bread >= initialBread` nach 20 s weiterhin erfüllt!).
      - Neues `ProductionPopupEvent` (`pos`, `ItemKind`, `amount`) im `SettlementWorld` -> `MedievalApp` zeigt sanft aufsteigende `+1`/`+2`-Welt-Feedback-Icons über produzierenden Betrieben!
@@ -327,13 +363,14 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
 
 ---
 
-## 3. Moderne Rendering- & Performance-Checkliste (Zusammenfassung)
+## 3. Moderne Rendering-, Core-Engine- & Performance-Checkliste (Zusammenfassung)
 
 | Hebel | Wirkung | Wo implementiert |
 |---|---|---|
-| **Zero-Scale Early-Out** | Entfernt ~150–300 tote DrawCalls pro Frame (versteckte Werkzeuge/Stockpiles) | `Quadtree.cpp`, `PipelineRender.cpp`, `ShadowPass.cpp` |
-| **Pre-Cached Flora World-AABBs** | Eliminiert hundertfaches Matrix-Multiplizieren je Sektor in Haupt- & Schattenpass | `Scene.hpp`, `DrawHelpers.hpp`, `FloraSystem.cpp` |
-| **Festes `LOD1`-Shadow + Depth-Snap** | Null Schattenflimmern & kein Per-Frame LOD-Sorting im `ShadowPass` | `ShadowPass.cpp`, `terrain.wgsl` |
-| **`AgX` + `Half-Res GTAO` + `5-Mip Karis Bloom`** | Kino-/Diorama-Farbtiefe und weicher Lichtschein ohne MSAA-Bandbreitenverlust | `PostProcessPass*.cpp`, `bloom.wgsl`, `tonemap.wgsl` |
-| **Dual-Normal Fresnel-Cubemap Wasser** | Spiegelt Skybox/Sonne realistisch + Beer-Lambert-Tiefe im Single-Pass-WaterShader | `WaterPass.cpp`, `water.wgsl` |
-| **Triplanar Cliff Shader** | Scharfe geschichtete Felsen ohne mehr Dreiecke an Steilhängen | `terrain.wgsl` |
+| **Core Engine: `OpaqueSnapshot + DepthReadOnly`** | Ermöglicht reale Wasser-Refraktion & Tiefeneffekte ohne Pass-Split bei reiner Opaque-Szene | `Context.cpp`, `Pipeline.hpp`, `EngineCore.cpp`, `WaterPass` |
+| **Core Engine: `lights[32]` + Direct `allNodes`-Scan** | Verdoppelt Punktlicht-Limit auf 32 (frustum-gecullt & distanzsortiert), spart `TraverseSceneTransforms` | `Uniforms.hpp`, `PipelineRender.cpp`, `pbr.wgsl`, `test_rendering_features.cpp` |
+| **Core Engine: Per-Instance Tint & Phase (`64B` Slot)** | Laub-/Blüten-Varianz & asynchroner Wind in 1 DrawCall ohne Extra-Buffer | `Scene.hpp`, `DrawHelpers.hpp`, `uniforms.wgsl`, `pbr.wgsl` |
+| **Engine Perf: `EnsureNodeTextCaches` & UI `4 Hz` + FPS-Pill** | Behebt Stale-Text-Bug, stoppt 60-Hz-UI-Full-Rebuilds & zeigt ruhiges **`60 FPS · 11 ms`**-Pill + fixes `[F3]` | `UiLayout.cpp`, `GameHud.cpp`, `SettlementWorld.cpp` |
+| **Engine Perf: Shadow-Depth-Only, `AutoExposure`-Gate & 3×3 GTAO** | Spart ~90 % Shadow-Texturzugriffe, vermeidet Sync-Compute-Stall & halbiert AO-Blur-Bandbreite | `shadow.wgsl`, `ShadowPass.cpp`, `PostProcessPassRender.cpp`, `gtao_blur.wgsl` |
+| **Engine/Game Perf: `NavGrid` `0 B` A\* + No-Heap `UpdateTransforms` + Zero-Scale** | Eliminiert 576 KiB/Call A\*, 41 Heap-`unordered_set`s/Frame, 150+ versteckte Prop-Draws & 168 Idle-Raymarches | `NavGrid.cpp`, `Scene.cpp`, `VillagerAnim.cpp`, `Quadtree.cpp`, `MedievalApp.cpp` |
+| **Zukünftige RHI-Skalierung (Vulkan Native Frame Overlap)** | Hinweis aus Audit: `VulkanBackend::EndAndSubmitOneTimeCommands` & `PresentSurface` warten aktuell je 2× synchron per `waitForFences` und nutzen `eAllCommands`-Barrieren → nach v0.4 über Per-Frame Command Pools entkoppelbar | `VulkanCommand.cpp`, `VulkanSwapchain.cpp` (Post-v0.4 Roadmap) |
