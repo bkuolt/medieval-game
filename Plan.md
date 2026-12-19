@@ -38,7 +38,8 @@ Als technische Basis dient die im Unterordner [`engine/`](./engine/) gekapselte 
 |---|---|
 | [07_implementierungsplan_arbeitspakete.md](./plan/07_implementierungsplan_arbeitspakete.md) | 14 atomare Arbeitspakete (**`T01`–`T14`**) auf Basis der vorhandenen `bgl`-Engine inkl. Verifikationskommandos |
 | [08_ideen_und_konzepte.md](./plan/08_ideen_und_konzepte.md) | Ideen zu Regen-Pfützen, GPU-instanzierter Flora, Produktionsketten-Linien, Hühner/Karren-Wuselfaktor & `bpy`-Kitbashing |
-| [09_erster_prototyp.md](./plan/09_erster_prototyp.md) | **Vorschlag für den ersten Prototypen („Dorf-Diorama v0.1“):** Scope, Aufwand (~1–1,5 Tage) & Google-Modell-/Thinking-Effort-Empfehlung |
+| [09_erster_prototyp.md](./plan/09_erster_prototyp.md) | **Erster Prototyp v0.1 („Dorf-Diorama“):** Scope (`P01`–`P07`), `P01`-Basis getaggt als `0.1-p01` |
+| [10_prototyp_v02_interaktive_siedlung.md](./plan/10_prototyp_v02_interaktive_siedlung.md) | **Interaktiver Prototyp v0.2 („Lebendige Siedlung“):** **52 `.glb`-Assets** (`18` + `34` neue), Baustellen, 5 Produktionsketten, 4 Siedler-Rollen, Dorftiere (`chicken`/`sheep`), A\*-Logistik, Upgrades, Warn-Badges, Save/Load & 3D-Audio (`V2-01`–`V2-10`) |
 
 ---
 

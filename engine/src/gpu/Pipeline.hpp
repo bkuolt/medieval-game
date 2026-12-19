@@ -238,6 +238,7 @@ public:
      * @brief Appends 12 line segments of an AABB to the wireframe batch.
      */
     void AppendAABBLines(const core::AABB& aabb, const glm::vec4& color);
+    void AppendLineSegment(const glm::vec3& a, const glm::vec3& b, const glm::vec4& color);
 
     /**
      * @brief Flushes all accumulated wireframe line vertices to the GPU in a single batched draw call.

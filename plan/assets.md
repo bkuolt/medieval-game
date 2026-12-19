@@ -73,7 +73,12 @@ Dieses Dokument listet alle **bereits erzeugten, validierten High-Poly-Assets** 
 
 ---
 
-## 3. Geplante nächste Assets (`11` fehlende `.glb`-Dateien)
+## 3. Geplante nächste Assets (`34` fehlende `.glb`-Dateien für Prototyp v0.2 → `52` gesamt)
 
-- **Sofort für Prototyp v0.1 (`P04`, `2` Dateien):** `cottage_thatch.glb`, `wooden_bridge.glb`
-- **Für vollständiges Dorf-Set (`T12`, `9` Dateien):** `quarry.glb` (Steinbruch mit 2 Holzkränen & Gerüsten), `cottage_tile.glb`, `village_well.glb`, `woodcutter_shed.glb`, `rock_01.glb`, `crate_goods.glb`, `wheelbarrow.glb`, `fence_segment.glb`, `lantern_post.glb`
+Siehe Detail-Katalog und Pflicht-Nodes in [10 – Prototyp v0.2 (`V2-02`)](./10_prototyp_v02_interaktive_siedlung.md#2-detaillierter-asset-ausbauplan-18-vorhanden--34-neu--52-glb-modelle):
+
+- **Gebäude (`14` Dateien):** `cottage_thatch.glb`, `cottage_tile.glb`, `manor_house.glb`, `woodcutter_shed.glb`, `quarry.glb` (`CraneArm`), `blacksmith.glb` (`SmokeAnchor`), `charcoal_kiln.glb` (`SmokeAnchor`), `warehouse.glb`, `construction_site.glb`, `tavern.glb` (`SmokeAnchor`), `market_stall.glb`, `village_well.glb`, `wooden_bridge.glb`, `stone_bridge.glb`
+- **Charaktere & Dorftiere (`5` Dateien):** `villager_builder.glb`, `villager_baker.glb`, `villager_farmer.glb` (gleicher 21-Bone-Rig + `socket_carry`/`socket_hand_r`), `chicken.glb` (`Idle`/`Walk`/`Peck`), `sheep.glb` (`Idle`/`Walk`/`Graze`)
+- **Natur & Rohstoffknoten (`5` Dateien):** `rock_01.glb`, `rock_cluster.glb`, `iron_vein.glb`, `tree_stump.glb`, `hedge_row.glb`
+- **Props & Dorf-Deko (`10` Dateien):** `crate_goods.glb`, `wheelbarrow.glb`, `flour_sack.glb`, `log_bundle.glb`, `hammer_tool.glb`, `lantern_post.glb`, `fence_segment.glb`, `stone_wall_segment.glb`, `bench_wood.glb`, `notice_board.glb`
+- **Zusätzliche Textur & Audio (`V2-02`):** `game/assets/textures/particle_dust.png` (`gen_textures.py`) + `10` Basis-SFX `.wav` (`gen_audio.py`)

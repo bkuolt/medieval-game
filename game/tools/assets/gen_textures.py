@@ -259,6 +259,19 @@ def make_selection_ring(size: int = 512):
     img.save(os.path.join(OUT_DIR, "selection_ring.png"))
 
 
+def make_particle_dust(size: int = 256):
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32) / size - 0.5
+    r = np.hypot(x, y) * 2.0
+    n = tileable_fbm(size, 5, 3, 91)
+    alpha = np.clip((1.0 - r) * 1.45 - (1.0 - n) * 0.35, 0.0, 1.0)
+    alpha = (alpha ** 1.4) * 210.0
+    col = np.full((size, size, 3), 224.0, dtype=np.float32)
+    col[..., 1] = 212.0
+    col[..., 2] = 190.0
+    rgba = np.concatenate([col, alpha[..., None]], axis=-1)
+    Image.fromarray(np.clip(rgba, 0, 255).astype(np.uint8), "RGBA").save(os.path.join(OUT_DIR, "particle_dust.png"))
+
+
 if __name__ == "__main__":
     os.makedirs(OUT_DIR, exist_ok=True)
     make_terrain_grass()
@@ -271,4 +284,5 @@ if __name__ == "__main__":
     make_particle_rain()
     make_particle_spark()
     make_selection_ring()
-    print(f"Generated 10 textures in {OUT_DIR}")
+    make_particle_dust()
+    print(f"Generated 11 textures in {OUT_DIR}")

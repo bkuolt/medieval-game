@@ -1,0 +1,15 @@
+{
+  "items": [
+    { "id": "logs", "display_name": "Holzstämme", "carry_prop": "log_bundle" },
+    { "id": "planks", "display_name": "Bretter", "carry_prop": "log_bundle" },
+    { "id": "raw_stone", "display_name": "Rohstein", "carry_prop": "wheelbarrow" },
+    { "id": "cut_stone", "display_name": "Quaderstein", "carry_prop": "wheelbarrow" },
+    { "id": "iron_ore", "display_name": "Eisenerz", "carry_prop": "wheelbarrow" },
+    { "id": "coal", "display_name": "Holzkohle", "carry_prop": "wheelbarrow" },
+    { "id": "tools", "display_name": "Werkzeug", "carry_prop": "crate_goods" },
+    { "id": "wheat", "display_name": "Weizen", "carry_prop": "wheelbarrow" },
+    { "id": "flour", "display_name": "Mehl", "carry_prop": "flour_sack" },
+    { "id": "bread", "display_name": "Brot", "carry_prop": "crate_goods" },
+    { "id": "apples", "display_name": "Äpfel & Gemüse", "carry_prop": "crate_goods" }
+  ]
+}

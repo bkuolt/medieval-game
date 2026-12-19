@@ -36,6 +36,7 @@ class BglEngineRecipe(ConanFile):
     def requirements(self):
         self.requires("fastgltf/0.7.2")
         self.requires("glm/1.0.3")
+        self.requires("nlohmann_json/3.11.3")
         self.requires("spdlog/1.15.3")
         if self.options.with_png:
             self.requires("libpng/1.6.59")

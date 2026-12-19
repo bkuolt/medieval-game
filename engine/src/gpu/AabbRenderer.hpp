@@ -51,6 +51,7 @@ public:
     void Shutdown() noexcept;
 
     void AppendAABBLines(const core::AABB& aabb, const glm::vec4& color);
+    void AppendLineSegment(const glm::vec3& a, const glm::vec3& b, const glm::vec4& color);
     void BatchSceneAABBs(const scene::Scene& scene, bool showSceneAABB = true, bool showPrimitiveAABBs = true);
     void BatchQuadtreeBounds(const scene::Quadtree& quadtree);
     void FlushAABBLines(rhi::RenderPassEncoder& pass, const glm::mat4& viewProj);

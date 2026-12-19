@@ -1,0 +1,311 @@
+{
+  "buildings": {
+    "cottage_thatch": {
+      "display_name": "Strohdach-Haus",
+      "category": "housing",
+      "model": "cottage_thatch",
+      "footprint": [5, 4],
+      "entry_offset": [0, -3],
+      "selection_radius": 4.2,
+      "build_cost": { "logs": 6, "planks": 2 },
+      "build_duration_sec": 4.0,
+      "workers_required": 0,
+      "population_bonus": 4,
+      "upgrade_to": "cottage_tile",
+      "upgrade_cost": { "planks": 4, "cut_stone": 4 },
+      "local_aabb_half": [2.5, 2.4, 2.0]
+    },
+    "cottage_tile": {
+      "display_name": "Ziegeldach-Haus",
+      "category": "housing",
+      "model": "cottage_tile",
+      "footprint": [5, 4],
+      "entry_offset": [0, -3],
+      "selection_radius": 4.3,
+      "build_cost": { "logs": 6, "planks": 6, "cut_stone": 4 },
+      "build_duration_sec": 5.0,
+      "workers_required": 0,
+      "population_bonus": 6,
+      "upgrade_to": "manor_house",
+      "upgrade_cost": { "planks": 8, "cut_stone": 8, "tools": 2 },
+      "local_aabb_half": [2.5, 2.5, 2.0]
+    },
+    "manor_house": {
+      "display_name": "Vogthaus",
+      "category": "housing",
+      "model": "manor_house",
+      "footprint": [7, 6],
+      "entry_offset": [0, -4],
+      "selection_radius": 5.8,
+      "build_cost": { "planks": 14, "cut_stone": 12, "tools": 2 },
+      "build_duration_sec": 7.0,
+      "workers_required": 0,
+      "population_bonus": 10,
+      "happiness_aura": 0.10,
+      "aura_radius": 24.0,
+      "local_aabb_half": [3.5, 3.8, 3.0]
+    },
+    "village_well": {
+      "display_name": "Dorfbrunnen",
+      "category": "housing",
+      "model": "village_well",
+      "footprint": [2, 2],
+      "entry_offset": [0, -2],
+      "selection_radius": 2.4,
+      "build_cost": { "cut_stone": 4, "planks": 2 },
+      "build_duration_sec": 3.0,
+      "workers_required": 0,
+      "happiness_aura": 0.15,
+      "aura_radius": 18.0,
+      "local_aabb_half": [1.0, 1.4, 1.0]
+    },
+    "market_stall": {
+      "display_name": "Marktstand",
+      "category": "housing",
+      "model": "market_stall",
+      "footprint": [3, 3],
+      "entry_offset": [0, -2],
+      "selection_radius": 3.0,
+      "build_cost": { "planks": 4, "logs": 2 },
+      "build_duration_sec": 3.0,
+      "workers_required": 1,
+      "happiness_aura": 0.08,
+      "aura_radius": 16.0,
+      "local_aabb_half": [1.5, 1.3, 1.5]
+    },
+    "tavern": {
+      "display_name": "Dorf-Taverne",
+      "category": "housing",
+      "model": "tavern",
+      "footprint": [6, 5],
+      "entry_offset": [0, -3],
+      "selection_radius": 5.0,
+      "build_cost": { "planks": 10, "cut_stone": 6 },
+      "build_duration_sec": 5.5,
+      "workers_required": 1,
+      "happiness_aura": 0.25,
+      "aura_radius": 22.0,
+      "recipe": {
+        "inputs": { "bread": 1, "apples": 1 },
+        "outputs": {},
+        "duration_sec": 12.0
+      },
+      "local_aabb_half": [3.0, 2.8, 2.5]
+    },
+    "wooden_bridge": {
+      "display_name": "Holzbrücke",
+      "category": "housing",
+      "model": "wooden_bridge",
+      "footprint": [6, 3],
+      "entry_offset": [0, 0],
+      "selection_radius": 4.0,
+      "build_cost": { "logs": 4, "planks": 4 },
+      "build_duration_sec": 3.5,
+      "workers_required": 0,
+      "bridge_placement": true,
+      "upgrade_to": "stone_bridge",
+      "upgrade_cost": { "cut_stone": 6 },
+      "local_aabb_half": [3.0, 0.9, 1.4]
+    },
+    "stone_bridge": {
+      "display_name": "Steinbrücke",
+      "category": "housing",
+      "model": "stone_bridge",
+      "footprint": [7, 3],
+      "entry_offset": [0, 0],
+      "selection_radius": 4.5,
+      "build_cost": { "cut_stone": 10 },
+      "build_duration_sec": 5.0,
+      "workers_required": 0,
+      "bridge_placement": true,
+      "local_aabb_half": [3.5, 1.0, 1.5]
+    },
+    "wheat_field": {
+      "display_name": "Weizenfeld",
+      "category": "food",
+      "model": "wheat_field",
+      "footprint": [4, 4],
+      "entry_offset": [0, -3],
+      "selection_radius": 3.4,
+      "build_cost": { "logs": 2 },
+      "build_duration_sec": 2.5,
+      "workers_required": 1,
+      "recipe": {
+        "inputs": {},
+        "outputs": { "wheat": 2 },
+        "duration_sec": 9.0
+      },
+      "local_aabb_half": [2.0, 0.7, 2.0]
+    },
+    "vegetable_patch": {
+      "display_name": "Gemüse- & Obstbeet",
+      "category": "food",
+      "model": "vegetable_patch",
+      "footprint": [4, 4],
+      "entry_offset": [0, -3],
+      "selection_radius": 3.4,
+      "build_cost": { "logs": 2 },
+      "build_duration_sec": 2.5,
+      "workers_required": 1,
+      "recipe": {
+        "inputs": {},
+        "outputs": { "apples": 2 },
+        "duration_sec": 8.0
+      },
+      "local_aabb_half": [2.0, 0.5, 2.0]
+    },
+    "windmill": {
+      "display_name": "Windmühle",
+      "category": "food",
+      "model": "windmill",
+      "footprint": [5, 5],
+      "entry_offset": [0, -3],
+      "selection_radius": 4.5,
+      "build_cost": { "logs": 6, "planks": 6, "cut_stone": 4 },
+      "build_duration_sec": 5.0,
+      "workers_required": 1,
+      "rotating_node": "SailWheel",
+      "recipe": {
+        "inputs": { "wheat": 2 },
+        "outputs": { "flour": 2 },
+        "duration_sec": 6.0
+      },
+      "local_aabb_half": [2.4, 4.4, 2.4]
+    },
+    "bakery": {
+      "display_name": "Dorf-Bäckerei",
+      "category": "food",
+      "model": "bakery",
+      "footprint": [6, 5],
+      "entry_offset": [0, -3],
+      "selection_radius": 5.2,
+      "build_cost": { "planks": 8, "cut_stone": 4 },
+      "build_duration_sec": 5.0,
+      "workers_required": 2,
+      "recipe": {
+        "inputs": { "flour": 1, "logs": 1 },
+        "outputs": { "bread": 2 },
+        "duration_sec": 8.0
+      },
+      "local_aabb_half": [3.0, 2.8, 2.5]
+    },
+    "woodcutter_shed": {
+      "display_name": "Holzfäller-Hütte",
+      "category": "industry",
+      "model": "woodcutter_shed",
+      "footprint": [4, 4],
+      "entry_offset": [0, -3],
+      "selection_radius": 3.5,
+      "build_cost": { "logs": 4 },
+      "build_duration_sec": 3.0,
+      "workers_required": 1,
+      "recipe": {
+        "inputs": {},
+        "outputs": { "logs": 2 },
+        "duration_sec": 6.0
+      },
+      "local_aabb_half": [2.0, 1.4, 2.0]
+    },
+    "watermill": {
+      "display_name": "Wassermühle / Säge",
+      "category": "industry",
+      "model": "watermill",
+      "footprint": [6, 5],
+      "entry_offset": [0, -3],
+      "selection_radius": 4.8,
+      "build_cost": { "logs": 6, "cut_stone": 4 },
+      "build_duration_sec": 4.5,
+      "workers_required": 1,
+      "water_adjacent": true,
+      "rotating_node": "WaterWheel",
+      "recipe": {
+        "inputs": { "logs": 1 },
+        "outputs": { "planks": 2 },
+        "duration_sec": 5.0
+      },
+      "local_aabb_half": [3.0, 2.2, 2.5]
+    },
+    "quarry": {
+      "display_name": "Steinbruch",
+      "category": "industry",
+      "model": "quarry",
+      "footprint": [7, 7],
+      "entry_offset": [0, -4],
+      "selection_radius": 5.8,
+      "build_cost": { "logs": 6, "planks": 4 },
+      "build_duration_sec": 5.0,
+      "workers_required": 2,
+      "quarry_zone": true,
+      "rotating_node": "CraneArm",
+      "recipe": {
+        "inputs": {},
+        "outputs": { "raw_stone": 2, "iron_ore": 1 },
+        "duration_sec": 7.0
+      },
+      "local_aabb_half": [3.5, 2.0, 3.5]
+    },
+    "stonemason": {
+      "display_name": "Steinmetz",
+      "category": "industry",
+      "model": "stonemason",
+      "footprint": [6, 5],
+      "entry_offset": [0, -3],
+      "selection_radius": 4.8,
+      "build_cost": { "logs": 4, "planks": 4 },
+      "build_duration_sec": 4.5,
+      "workers_required": 1,
+      "recipe": {
+        "inputs": { "raw_stone": 1 },
+        "outputs": { "cut_stone": 1 },
+        "duration_sec": 6.5
+      },
+      "local_aabb_half": [2.8, 2.0, 2.5]
+    },
+    "charcoal_kiln": {
+      "display_name": "Köhler-Meiler",
+      "category": "industry",
+      "model": "charcoal_kiln",
+      "footprint": [4, 4],
+      "entry_offset": [0, -3],
+      "selection_radius": 3.4,
+      "build_cost": { "raw_stone": 4, "logs": 2 },
+      "build_duration_sec": 3.5,
+      "workers_required": 1,
+      "recipe": {
+        "inputs": { "logs": 2 },
+        "outputs": { "coal": 3 },
+        "duration_sec": 7.0
+      },
+      "local_aabb_half": [2.0, 1.6, 2.0]
+    },
+    "blacksmith": {
+      "display_name": "Dorfschmiede",
+      "category": "industry",
+      "model": "blacksmith",
+      "footprint": [5, 5],
+      "entry_offset": [0, -3],
+      "selection_radius": 4.5,
+      "build_cost": { "planks": 6, "cut_stone": 6 },
+      "build_duration_sec": 5.0,
+      "workers_required": 1,
+      "recipe": {
+        "inputs": { "iron_ore": 1, "coal": 1 },
+        "outputs": { "tools": 1 },
+        "duration_sec": 8.0
+      },
+      "local_aabb_half": [2.5, 2.4, 2.5]
+    },
+    "warehouse": {
+      "display_name": "Lagerhaus",
+      "category": "industry",
+      "model": "warehouse",
+      "footprint": [6, 5],
+      "entry_offset": [0, -3],
+      "selection_radius": 4.8,
+      "build_cost": { "logs": 6, "planks": 8 },
+      "build_duration_sec": 4.5,
+      "workers_required": 1,
+      "local_aabb_half": [3.0, 2.8, 2.5]
+    }
+  }
+}

@@ -1,37 +1,41 @@
 /**
  * @file MedievalApp.hpp
- * @brief Native SDL2 application shell for the medieval settlement game built on bgl::engine::EngineCore.
+ * @brief Native SDL2 application shell for the medieval settlement game v0.2 built on EngineCore.
  */
 #ifndef MEDIEVAL_GAME_MEDIEVALAPP_HPP
 #define MEDIEVAL_GAME_MEDIEVALAPP_HPP
 
 #include "engine/EngineCore.hpp"
+#include "render/AudioAdapter.hpp"
+#include "render/FloraSystem.hpp"
+#include "render/GameHud.hpp"
+#include "render/Overlay3D.hpp"
 #include "render/PrefabRegistry.hpp"
+#include "render/TerrainPass.hpp"
+#include "render/VillagerAnim.hpp"
+#include "render/WaterPass.hpp"
 #include "sim/GameTypes.hpp"
-#include "ui/UiContext.hpp"
+#include "sim/SettlementWorld.hpp"
 #include <cstdint>
 #include <glm/glm.hpp>
 #include <memory>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace medieval {
 
-/**
- * @struct MedievalAppConfig
- * @brief Command-line startup parameters for the medieval game executable.
- */
 struct MedievalAppConfig {
     uint32_t width{1280};
     uint32_t height{720};
     bgl::core::BackendType backend{bgl::core::BackendType::Auto};
     bool headless{false};
     bool enableValidation{false};
-    uint64_t maxFrames{0}; ///< 0 = run until window closed or ESC pressed.
+    bool instantBuild{false};
+    uint64_t maxFrames{0};
 };
 
-/**
- * @class MedievalApp
- * @brief Owns the SDL2 event loop, RTS orbit camera, PrefabRegistry, and retained SDF UI context.
- */
 class MedievalApp final : public bgl::engine::EngineCore {
 public:
     MedievalApp();
@@ -42,32 +46,67 @@ public:
     void Shutdown() override;
 
 protected:
+    void OnRenderOpaque(bgl::rhi::RenderPassEncoder& hdrPass, const bgl::gpu::FrameView& frameView) override;
+    void OnRenderTransparent(bgl::rhi::RenderPassEncoder& transparentPass,
+                             const bgl::gpu::FrameView& frameView) override;
     void OnPrepareOverlay() override;
     void OnRenderOverlay(bgl::rhi::RenderPassEncoder& swapchainPass) override;
 
 private:
-    void PollInput(float dt, sim::RtsInputState& outInput);
+    void PollInput(sim::RtsInputState& outInput);
     void UpdateRtsCamera(float dt, const sim::RtsInputState& in);
-    void SetupPrototypeScene();
-    [[nodiscard]] float SampleTerrainHeight(float x, float z) const noexcept;
+    void SetupInitialWorld();
+    void RebuildSceneFromWorld();
+    void PreloadAllPrefabs();
+    void SyncSceneVisuals(float dt);
+    void HandleToolInteraction(const sim::RtsInputState& in);
+    void SaveWorldToDisk();
+    void LoadWorldFromDisk();
+
+    void SpawnBuildingVisual(const sim::BuildingEntity& b);
+    void SpawnDecoVisual(const sim::DecoPropEntity& p);
 
     MedievalAppConfig appConfig_{};
-    bgl::ui::UiContext hudUi_{};
-    bgl::ui::UiInputState uiInput_{};
-    bool uiInitialized_{false};
+    sim::SettlementWorld world_{};
     std::unique_ptr<render::PrefabRegistry> prefabs_{};
+    render::TerrainPass terrainPass_{};
+    render::WaterPass waterPass_{};
+    render::Overlay3D overlay3D_{};
+    render::VillagerAnim actorAnims_{};
+    render::FloraSystem flora_{};
+    render::AudioAdapter audioAdapter_{};
+    render::GameHud hud_{};
+    bgl::ui::UiInputState uiInput_{};
+    bool hudReady_{false};
 
-    // RTS camera state (smoothed with unscaled dt).
+    std::unordered_map<uint32_t, std::shared_ptr<bgl::scene::SceneNode>> buildingNodes_{};
+    std::unordered_map<uint32_t, std::string> buildingVisualModel_{};
+    std::unordered_map<uint32_t, bool> syncedVillagers_{};
+    std::unordered_map<uint32_t, bool> syncedAnimals_{};
+    std::vector<std::shared_ptr<bgl::scene::SceneNode>> decoNodes_{};
+
+    std::shared_ptr<bgl::scene::SceneNode> ghostNode_{};
+    std::string ghostTypeId_{};
+    bool ghostVisible_{false};
+    bool ghostValid_{false};
+    std::string ghostReason_{};
+    glm::ivec2 hoverGrid_{128, 128};
+    std::optional<glm::ivec2> roadDragStart_{};
+    std::vector<glm::ivec2> roadPreviewPath_{};
+
+    // RTS camera state (smoothed with unscaled dt)
     glm::vec2 targetXZ_{0.0f, 0.0f};
     float targetYaw_{glm::radians(38.0f)};
     float smoothYaw_{glm::radians(38.0f)};
-    float targetDistance_{20.0f};
-    float smoothDistance_{20.0f};
+    float targetDistance_{26.0f};
+    float smoothDistance_{26.0f};
     float pitchOffsetDeg_{0.0f};
 
     bool lmbDownPrev_{false};
     bool lmbDragged_{false};
     glm::vec2 lmbDownPosPx_{0.0f, 0.0f};
+    float rainWetness_{0.0f};
+    float fpsSmooth_{60.0f};
     uint64_t frameCount_{0};
 };
 

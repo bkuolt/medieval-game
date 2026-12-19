@@ -1,0 +1,1438 @@
+{
+  "bread_total": 2,
+  "buildings": [
+    {
+      "active": true,
+      "gx": 128,
+      "gz": 128,
+      "inputs": [
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        4,
+        0
+      ],
+      "paused": false,
+      "rot_deg": 0.0,
+      "type": "bakery",
+      "workers": 2
+    },
+    {
+      "active": true,
+      "gx": 134,
+      "gz": 123,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": -25.0,
+      "type": "market_stall",
+      "workers": 1
+    },
+    {
+      "active": true,
+      "gx": 123,
+      "gz": 122,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": 0.0,
+      "type": "village_well",
+      "workers": 0
+    },
+    {
+      "active": true,
+      "gx": 117,
+      "gz": 125,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": 90.0,
+      "type": "manor_house",
+      "workers": 0
+    },
+    {
+      "active": true,
+      "gx": 136,
+      "gz": 116,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        2
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": 0.0,
+      "type": "tavern",
+      "workers": 1
+    },
+    {
+      "active": true,
+      "gx": 113,
+      "gz": 134,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": 90.0,
+      "type": "cottage_thatch",
+      "workers": 0
+    },
+    {
+      "active": true,
+      "gx": 141,
+      "gz": 124,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": -90.0,
+      "type": "cottage_tile",
+      "workers": 0
+    },
+    {
+      "active": true,
+      "gx": 145,
+      "gz": 132,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": -90.0,
+      "type": "cottage_tile",
+      "workers": 0
+    },
+    {
+      "active": true,
+      "gx": 116,
+      "gz": 112,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        4,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": 20.0,
+      "type": "windmill",
+      "workers": 1
+    },
+    {
+      "active": true,
+      "gx": 107,
+      "gz": 115,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": 0.0,
+      "type": "wheat_field",
+      "workers": 1
+    },
+    {
+      "active": true,
+      "gx": 107,
+      "gz": 109,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": 0.0,
+      "type": "wheat_field",
+      "workers": 1
+    },
+    {
+      "active": true,
+      "gx": 121,
+      "gz": 136,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2
+      ],
+      "paused": false,
+      "rot_deg": 0.0,
+      "type": "vegetable_patch",
+      "workers": 1
+    },
+    {
+      "active": true,
+      "gx": 141,
+      "gz": 131,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2
+      ],
+      "paused": false,
+      "rot_deg": 90.0,
+      "type": "vegetable_patch",
+      "workers": 1
+    },
+    {
+      "active": true,
+      "gx": 128,
+      "gz": 146,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": 90.0,
+      "type": "wooden_bridge",
+      "workers": 0
+    },
+    {
+      "active": true,
+      "gx": 139,
+      "gz": 142,
+      "inputs": [
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": -15.000000953674316,
+      "type": "watermill",
+      "workers": 1
+    },
+    {
+      "active": true,
+      "gx": 150,
+      "gz": 116,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": -45.0,
+      "type": "woodcutter_shed",
+      "workers": 1
+    },
+    {
+      "active": true,
+      "gx": 151,
+      "gz": 124,
+      "inputs": [
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        5,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": -90.0,
+      "type": "charcoal_kiln",
+      "workers": 1
+    },
+    {
+      "active": true,
+      "gx": 138,
+      "gz": 108,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": 0.0,
+      "type": "warehouse",
+      "workers": 1
+    },
+    {
+      "active": true,
+      "gx": 102,
+      "gz": 104,
+      "inputs": [
+        0,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": 90.0,
+      "type": "stonemason",
+      "workers": 1
+    },
+    {
+      "active": true,
+      "gx": 107,
+      "gz": 123,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": 90.0,
+      "type": "blacksmith",
+      "workers": 1
+    },
+    {
+      "active": true,
+      "gx": 84,
+      "gz": 92,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        2,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": 0.0,
+      "type": "quarry",
+      "workers": 2
+    },
+    {
+      "active": true,
+      "gx": 128,
+      "gz": 157,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": 180.0,
+      "type": "cottage_thatch",
+      "workers": 0
+    },
+    {
+      "active": true,
+      "gx": 119,
+      "gz": 157,
+      "inputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "outputs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0
+      ],
+      "paused": false,
+      "rot_deg": 0.0,
+      "type": "wheat_field",
+      "workers": 1
+    }
+  ],
+  "resources": {
+    "apples": 16,
+    "bread": 16,
+    "coal": 8,
+    "cut_stone": 17,
+    "flour": 9,
+    "iron_ore": 6,
+    "logs": 34,
+    "planks": 26,
+    "raw_stone": 19,
+    "tools": 5,
+    "wheat": 16
+  },
+  "roads": [
+    [
+      88,
+      95,
+      false
+    ],
+    [
+      89,
+      95,
+      false
+    ],
+    [
+      90,
+      96,
+      false
+    ],
+    [
+      91,
+      97,
+      false
+    ],
+    [
+      92,
+      97,
+      false
+    ],
+    [
+      93,
+      98,
+      false
+    ],
+    [
+      96,
+      100,
+      false
+    ],
+    [
+      97,
+      101,
+      false
+    ],
+    [
+      98,
+      101,
+      false
+    ],
+    [
+      99,
+      102,
+      false
+    ],
+    [
+      99,
+      104,
+      false
+    ],
+    [
+      138,
+      105,
+      false
+    ],
+    [
+      105,
+      106,
+      false
+    ],
+    [
+      106,
+      106,
+      false
+    ],
+    [
+      107,
+      106,
+      false
+    ],
+    [
+      109,
+      108,
+      false
+    ],
+    [
+      110,
+      109,
+      false
+    ],
+    [
+      111,
+      109,
+      false
+    ],
+    [
+      115,
+      109,
+      false
+    ],
+    [
+      112,
+      110,
+      false
+    ],
+    [
+      113,
+      110,
+      false
+    ],
+    [
+      107,
+      111,
+      false
+    ],
+    [
+      137,
+      111,
+      false
+    ],
+    [
+      107,
+      112,
+      false
+    ],
+    [
+      137,
+      112,
+      false
+    ],
+    [
+      112,
+      113,
+      false
+    ],
+    [
+      113,
+      113,
+      false
+    ],
+    [
+      136,
+      113,
+      false
+    ],
+    [
+      137,
+      113,
+      false
+    ],
+    [
+      109,
+      114,
+      false
+    ],
+    [
+      110,
+      114,
+      false
+    ],
+    [
+      111,
+      114,
+      false
+    ],
+    [
+      152,
+      114,
+      false
+    ],
+    [
+      118,
+      115,
+      false
+    ],
+    [
+      119,
+      116,
+      false
+    ],
+    [
+      120,
+      117,
+      false
+    ],
+    [
+      120,
+      118,
+      false
+    ],
+    [
+      148,
+      118,
+      false
+    ],
+    [
+      121,
+      119,
+      false
+    ],
+    [
+      135,
+      119,
+      true
+    ],
+    [
+      147,
+      119,
+      false
+    ],
+    [
+      122,
+      120,
+      false
+    ],
+    [
+      123,
+      120,
+      false
+    ],
+    [
+      135,
+      120,
+      true
+    ],
+    [
+      145,
+      120,
+      false
+    ],
+    [
+      146,
+      120,
+      false
+    ],
+    [
+      135,
+      121,
+      true
+    ],
+    [
+      144,
+      121,
+      false
+    ],
+    [
+      143,
+      122,
+      false
+    ],
+    [
+      104,
+      123,
+      false
+    ],
+    [
+      121,
+      123,
+      true
+    ],
+    [
+      122,
+      123,
+      false
+    ],
+    [
+      124,
+      123,
+      true
+    ],
+    [
+      136,
+      123,
+      false
+    ],
+    [
+      137,
+      123,
+      false
+    ],
+    [
+      110,
+      124,
+      false
+    ],
+    [
+      111,
+      124,
+      false
+    ],
+    [
+      112,
+      124,
+      false
+    ],
+    [
+      113,
+      124,
+      false
+    ],
+    [
+      120,
+      124,
+      true
+    ],
+    [
+      121,
+      124,
+      false
+    ],
+    [
+      125,
+      124,
+      true
+    ],
+    [
+      138,
+      124,
+      false
+    ],
+    [
+      144,
+      124,
+      false
+    ],
+    [
+      154,
+      124,
+      false
+    ],
+    [
+      113,
+      125,
+      false
+    ],
+    [
+      121,
+      125,
+      false
+    ],
+    [
+      125,
+      125,
+      true
+    ],
+    [
+      128,
+      125,
+      false
+    ],
+    [
+      131,
+      125,
+      true
+    ],
+    [
+      132,
+      125,
+      true
+    ],
+    [
+      120,
+      126,
+      false
+    ],
+    [
+      149,
+      126,
+      false
+    ],
+    [
+      141,
+      127,
+      false
+    ],
+    [
+      142,
+      127,
+      false
+    ],
+    [
+      149,
+      127,
+      false
+    ],
+    [
+      141,
+      128,
+      false
+    ],
+    [
+      143,
+      128,
+      false
+    ],
+    [
+      148,
+      128,
+      false
+    ],
+    [
+      117,
+      129,
+      false
+    ],
+    [
+      143,
+      129,
+      false
+    ],
+    [
+      147,
+      129,
+      false
+    ],
+    [
+      116,
+      130,
+      false
+    ],
+    [
+      116,
+      131,
+      false
+    ],
+    [
+      128,
+      131,
+      true
+    ],
+    [
+      138,
+      131,
+      false
+    ],
+    [
+      115,
+      132,
+      false
+    ],
+    [
+      128,
+      132,
+      true
+    ],
+    [
+      148,
+      132,
+      false
+    ],
+    [
+      121,
+      133,
+      false
+    ],
+    [
+      127,
+      133,
+      false
+    ],
+    [
+      128,
+      133,
+      false
+    ],
+    [
+      110,
+      134,
+      false
+    ],
+    [
+      125,
+      134,
+      false
+    ],
+    [
+      126,
+      134,
+      false
+    ],
+    [
+      128,
+      134,
+      true
+    ],
+    [
+      123,
+      135,
+      false
+    ],
+    [
+      124,
+      135,
+      false
+    ],
+    [
+      128,
+      135,
+      true
+    ],
+    [
+      128,
+      136,
+      true
+    ],
+    [
+      128,
+      137,
+      true
+    ],
+    [
+      128,
+      138,
+      true
+    ],
+    [
+      128,
+      139,
+      true
+    ],
+    [
+      140,
+      139,
+      false
+    ],
+    [
+      128,
+      140,
+      false
+    ],
+    [
+      129,
+      140,
+      false
+    ],
+    [
+      130,
+      140,
+      false
+    ],
+    [
+      131,
+      141,
+      false
+    ],
+    [
+      132,
+      141,
+      false
+    ],
+    [
+      133,
+      141,
+      false
+    ],
+    [
+      134,
+      141,
+      false
+    ],
+    [
+      135,
+      141,
+      false
+    ],
+    [
+      128,
+      152,
+      true
+    ],
+    [
+      128,
+      153,
+      true
+    ],
+    [
+      119,
+      154,
+      false
+    ],
+    [
+      128,
+      154,
+      true
+    ],
+    [
+      121,
+      157,
+      false
+    ],
+    [
+      122,
+      157,
+      false
+    ],
+    [
+      123,
+      157,
+      false
+    ],
+    [
+      124,
+      157,
+      false
+    ],
+    [
+      125,
+      157,
+      false
+    ],
+    [
+      128,
+      160,
+      false
+    ]
+  ],
+  "time_of_day": 13.5,
+  "tools_total": 1,
+  "weather": "sunny"
+}

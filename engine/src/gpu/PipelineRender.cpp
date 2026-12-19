@@ -693,6 +693,10 @@ void PipelineManager::AppendAABBLines(const core::AABB& aabb, const glm::vec4& c
     aabbRenderer_.AppendAABBLines(aabb, color);
 }
 
+void PipelineManager::AppendLineSegment(const glm::vec3& a, const glm::vec3& b, const glm::vec4& color) {
+    aabbRenderer_.AppendLineSegment(a, b, color);
+}
+
 void PipelineManager::FlushAABBLines(rhi::RenderPassEncoder& pass, const glm::mat4& viewProj) {
     aabbRenderer_.FlushAABBLines(pass, viewProj);
 }

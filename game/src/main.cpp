@@ -23,6 +23,8 @@ medieval::MedievalAppConfig ParseArgs(int argc, char** argv) {
             cfg.headless = true;
         } else if (arg == "--validation") {
             cfg.enableValidation = true;
+        } else if (arg == "--instant-build") {
+            cfg.instantBuild = true;
         } else if (arg == "--backend" && i + 1 < argc) {
             const std::string_view val{argv[++i]};
             if (val == "vulkan") {

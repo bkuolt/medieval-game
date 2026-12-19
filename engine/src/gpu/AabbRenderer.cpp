@@ -249,6 +249,11 @@ void AabbRenderer::AppendAABBLines(const core::AABB& aabb, const glm::vec4& colo
     }
 }
 
+void AabbRenderer::AppendLineSegment(const glm::vec3& a, const glm::vec3& b, const glm::vec4& color) {
+    batchedAabbVertices_.push_back(AabbVertex{.pos = a, ._pad = 0.0f, .color = color});
+    batchedAabbVertices_.push_back(AabbVertex{.pos = b, ._pad = 0.0f, .color = color});
+}
+
 void AabbRenderer::FlushAABBLines(rhi::RenderPassEncoder& pass, const glm::mat4& viewProj) {
     if (!pass || !device_ || !device_->IsValid() || !aabbPipeline_ || !aabbUniformBuffer_ || !aabbBindGroup_ ||
         batchedAabbVertices_.empty()) {
