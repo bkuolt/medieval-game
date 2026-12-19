@@ -1,0 +1,345 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, master, develop ]
+    tags: [ 'v*', '*.*.*' ]
+  pull_request:
+    branches: [ main, master, develop ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-validation:
+    name: Web App Syntax & Assets Validation
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+
+    - name: Validate Client JavaScript & Game Assets
+      run: |
+        for f in engine/web/js/*.js engine/web/app.js engine/web/gltf_worker.js; do
+          node --check "$f"
+        done
+        node --check game/tools/validate_glb.mjs
+        (cd engine && node tests/test_web_unit.js)
+        node game/tools/validate_glb.mjs game/assets/models/*/*.glb
+
+  code-quality:
+    name: Code Formatting & Clang-Tidy Quality
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Install Clang Tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y clang-format clang-tidy clang
+
+    - name: Check Clang-Format Compliance
+      run: |
+        find engine/src engine/tools engine/include engine/samples engine/tests game/src \( -name "*.cpp" -o -name "*.hpp" \) -print0 2>/dev/null | xargs -0 -r clang-format --dry-run -Werror
+
+    - name: Check Module Layering
+      run: |
+        python3 engine/scripts/check_layering.py
+
+    - name: Check Shader Contract Sync
+      run: |
+        python3 engine/scripts/check_shader_sync.py
+
+    - name: Run Clang-Tidy Static Analysis (WASM Bridge)
+      run: |
+        clang-tidy --config-file=.clang-tidy engine/src/wasm/wasm_bridge.cpp -- -std=c++23 -Wall -Wextra -Iengine/src
+
+  wasm-emscripten:
+    name: Emscripten WebAssembly Build (WASM & JS)
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+
+    - name: Setup Emscripten SDK
+      uses: mymindstorm/setup-emsdk@v14
+      with:
+        version: '3.1.56'
+
+    - name: Build & Verify Standalone WASM Binary
+      run: |
+        em++ --version
+        bash engine/scripts/build_wasm.sh
+        (cd engine && node tests/test_webgpu_path.js)
+
+    - name: Package Minimal Web App
+      run: |
+        mkdir -p dist
+        python3 engine/scripts/package_web.py --output dist/bgl_web_app_minimal.zip
+
+    - name: Upload WebAssembly Distribution Artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: bgl_web_app-wasm
+        path: |
+          dist/bgl_web_app_minimal.zip
+          engine/web/
+
+  native-linux:
+    name: Linux amd64 (C++23, WebGPU, Conan 2)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Install System Dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y \
+          ninja-build \
+          pkg-config \
+          clang-tidy \
+          libsdl2-dev \
+          libcurl4-openssl-dev \
+          libgl1-mesa-dev \
+          libegl1-mesa-dev \
+          libvulkan-dev \
+          vulkan-tools \
+          xvfb
+
+    - name: Install Conan 2.x
+      run: |
+        pip install "conan>=2.0,<3.0"
+        conan --version
+
+    - name: Cache Conan Packages
+      uses: actions/cache@v4
+      with:
+        path: ~/.conan2/p
+        key: conan-${{ runner.os }}-${{ hashFiles('conan.lock', 'conanfile.py') }}
+
+    - name: Install Dependencies via Conan
+      run: |
+        conan profile detect --force
+        conan install . -s build_type=Release --build=missing --lockfile=conan.lock
+
+    - name: Verify Bundled wgpu-native Integrity & Configure CMake
+      run: |
+        (cd engine/third_party/wgpu-native && sha256sum -c wgpu-native-meta/SHA256SUMS)
+        cmake -B build/Release -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+          -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
+          -DCMAKE_TOOLCHAIN_FILE=build/Release/generators/conan_toolchain.cmake \
+          -DBGL_BUILD_TESTING=ON
+
+    - name: Run Clang-Tidy Static Analysis (Core, Scene & GPU Passes)
+      run: |
+        clang-tidy -p build/Release --config-file=.clang-tidy \
+          engine/src/core/Camera.cpp engine/src/core/CrashHandler.cpp engine/src/core/MemoryPool.cpp \
+          engine/src/core/NetworkFetcher.cpp engine/src/scene/FastGltfParser.cpp \
+          engine/src/scene/FastGltfSceneBuilder.cpp engine/src/scene/TextureDecoder.cpp \
+          engine/src/gpu/Context.cpp engine/src/gpu/PipelineScene.cpp \
+          engine/src/gpu/RayTracingPass.cpp engine/src/gpu/ShadowPass.cpp \
+          engine/src/rhi/Device.cpp engine/src/rhi/vulkan/VulkanBackend.cpp engine/src/rhi/webgpu/WebGpuBackend.cpp
+
+    - name: Build Libraries, Engine Tools & Game Targets
+      run: |
+        cmake --build build/Release -j$(nproc)
+
+    - name: Execute GTest & Node Unit Test Suites
+      run: |
+        xvfb-run ctest --test-dir build/Release --output-on-failure -E BrowserE2ETest
+
+    - name: Run Smoke Test on asset_inspector
+      run: |
+        (cd engine && xvfb-run timeout 15s ../build/Release/asset_inspector --headless assets/ToyCar.glb)
+
+    - name: Package Native Binaries
+      run: |
+        rm -rf dist-native
+        cmake --install build/Release --prefix dist-native
+        cp -f build/Release/bgl_unit_tests dist-native/bin/
+        if [ -f engine/assets/ToyCar.glb ]; then
+          mkdir -p dist-native/bin/assets
+          cp -f engine/assets/ToyCar.glb dist-native/bin/assets/
+        fi
+        cp -f README.md engine/CHANGELOG.md dist-native/
+
+    - name: Upload Build Artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: asset_inspector-linux-amd64
+        path: dist-native/
+
+  native-sanitizers:
+    name: Linux amd64 (ASan + UBSan Sanitizer Verification)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Install System Dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y \
+          ninja-build \
+          pkg-config \
+          libsdl2-dev \
+          libcurl4-openssl-dev \
+          libgl1-mesa-dev \
+          libegl1-mesa-dev \
+          libvulkan-dev \
+          vulkan-tools \
+          xvfb
+
+    - name: Install Conan 2.x
+      run: |
+        pip install "conan>=2.0,<3.0"
+
+    - name: Cache Conan Packages
+      uses: actions/cache@v4
+      with:
+        path: ~/.conan2/p
+        key: conan-${{ runner.os }}-${{ hashFiles('conan.lock', 'conanfile.py') }}
+
+    - name: Install Dependencies via Conan
+      run: |
+        conan profile detect --force
+        conan install . -s build_type=Release --build=missing --lockfile=conan.lock
+
+    - name: Verify Bundled wgpu-native Integrity & Configure Sanitizers
+      run: |
+        (cd engine/third_party/wgpu-native && sha256sum -c wgpu-native-meta/SHA256SUMS)
+        cmake -B build/sanitizers -G Ninja \
+          -DCMAKE_BUILD_TYPE=Debug \
+          -DCMAKE_MAP_IMPORTED_CONFIG_DEBUG=Release \
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1" \
+          -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" \
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" \
+          -DCMAKE_TOOLCHAIN_FILE=build/Release/generators/conan_toolchain.cmake \
+          -DBGL_BUILD_TESTING=ON \
+          -DBGL_BUILD_SAMPLES=OFF
+
+    - name: Build Sanitizer Targets
+      run: |
+        cmake --build build/sanitizers -j$(nproc)
+
+    - name: Execute Unit & Smoke Tests under ASan + UBSan
+      env:
+        LSAN_OPTIONS: suppressions=${{ github.workspace }}/engine/lsan.supp
+        UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+      run: |
+        xvfb-run ctest --test-dir build/sanitizers --output-on-failure -E BrowserE2ETest
+        (cd engine && xvfb-run timeout 20s ../build/sanitizers/asset_inspector --headless assets/ToyCar.glb)
+
+  doxygen-docs:
+    name: Build Doxygen API Documentation
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Install Doxygen & Graphviz
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y doxygen graphviz python3
+
+    - name: Generate Doxygen HTML Documentation
+      run: |
+        doxygen --version
+        mkdir -p build/docs
+        (cd engine && doxygen Doxyfile)
+
+    - name: Upload Doxygen HTML Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: bgl_doxygen-docs
+        path: build/docs/html/
+
+  release:
+    name: Publish Release Artifacts
+    needs: [web-validation, code-quality, wasm-emscripten, native-linux, native-sanitizers, doxygen-docs]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Download Build Artifacts
+      uses: actions/download-artifact@v4
+      with:
+        name: asset_inspector-linux-amd64
+        path: dist-native/
+
+    - name: Download WASM Artifacts
+      uses: actions/download-artifact@v4
+      with:
+        name: bgl_web_app-wasm
+        path: dist-wasm/
+
+    - name: Create Release Tarballs
+      run: |
+        tar -czvf asset_inspector-linux-amd64.tar.gz -C dist-native .
+        mkdir -p dist
+        if [ -f dist-wasm/dist/bgl_web_app_minimal.zip ]; then
+          cp -f dist-wasm/dist/bgl_web_app_minimal.zip dist/bgl_web_app_minimal.zip
+        else
+          if [ -d dist-wasm/engine/web/dist ] && [ "$(ls -A dist-wasm/engine/web/dist 2>/dev/null)" ]; then
+            mkdir -p engine/web/dist
+            cp -rf dist-wasm/engine/web/dist/* engine/web/dist/
+          fi
+          python3 engine/scripts/package_web.py --output dist/bgl_web_app_minimal.zip
+        fi
+        sha256sum asset_inspector-linux-amd64.tar.gz dist/bgl_web_app_minimal.zip > SHA256SUMS.txt
+        cat SHA256SUMS.txt
+
+    - name: Create GitHub Release
+      uses: softprops/action-gh-release@v2
+      with:
+        files: |
+          asset_inspector-linux-amd64.tar.gz
+          dist/bgl_web_app_minimal.zip
+          SHA256SUMS.txt
+        generate_release_notes: true

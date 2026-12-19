@@ -1,0 +1,954 @@
+/**
+ * @file js/renderer.js
+ * @brief Hardware WebGPU PBR/POM/SSAO/Shadow/Animation orchestrator and public facade.
+ */
+import { BglLogger } from './logger.js';
+import { BglNotifier } from './notifier.js';
+import { BglState, BglUI } from './state.js';
+import { BglFrameScheduler, BglWasmBridge } from './wasm_bridge.js';
+import { BglWebGpuMath } from './math.js';
+import { BglWebGpuShaders } from './shaders.js';
+import { BglLodTools } from './lod.js';
+import { BglWebGpuPipelines } from './pipelines.js';
+import { BglAnimator } from './animation.js';
+import { BglSceneTools } from './scene_tools.js';
+import { BglGltfGpuLoader } from './gltf_gpu_loader.js';
+import { attachRendererPointerEvents } from './camera_input.js';
+import {
+  UBO_BYTE_LENGTH,
+  UBO_F32_LEN,
+  UBO_U32_BYTE_OFFSET,
+  UBO_U32_LEN,
+  writeFrameUniforms,
+  writePrimUniforms,
+} from './ubo_layout.js';
+
+  /**
+   * @typedef {Object} WebGpuPrimitiveRecord
+   * @property {GPUBuffer} vertexBuffer - 48-byte interleaved vertex buffer [pos(3), norm(3), uv(2), tan(4)]
+   * @property {GPUBuffer|null} skinVertexBuffer - Optional 32-byte skinning buffer [joints(u32x4), weights(f32x4)]
+   * @property {GPUBuffer|null} indexBuffer - 4-byte aligned multi-LOD index buffer (uint16/uint32)
+   * @property {number} indexCount - LOD0 index count
+   * @property {'uint16'|'uint32'} indexFormat - WebGPU index buffer format
+   * @property {number} vertexCount - Vertex count
+   * @property {boolean} hasIndices - Whether primitive uses indexed drawing
+   * @property {GPUBuffer} uniformBuffer - 512-byte uniform buffer
+   * @property {GPUBindGroup|null} bindGroup - 7-entry PBR bind group [ubo, sampler, base, mr, norm, emissive, occ]
+   * @property {number[]} baseColorFactor - RGBA base color multiplier [r, g, b, a]
+   * @property {boolean} doubleSided - Whether backface culling is disabled
+   * @property {Float32Array} modelMatrix - 4x4 world transform matrix
+   */
+
+  export const BglWebGpuRenderer = {
+    adapter: null,
+    device: null,
+    context: null,
+    canvas: null,
+    format: null,
+    pipeline: null,
+    pipelineDoubleSided: null,
+    depthTexture: null,
+    depthTextureView: null,
+    defaultWhiteTexture: null,
+    defaultWhiteTextureView: null,
+    defaultMrTexture: null,
+    defaultMrTextureView: null,
+    defaultNormalTexture: null,
+    defaultNormalTextureView: null,
+    defaultBlackTexture: null,
+    defaultBlackTextureView: null,
+    defaultSampler: null,
+    bindGroupLayout: null,
+    pipelineLayout: null,
+    skinBindGroupLayout: null,
+    skinnedPipelineLayout: null,
+    skinnedPipeline: null,
+    skinnedPipelineDoubleSided: null,
+    isActive: false,
+    primitives: [],
+    nodes: [],
+    rootNodes: [],
+    skins: [],
+    animations: [],
+    activeAnimationIndex: -1,
+    animationTime: 0.0,
+    animationPlaying: true,
+    animationSpeed: 1.0,
+    textureCache: new Map(),
+
+    // Preallocated scratch objects for zero-allocation 60/120 FPS rendering
+    _scratchEye: new Float32Array(3),
+    _scratchLightDir: new Float32Array(3),
+    _scratchProj: null,
+    _scratchView: null,
+    _scratchViewProj: null,
+    _scratchNormalMat: new Float32Array(16),
+    _scratchInvMat: new Float32Array(16),
+    _scratchJointMat: new Float32Array(16),
+    _scratchSampleVal: new Float32Array(4),
+    _scratchUboBuffer: new ArrayBuffer(UBO_BYTE_LENGTH),
+    _scratchUboF32: null,
+    _scratchUboU32: null,
+
+    camera: {
+      target: [0.0, 0.0, 0.0],
+      distance: 3.5,
+      yaw: 0.45,
+      pitch: 0.35,
+      fov: (45 * Math.PI) / 180,
+      near: 0.05,
+      far: 500.0,
+      minDistance: 0.0001,
+      maxDistance: 1000.0
+    },
+
+    isDragging: false,
+    lastMouseX: 0,
+    lastMouseY: 0,
+    dragButton: 0,
+    wireframe: false,
+    showBBox: false,
+    turntable: false,
+    turntableSpeed: 0.35,
+    lastFrameTime: performance.now(),
+    modelBounds: null,
+    _initPromise: null,
+    lastInitError: null,
+    _eventsAbort: null,
+    _frameCounter: 0,
+
+    mat4: BglWebGpuMath.mat4,
+
+    getShaderWgsl() {
+      if (!BglWebGpuShaders || !BglWebGpuShaders.pbrWgsl) {
+        throw new Error('BglWebGpuShaders.pbrWgsl is not loaded');
+      }
+      return BglWebGpuShaders.pbrWgsl;
+    },
+
+    getShadowWgsl() {
+      if (!BglWebGpuShaders || !BglWebGpuShaders.shadowWgsl) {
+        throw new Error('BglWebGpuShaders.shadowWgsl is not loaded');
+      }
+      return BglWebGpuShaders.shadowWgsl;
+    },
+
+    async init() {
+      if (this.isActive && this.device) return true;
+      if (this._initPromise) return this._initPromise;
+      this._initPromise = this._initImpl();
+      try {
+        return await this._initPromise;
+      } finally {
+        this._initPromise = null;
+      }
+    },
+
+    async _initImpl() {
+      if (this.isActive && this.device) return true;
+      this.lastInitError = null;
+      this.canvas = document.getElementById('canvas');
+      if (!this.canvas || !navigator.gpu) {
+        if (!this.canvas) {
+          this.lastInitError = 'WebGPU canvas element (#canvas) was not found in the DOM.';
+        } else {
+          this.lastInitError = 'navigator.gpu is unavailable in this browser (WebGPU API is disabled or unsupported).';
+          BglLogger.warn('WebGPU', this.lastInitError);
+        }
+        return false;
+      }
+
+      try {
+        this.adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+        if (!this.adapter) {
+          this.lastInitError = 'navigator.gpu.requestAdapter() returned null (no compatible GPU adapter or Vulkan/D3D12/Metal backend available).';
+          BglLogger.warn('WebGPU', this.lastInitError);
+          return false;
+        }
+        this.device = await this.adapter.requestDevice();
+        if (!this.device) {
+          this.lastInitError = 'adapter.requestDevice() returned null.';
+          BglLogger.warn('WebGPU', this.lastInitError);
+          return false;
+        }
+
+        if (this.device.lost) {
+          this.device.lost.then((info) => {
+            BglLogger.error('WebGPU', `Device lost: ${info.reason || 'Unknown'} - ${info.message || ''}`);
+            if (typeof BglNotifier !== 'undefined' && BglNotifier.error) {
+              BglNotifier.error('WebGPU Context Lost', `The GPU device was lost (${info.reason || 'unknown'}).`);
+            }
+            this.isActive = false;
+            if (this._pendingMipmaps) this._pendingMipmaps.length = 0;
+            this.clearResources();
+          });
+        }
+        if (typeof this.device.addEventListener === 'function') {
+          this.device.addEventListener('uncapturederror', (ev) => {
+            const msg = ev && ev.error && ev.error.message ? ev.error.message : String(ev && ev.error ? ev.error : 'Uncaptured GPU error');
+            BglLogger.error('WebGPU', msg);
+          });
+        }
+
+        if (this.adapter.info) {
+          window.cachedGpuInfo = this.adapter.info;
+          BglLogger.log('WebGPU', `Acquired GPU Adapter: ${this.adapter.info.vendor || 'Unknown'} - ${this.adapter.info.architecture || ''} (${this.adapter.info.description || ''})`);
+        } else {
+          BglLogger.log('WebGPU', 'Acquired compatible WebGPU hardware adapter.');
+        }
+
+        this.context = this.canvas.getContext('webgpu');
+        if (!this.context) {
+          this.lastInitError = 'canvas.getContext("webgpu") returned null.';
+          BglLogger.warn('WebGPU', this.lastInitError);
+          return false;
+        }
+
+        this.format = navigator.gpu.getPreferredCanvasFormat();
+        this.context.configure({ device: this.device, format: this.format, alphaMode: 'opaque' });
+
+        BglWebGpuPipelines.initAll(this);
+
+        this._scratchProj = this.mat4.create();
+        this._scratchView = this.mat4.create();
+        this._scratchViewProj = this.mat4.create();
+        this._scratchUboF32 = new Float32Array(this._scratchUboBuffer, 0, UBO_F32_LEN);
+        this._scratchUboU32 = new Uint32Array(this._scratchUboBuffer, UBO_U32_BYTE_OFFSET, UBO_U32_LEN);
+        this._scratchFrustum = new Float32Array(24);
+        this._pendingMipmaps = [];
+        this._mipBatchScheduled = false;
+        this._hierarchyVersion = 0;
+        this._lastDomTelemetryMs = 0;
+        this._sortedPrimitives = [];
+        this._opaquePrimitives = [];
+        this._transparentPrimitives = [];
+        this._frameDrawOrder = [];
+
+        this.isActive = true;
+        this.initEvents();
+        this.startLoop();
+        BglLogger.log('WebGPU', 'Native WebGPU rendering pipeline initialized successfully.');
+
+        if (typeof BglState !== 'undefined' && BglState.currentGltf && BglState.currentModelBuffer) {
+          BglLogger.log('WebGPU', `Immediately loading pre-parsed model '${BglState.currentModelName}' into WebGPU.`);
+          this.loadModel(BglState.currentGltf, BglState.currentModelBuffer, BglState.currentModelName);
+        }
+        this.lastInitError = null;
+        return true;
+      } catch (err) {
+        this.lastInitError = (err && err.message) ? err.message : String(err || 'Unknown WebGPU initialization error');
+        BglLogger.warn('WebGPU', 'Failed to initialize WebGPU renderer:', err);
+        this.clearResources();
+        return false;
+      }
+    },
+
+    initEvents() {
+      if (this._eventsInitialized) return;
+      this._eventsInitialized = true;
+      this._eventsAbort = attachRendererPointerEvents(this);
+    },
+
+    _syncCameraToWasm() {
+      if (typeof BglWasmBridge !== 'undefined' && BglWasmBridge.call) {
+        const c = this.camera;
+        BglWasmBridge.call('bgl_camera_set', c.yaw, c.pitch, c.distance, c.target[0], c.target[1], c.target[2]);
+      }
+    },
+
+    _createEnvironmentCubemap() {
+      return BglWebGpuPipelines.createEnvironmentCubemap(this);
+    },
+
+    setMipmapsEnabled(enabled) {
+      this._mipmapsEnabled = Boolean(enabled);
+      for (let i = 0; i < this.primitives.length; ++i) {
+        if (this.primitives[i] && typeof this.primitives[i].updateBindGroup === 'function') {
+          this.primitives[i].updateBindGroup();
+        }
+      }
+    },
+
+    computePositionBounds(posData) {
+      return BglLodTools.computePositionBounds(posData);
+    },
+
+    generateLodData(posData, normData, indexData, vertexCount) {
+      return BglLodTools.generateLodData(posData, normData, indexData, vertexCount);
+    },
+
+    evaluatePrimitiveLod(dist, radius, lodBias = 1.0, isLodActive = true) {
+      return BglLodTools.evaluatePrimitiveLod(dist, radius, lodBias, isLodActive);
+    },
+
+    clearModelResources() {
+      for (const prim of this.primitives) {
+        if (prim.vertexBuffer && prim.vertexBuffer.destroy) prim.vertexBuffer.destroy();
+        if (prim.skinVertexBuffer && prim.skinVertexBuffer.destroy) prim.skinVertexBuffer.destroy();
+        if (prim.indexBuffer && prim.indexBuffer.destroy) prim.indexBuffer.destroy();
+        if (prim.uniformBuffer && prim.uniformBuffer.destroy) prim.uniformBuffer.destroy();
+      }
+      for (const skin of this.skins) {
+        if (skin.nodeBindings && typeof skin.nodeBindings.values === 'function') {
+          for (const nb of skin.nodeBindings.values()) {
+            if (nb.jointBuffer && nb.jointBuffer !== skin.jointBuffer && nb.jointBuffer.destroy) {
+              nb.jointBuffer.destroy();
+            }
+          }
+        }
+        if (skin.jointBuffer && skin.jointBuffer.destroy) skin.jointBuffer.destroy();
+      }
+      for (const entry of this.textureCache.values()) {
+        if (entry.texture && entry.texture.destroy) entry.texture.destroy();
+      }
+      this.textureCache.clear();
+      this.primitives = [];
+      this._sortedPrimitives = [];
+      this._opaquePrimitives = [];
+      this._transparentPrimitives = [];
+      this._frameDrawOrder = [];
+      this._pendingMipmaps = [];
+      this._mipBatchScheduled = false;
+      this.nodes = [];
+      this.rootNodes = [];
+      this.skins = [];
+      this.animations = [];
+      this.activeAnimationIndex = -1;
+      this.animationTime = 0.0;
+      this._hierarchyVersion = 0;
+      this.modelBounds = null;
+      this.baseAssetUrl = null;
+    },
+
+    clearResources() {
+      this._loadGeneration = (this._loadGeneration || 0) + 1;
+      if (this._eventsAbort) {
+        this._eventsAbort.abort();
+        this._eventsAbort = null;
+      }
+      this._eventsInitialized = false;
+      this.clearModelResources();
+
+      const destroyable = [
+        'depthTexture', 'defaultWhiteTexture', 'defaultMrTexture', 'defaultNormalTexture',
+        'defaultBlackTexture', 'bboxUniformBuffer', 'bboxVertexBuffer', 'skyboxUniformBuffer',
+        'envUniformBuffer', 'shadowDepthTexture', 'envCubemapTexture'
+      ];
+      for (const key of destroyable) {
+        if (this[key] && this[key].destroy) this[key].destroy();
+        this[key] = null;
+      }
+
+      const nullRefs = [
+        'depthTextureView', 'defaultWhiteTextureView', 'defaultMrTextureView', 'defaultNormalTextureView',
+        'defaultBlackTextureView', 'defaultSampler', 'defaultSamplerNoMip', 'mipmapSampler',
+        'bindGroupLayout', 'pipelineLayout', 'skinBindGroupLayout', 'skinnedPipelineLayout',
+        'pipeline', 'pipelineDoubleSided', 'skinnedPipeline', 'skinnedPipelineDoubleSided',
+        'transparentPipeline', 'transparentPipelineDoubleSided', 'transparentSkinnedPipeline',
+        'transparentSkinnedPipelineDoubleSided', 'mipmapBindGroupLayout', 'mipmapPipelineLayout',
+        'mipmapPipeline', 'mipmapNormalPipeline', 'mipmapSrgbPipeline', 'emptyBindGroupLayout',
+        'emptyBindGroup', 'shadowCompareSampler', 'shadowDepthTextureView', 'envCubemapView',
+        'shadowUniformBindGroupLayout', 'shadowUniformBindGroup', 'shadowPipelineLayout',
+        'shadowSkinnedPipelineLayout', 'shadowPipeline', 'shadowPipelineDoubleSided',
+        'shadowSkinnedPipeline', 'shadowSkinnedPipelineDoubleSided', 'shadowMaskPipeline',
+        'shadowMaskDoubleSidedPipeline', 'shadowMaskSkinnedPipeline', 'shadowMaskSkinnedDoubleSidedPipeline',
+        'envBindGroupLayout', 'envBindGroup', '_scratchEnvUboF32', '_scratchLightProj',
+        '_scratchLightView', '_scratchLightVP', '_scratchLightEye', 'skyboxBindGroupLayout',
+        'skyboxPipelineLayout', 'skyboxPipeline', 'skyboxBindGroup', '_scratchSkyUboBuffer',
+        '_scratchSkyUboF32', '_scratchSkyUboU32', '_scratchSkyInvVP', 'bboxBindGroupLayout',
+        'bboxPipelineLayout', 'bboxPipeline', 'bboxBindGroup', '_bboxScratchF32'
+      ];
+      for (const key of nullRefs) this[key] = null;
+      this._bboxVertexCapacityFloats = 0;
+
+      if (this.context && typeof this.context.unconfigure === 'function') {
+        try { this.context.unconfigure(); } catch (_) {}
+      }
+      this.device = null;
+      this.context = null;
+      this.adapter = null;
+      this.isActive = false;
+    },
+
+    decodeEmbeddedBuffers(gltf, maxBufferBytes) {
+      return BglGltfGpuLoader.decodeEmbeddedBuffers(gltf, maxBufferBytes);
+    },
+
+    loadModel(gltf, arrayBuffer, modelName, opts = null) {
+      return BglGltfGpuLoader.loadModel(this, gltf, arrayBuffer, modelName, opts);
+    },
+
+    rebuildSortedPrimitives() {
+      return BglAnimator.rebuildSortedPrimitives(this);
+    },
+
+    updateNodeHierarchy() {
+      return BglAnimator.updateNodeHierarchy(this);
+    },
+
+    sampleAnimationSampler(sampler, time, pathOrOut, out) {
+      return BglAnimator.sampleAnimationSampler(sampler, time, pathOrOut, out, this);
+    },
+
+    evaluateAnimation(animIndex, time) {
+      return BglAnimator.evaluateAnimation(this, animIndex, time);
+    },
+
+    updateSkinMatrices() {
+      return BglAnimator.updateSkinMatrices(this);
+    },
+
+    setAnimation(animIndex) {
+      return BglAnimator.setAnimation(this, animIndex);
+    },
+
+    setAnimationPlaying(playing) {
+      return BglAnimator.setAnimationPlaying(this, playing);
+    },
+
+    encodeMipmapPasses(encoder, gpuTex, mipLevelCount, mipMode = false) {
+      return BglWebGpuPipelines.encodeMipmapPasses(this, encoder, gpuTex, mipLevelCount, mipMode);
+    },
+
+    queueMipmapGeneration(gpuTex, width, height, mipLevelCount, mipMode = false) {
+      return BglWebGpuPipelines.queueMipmapGeneration(this, gpuTex, width, height, mipLevelCount, mipMode);
+    },
+
+    flushPendingMipmaps() {
+      return BglWebGpuPipelines.flushPendingMipmaps(this);
+    },
+
+    generateMipmaps(gpuTex, width, height, mipLevelCount, mipMode = false) {
+      return BglWebGpuPipelines.generateMipmaps(this, gpuTex, width, height, mipLevelCount, mipMode);
+    },
+
+    encodeBBoxOverlay(pass, viewProj) {
+      if (!BglSceneTools || typeof BglSceneTools.encodeBBoxOverlay !== 'function') return;
+      return BglSceneTools.encodeBBoxOverlay(this, pass, viewProj);
+    },
+
+    stepFrame(time) {
+      if (!this.isActive || !this.device || !this.context) return;
+      const dt = this.lastFrameTime ? Math.max(0.0, Math.min((time - this.lastFrameTime) * 0.001, 0.1)) : (1.0 / 60.0);
+      this.lastFrameTime = time;
+      if (this.turntable) {
+        this.camera.yaw += this.turntableSpeed * dt;
+      }
+      this.draw();
+    },
+
+    startLoop() {
+      if (typeof BglFrameScheduler !== 'undefined' && BglFrameScheduler.registerRenderer) {
+        BglFrameScheduler.registerRenderer((time) => this.stepFrame(time));
+        return;
+      }
+      const render = (time) => {
+        if (!this.isActive || !this.device || !this.context) return;
+        this.stepFrame(time);
+        requestAnimationFrame(render);
+      };
+      requestAnimationFrame(render);
+    },
+
+    _updatePrimWorldState(prim, hierarchyVer) {
+      if (prim.worldMatrixVersion !== hierarchyVer || !prim.normalMatrix || !prim.worldCenter) {
+        const m = prim.modelMatrix;
+        if (!prim.normalMatrix) prim.normalMatrix = this.mat4.create();
+        if (!prim.worldCenter) prim.worldCenter = [0, 0, 0];
+        this.mat4.normalMatrix4(prim.normalMatrix, m);
+        const lc = prim.localCenter || [0, 0, 0];
+        prim.worldCenter[0] = m[0] * lc[0] + m[4] * lc[1] + m[8] * lc[2] + m[12];
+        prim.worldCenter[1] = m[1] * lc[0] + m[5] * lc[1] + m[9] * lc[2] + m[13];
+        prim.worldCenter[2] = m[2] * lc[0] + m[6] * lc[1] + m[10] * lc[2] + m[14];
+        const sx = Math.hypot(m[0], m[1], m[2]);
+        const sy = Math.hypot(m[4], m[5], m[6]);
+        const sz = Math.hypot(m[8], m[9], m[10]);
+        prim.worldRadius = (prim.localRadius || 1.0) * Math.max(sx, sy, sz, 0.001);
+        prim.worldMatrixVersion = hierarchyVer;
+      }
+    },
+
+    _writePrimUniformBuffer(prim, uboBuffer, uboF32, uboU32, activeLod, lodTransition, debugViewMode, lodBias, isSrgbSurface) {
+      if (prim._uboFrameId === this._frameCounter) return;
+      prim._uboFrameId = this._frameCounter;
+
+      const aoActive = (typeof BglState === 'undefined' || BglState.isAOActive !== false);
+      const aoInt = (typeof BglState !== 'undefined' && BglState.aoIntensity !== undefined) ? BglState.aoIntensity : 1.0;
+      writePrimUniforms(uboF32, uboU32, prim, {
+        wireframe: this.wireframe,
+        isSrgbSurface,
+        activeLod,
+        lodTransition,
+        debugViewMode,
+        lodBias,
+        aoMultiplier: aoActive ? aoInt : 0.0,
+        reflectionMultiplier: (typeof BglState === 'undefined' || BglState.isReflectionsActive !== false) ? 1.0 : 0.0,
+        shadowMultiplier: (typeof BglState === 'undefined' || BglState.isShadowsActive !== false) ? 1.0 : 0.0,
+      });
+
+      this.device.queue.writeBuffer(prim.uniformBuffer, 0, uboBuffer);
+    },
+
+    _ensureSwapchainTargets() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const maxDim = (this.device.limits && this.device.limits.maxTextureDimension2D) ? this.device.limits.maxTextureDimension2D : 8192;
+      const w = Math.max(1, Math.min(maxDim, Math.round((this.canvas.clientWidth || window.innerWidth) * dpr)));
+      const h = Math.max(1, Math.min(maxDim, Math.round((this.canvas.clientHeight || window.innerHeight) * dpr)));
+
+      if (this.canvas.width !== w || this.canvas.height !== h || !this.depthTexture) {
+        this.canvas.width = w;
+        this.canvas.height = h;
+        if (this.depthTexture) this.depthTexture.destroy();
+        this.depthTexture = this.device.createTexture({
+          size: [w, h, 1],
+          format: 'depth24plus',
+          usage: GPUTextureUsage.RENDER_ATTACHMENT
+        });
+        this.depthTextureView = this.depthTexture.createView();
+        this.context.configure({ device: this.device, format: this.format, alphaMode: 'opaque' });
+      }
+      return { w, h };
+    },
+
+    _stepAnimationAndDayNight(dtSec, shouldUpdateDom, uiCache) {
+      if (this.animations.length > 0 && this.activeAnimationIndex >= 0 && this.animationPlaying) {
+        const anim = this.animations[this.activeAnimationIndex];
+        if (anim && anim.duration > 0.0) {
+          this.animationTime = (this.animationTime + dtSec * this.animationSpeed) % anim.duration;
+          this.evaluateAnimation(this.activeAnimationIndex, this.animationTime);
+          this.updateSkinMatrices();
+        }
+      }
+
+      if (typeof BglState !== 'undefined' && BglState.isDayNightCycleActive) {
+        const speed = BglState.dayNightSpeed ?? 1.0;
+        let nextTod = ((BglState.timeOfDay ?? 14.0) + speed * dtSec) % 24.0;
+        if (nextTod < 0.0) nextTod += 24.0;
+        BglState.timeOfDay = nextTod;
+        if (shouldUpdateDom) {
+          const sliderTod = uiCache ? uiCache.sliderTimeOfDay : document.getElementById('slider-time-of-day');
+          if (sliderTod) sliderTod.value = nextTod.toFixed(2);
+          const labelTod = uiCache ? uiCache.valTimeOfDay : document.getElementById('val-time-of-day');
+          if (labelTod) {
+            const hrs = Math.floor(nextTod) % 24;
+            const mins = Math.floor((nextTod - Math.floor(nextTod)) * 60) % 60;
+            const icon = (nextTod >= 7.0 && nextTod < 17.5) ? '☀️' : ((nextTod >= 5.5 && nextTod < 19.5) ? '🌅' : '🌙');
+            labelTod.textContent = `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')} ${icon}`;
+          }
+        }
+      }
+    },
+
+    _computeWeatherAndCamera(w, h, dtSec, shouldUpdateDom, uiCache) {
+      const state = typeof BglState !== 'undefined' ? BglState : null;
+      const tod = state?.timeOfDay ?? 14.0;
+      const solarElev = -Math.cos((tod / 24.0) * 2.0 * Math.PI);
+      const dayBlend = Math.max(0.0, Math.min(1.0, (solarElev + 0.15) / 0.85));
+      const skyboxOn = !state || state.isSkyboxActive !== false;
+      let clearR = skyboxOn ? (0.015 + 0.045 * dayBlend) : 0.024;
+      let clearG = skyboxOn ? (0.022 + 0.068 * dayBlend) : 0.028;
+      let clearB = skyboxOn ? (0.045 + 0.120 * dayBlend) : 0.036;
+
+      const wModeStr = state?.weatherMode || 'none';
+      const weatherIntensity = state?.weatherIntensity ?? 1.0;
+      if (wModeStr === 'fog' && weatherIntensity > 0.001) {
+        const fogMix = Math.min(weatherIntensity * 0.65, 0.85);
+        clearR = clearR * (1.0 - fogMix) + (0.42 * dayBlend + 0.06) * fogMix;
+        clearG = clearG * (1.0 - fogMix) + (0.48 * dayBlend + 0.08) * fogMix;
+        clearB = clearB * (1.0 - fogMix) + (0.55 * dayBlend + 0.12) * fogMix;
+      } else if (wModeStr === 'smoke' && weatherIntensity > 0.001) {
+        const smokeMix = Math.min(weatherIntensity * 0.70, 0.88);
+        clearR = clearR * (1.0 - smokeMix) + 0.12 * smokeMix;
+        clearG = clearG * (1.0 - smokeMix) + 0.12 * smokeMix;
+        clearB = clearB * (1.0 - smokeMix) + 0.14 * smokeMix;
+      }
+
+      const cy = Math.cos(this.camera.yaw);
+      const sy = Math.sin(this.camera.yaw);
+      const cp = Math.cos(this.camera.pitch);
+      const sp = Math.sin(this.camera.pitch);
+
+      const eye = this._scratchEye;
+      eye[0] = this.camera.target[0] + this.camera.distance * cp * sy;
+      eye[1] = this.camera.target[1] + this.camera.distance * sp;
+      eye[2] = this.camera.target[2] + this.camera.distance * cp * cy;
+
+      this.mat4.perspective(this._scratchProj, this.camera.fov, w / Math.max(1, h), this.camera.near, this.camera.far);
+      this.mat4.lookAt(this._scratchView, eye, this.camera.target, [0, 1, 0]);
+      const viewProj = this._scratchViewProj;
+      this.mat4.multiply(viewProj, this._scratchProj, this._scratchView);
+
+      const frustum = this._scratchFrustum || (this._scratchFrustum = new Float32Array(24));
+      this.mat4.extractFrustumPlanes(frustum, viewProj);
+
+      // Smooth horizon elevation blend between nocturnal moon and diurnal sun
+      const sunW = Math.max(0.0, Math.min(1.0, (solarElev + 0.10) / 0.20));
+      const smoothSunW = sunW * sunW * (3.0 - 2.0 * sunW);
+      const activeElevSin = Math.max(-solarElev * 0.75, 0.15) * (1.0 - smoothSunW) + Math.max(solarElev, 0.12) * smoothSunW;
+      const activeElevCos = Math.sqrt(Math.max(0.0, 1.0 - activeElevSin * activeElevSin));
+      const azimuth = (tod / 24.0) * 2.0 * Math.PI;
+      const lightDir = this._scratchLightDir;
+      lightDir[0] = activeElevCos * Math.sin(azimuth);
+      lightDir[1] = activeElevSin;
+      lightDir[2] = activeElevCos * Math.cos(azimuth);
+
+      if (state && state.isAutoLodActive && state.isLodActive) {
+        if (dtSec > 0.0185) {
+          state.lodBias = Math.min(4.0, (state.lodBias || 1.0) + dtSec * 0.45);
+        } else if (dtSec < 0.0155) {
+          state.lodBias = Math.max(0.5, (state.lodBias || 1.0) - dtSec * 0.25);
+        }
+        if (shouldUpdateDom) {
+          const sliderLod = uiCache ? uiCache.sliderLodBias : document.getElementById('slider-lod-bias');
+          if (sliderLod) sliderLod.value = state.lodBias.toFixed(2);
+          const labelLod = uiCache ? uiCache.valLodBias : document.getElementById('val-lod-bias');
+          if (labelLod) labelLod.textContent = `${state.lodBias.toFixed(2)}×`;
+        }
+      }
+
+      return { clearR, clearG, clearB, skyboxOn, wModeStr, weatherIntensity, solarElev, eye, viewProj, frustum, lightDir };
+    },
+
+    draw() {
+      if (!this.isActive || !this.device || !this.context) return;
+
+      this.flushPendingMipmaps();
+      this._frameCounter = (this._frameCounter + 1) | 0;
+
+      const { w, h } = this._ensureSwapchainTargets();
+
+      let currentTexture;
+      try {
+        currentTexture = this.context.getCurrentTexture();
+      } catch (_) {
+        return;
+      }
+
+      const nowMs = performance.now();
+      const dtSec = this._lastDrawMs ? Math.max(0.0, Math.min((nowMs - this._lastDrawMs) * 0.001, 0.1)) : (1.0 / 60.0);
+      this._lastDrawMs = nowMs;
+      const shouldUpdateDom = !this._lastDomTelemetryMs || (nowMs - this._lastDomTelemetryMs) >= 200;
+      if (shouldUpdateDom) this._lastDomTelemetryMs = nowMs;
+      const uiCache = (typeof BglUI !== 'undefined') ? BglUI : null;
+
+      this._stepAnimationAndDayNight(dtSec, shouldUpdateDom, uiCache);
+      const frame = this._computeWeatherAndCamera(w, h, dtSec, shouldUpdateDom, uiCache);
+      const { clearR, clearG, clearB, skyboxOn, wModeStr, weatherIntensity, solarElev, eye, viewProj, frustum, lightDir } = frame;
+
+      const state = typeof BglState !== 'undefined' ? BglState : null;
+      const isLodActive = state?.isLodActive ?? true;
+      const lodBias = state?.lodBias ?? 1.0;
+      const debugViewMode = state?.debugViewMode ?? 0;
+      const bumpScaleVal = state?.bumpScale ?? 1.5;
+      const pomScaleVal = state?.pomScale ?? 0.035;
+      const isPomVal = state?.isPomActive ? 1.0 : 0.0;
+      const isBumpVal = (state?.isBumpActive ?? true) ? 1.0 : 0.0;
+      const weatherMode = wModeStr === 'rain' ? 1.0 : (wModeStr === 'snow' ? 2.0 : (wModeStr === 'fog' ? 3.0 : (wModeStr === 'smoke' ? 4.0 : 0.0)));
+      const windStrength = state?.windStrength ?? 0.3;
+      const timeSec = nowMs * 0.001;
+      const ssaoStrength = (!state || state.isSsaoActive !== false) ? (state?.ssaoIntensity ?? 0.75) : 0.0;
+      const bloomBoost = (!state || state.isBloomActive !== false) ? (state?.bloomIntensity ?? 0.65) : 0.0;
+      const flareStrength = (!state || state.isFlareActive !== false) ? (state?.flareIntensity ?? 0.75) : 0.0;
+
+      const isSrgbSurface = typeof this.format === 'string' && this.format.endsWith('-srgb');
+      const hierarchyVer = this._hierarchyVersion || 0;
+
+      writeFrameUniforms(this._scratchUboF32, {
+        viewProj,
+        eye,
+        lightDir,
+        solarElev,
+        bumpScale: bumpScaleVal,
+        pomScale: pomScaleVal,
+        isPomActive: Boolean(isPomVal),
+        isBumpActive: Boolean(isBumpVal),
+        weatherMode,
+        weatherIntensity,
+        windStrength,
+        timeSec,
+        ssaoStrength,
+        bloomStrength: bloomBoost,
+        flareStrength,
+      });
+
+      const shadowsOn = !state || state.isShadowsActive !== false;
+      this._updateShadowEnvUniforms(lightDir, shadowsOn);
+
+      const commandEncoder = this.device.createCommandEncoder();
+      if (shadowsOn && this.shadowPipeline && this.shadowDepthTextureView && this.shadowUniformBindGroup && this.primitives.length > 0) {
+        this._encodeShadowPass(commandEncoder, eye, hierarchyVer, lodBias, isLodActive, debugViewMode, isSrgbSurface);
+      }
+
+      const pass = commandEncoder.beginRenderPass({
+        colorAttachments: [{
+          view: currentTexture.createView(),
+          clearValue: { r: clearR, g: clearG, b: clearB, a: 1.0 },
+          loadOp: 'clear',
+          storeOp: 'store'
+        }],
+        depthStencilAttachment: {
+          view: this.depthTextureView,
+          depthClearValue: 1.0,
+          depthLoadOp: 'clear',
+          depthStoreOp: 'store'
+        }
+      });
+      if (this.envBindGroup) pass.setBindGroup(2, this.envBindGroup);
+
+      const opaques = this._opaquePrimitives;
+      const transparents = this._transparentPrimitives;
+      const hasSplitLists = opaques && transparents && (opaques.length + transparents.length === this.primitives.length);
+      if (hasSplitLists && transparents.length > 0) {
+        this._sortTransparents(transparents, eye, hierarchyVer);
+      }
+
+      const frameStats = this._scratchFrameStats || (this._scratchFrameStats = { renderedTris: 0, totalTris: 0, lodCounts: [0, 0, 0, 0] });
+      frameStats.renderedTris = 0;
+      frameStats.totalTris = 0;
+      frameStats.lodCounts[0] = 0; frameStats.lodCounts[1] = 0; frameStats.lodCounts[2] = 0; frameStats.lodCounts[3] = 0;
+
+      const batchCtx = {
+        eye,
+        frustum,
+        hierarchyVer,
+        lodBias,
+        isLodActive,
+        debugViewMode,
+        isSrgbSurface,
+        occlusionOn: (!state || state.isOcclusionActive !== false),
+        pxPerUnit: (h * 0.5) / Math.max(0.01, Math.tan(this.camera.fov * 0.5)),
+        lastPipeline: null,
+        lastBg0: null,
+        lastBg1: null,
+        lastVb0: null,
+        lastVb1: null,
+        lastIb: null,
+        lastIbFmt: null,
+      };
+
+      this._encodePrimitiveBatch(pass, hasSplitLists ? opaques : this.primitives, batchCtx, frameStats);
+
+      if (skyboxOn && this.skyboxPipeline && this.skyboxUniformBuffer && this.skyboxBindGroup &&
+          this._scratchSkyUboF32 && this._scratchSkyInvVP && debugViewMode === 0) {
+        this._encodeSkyboxPass(pass, viewProj, eye, lightDir, solarElev, weatherMode, weatherIntensity, windStrength, timeSec, flareStrength, isSrgbSurface);
+        batchCtx.lastPipeline = null;
+        batchCtx.lastBg0 = null;
+      }
+
+      if (hasSplitLists && transparents.length > 0) {
+        this._encodePrimitiveBatch(pass, transparents, batchCtx, frameStats);
+      }
+
+      this._updateLodTelemetryDom(frameStats, shouldUpdateDom, uiCache);
+
+      if (this.showBBox || (state && state.isQuadtreeActive)) {
+        this.encodeBBoxOverlay(pass, viewProj);
+      }
+
+      pass.end();
+      this.device.queue.submit([commandEncoder.finish()]);
+    },
+
+    _updateShadowEnvUniforms(lightDir, shadowsOn) {
+      if (!this.envUniformBuffer || !this._scratchEnvUboF32 || !this._scratchLightVP || !this._scratchLightProj || !this._scratchLightView) {
+        return;
+      }
+      const mb = this.modelBounds;
+      const scCenter = mb ? mb.center : this.camera.target;
+      const scRad = mb ? Math.max(mb.radius, 0.25) : 5.0;
+      const ext = scRad * 1.45;
+      const lDist = scRad * 3.0;
+      const lEye = this._scratchLightEye || (this._scratchLightEye = [0, 0, 0]);
+      lEye[0] = scCenter[0] + lightDir[0] * lDist;
+      lEye[1] = scCenter[1] + lightDir[1] * lDist;
+      lEye[2] = scCenter[2] + lightDir[2] * lDist;
+      const lightUp = Math.abs(lightDir[1]) > 0.96 ? [0, 0, -1] : [0, 1, 0];
+      this.mat4.lookAt(this._scratchLightView, lEye, scCenter, lightUp);
+
+      const texelWorld = (2.0 * ext) / 2048.0;
+      const snapDx = (Math.round(this._scratchLightView[12] / texelWorld) * texelWorld) - this._scratchLightView[12];
+      const snapDy = (Math.round(this._scratchLightView[13] / texelWorld) * texelWorld) - this._scratchLightView[13];
+      this.mat4.ortho(this._scratchLightProj, -ext - snapDx, ext - snapDx, -ext - snapDy, ext - snapDy, scRad * 0.1, scRad * 6.5);
+      this.mat4.multiply(this._scratchLightVP, this._scratchLightProj, this._scratchLightView);
+
+      const envF32 = this._scratchEnvUboF32;
+      envF32.set(this._scratchLightVP, 0);
+      envF32[16] = (shadowsOn && this.shadowPipeline) ? 1.0 : 0.0;
+      envF32[17] = 1.0 / 2048.0;
+      envF32[18] = 0.0004;
+      envF32[19] = Math.max(0.0008, scRad * 0.002);
+      this.device.queue.writeBuffer(this.envUniformBuffer, 0, envF32);
+    },
+
+    _selectShadowPipeline(isMask, isSkinned, doubleSided) {
+      if (isMask) {
+        return isSkinned
+          ? (doubleSided ? this.shadowMaskSkinnedDoubleSidedPipeline : this.shadowMaskSkinnedPipeline)
+          : (doubleSided ? this.shadowMaskDoubleSidedPipeline : this.shadowMaskPipeline);
+      }
+      return isSkinned
+        ? (doubleSided ? this.shadowSkinnedPipelineDoubleSided : this.shadowSkinnedPipeline)
+        : (doubleSided ? this.shadowPipelineDoubleSided : this.shadowPipeline);
+    },
+
+    _selectMainPipeline(isTransparent, isSkinned, doubleSided) {
+      if (isSkinned) {
+        return isTransparent
+          ? (doubleSided ? this.transparentSkinnedPipelineDoubleSided : this.transparentSkinnedPipeline)
+          : (doubleSided ? this.skinnedPipelineDoubleSided : this.skinnedPipeline);
+      }
+      return isTransparent
+        ? (doubleSided ? this.transparentPipelineDoubleSided : this.transparentPipeline)
+        : (doubleSided ? this.pipelineDoubleSided : this.pipeline);
+    },
+    _encodeShadowPass(commandEncoder, eye, hierarchyVer, lodBias, isLodActive, debugViewMode, isSrgbSurface) {
+      const shadowPass = commandEncoder.beginRenderPass({
+        colorAttachments: [],
+        depthStencilAttachment: {
+          view: this.shadowDepthTextureView,
+          depthClearValue: 1.0,
+          depthLoadOp: 'clear',
+          depthStoreOp: 'store'
+        }
+      });
+      const sState = { lastPipeline: null, lastBg0: null, lastBg1: null, lastVb0: null, lastVb1: null, lastIb: null, lastIbFmt: null };
+      shadowPass.setBindGroup(2, this.shadowUniformBindGroup);
+
+      const uboBuffer = this._scratchUboBuffer;
+      const uboF32 = this._scratchUboF32;
+      const uboU32 = this._scratchUboU32;
+      for (let i = 0; i < this.primitives.length; ++i) {
+        const prim = this.primitives[i];
+        if (prim.alphaMode === 2) continue;
+        this._updatePrimWorldState(prim, hierarchyVer);
+        const distToCam = Math.hypot(eye[0] - prim.worldCenter[0], eye[1] - prim.worldCenter[1], eye[2] - prim.worldCenter[2]);
+        const lodEval = this.evaluatePrimitiveLod(distToCam, prim.worldRadius, lodBias, isLodActive);
+        const activeLod = prim.isSkinned ? 0 : lodEval.lodLevel;
+        this._writePrimUniformBuffer(prim, uboBuffer, uboF32, uboU32, activeLod, lodEval.lodTransition, debugViewMode, lodBias, isSrgbSurface);
+
+        const isSkinnedShadow = !!(prim.isSkinned && prim.skinIdx >= 0 && this.skins[prim.skinIdx] && this.shadowSkinnedPipeline);
+        const isMask = (prim.alphaMode === 1) && !!this.shadowMaskPipeline;
+        const sPipe = this._selectShadowPipeline(isMask, isSkinnedShadow, prim.doubleSided);
+        this._bindAndDrawPrimitive(shadowPass, sState, prim, sPipe, isSkinnedShadow, null);
+      }
+      shadowPass.end();
+    },
+
+    _bindAndDrawPrimitive(pass, state, prim, pipe, isSkinnedDraw, drawSlice) {
+      if (pipe !== state.lastPipeline) { pass.setPipeline(pipe); state.lastPipeline = pipe; }
+      if (prim.bindGroup !== state.lastBg0) { pass.setBindGroup(0, prim.bindGroup); state.lastBg0 = prim.bindGroup; }
+      if (isSkinnedDraw) {
+        const skinBg = prim.skinBindGroup || this.skins[prim.skinIdx].bindGroup;
+        if (skinBg !== state.lastBg1) { pass.setBindGroup(1, skinBg); state.lastBg1 = skinBg; }
+      } else if (this.emptyBindGroup && state.lastBg1 !== this.emptyBindGroup) {
+        pass.setBindGroup(1, this.emptyBindGroup); state.lastBg1 = this.emptyBindGroup;
+      }
+      if (prim.vertexBuffer !== state.lastVb0) { pass.setVertexBuffer(0, prim.vertexBuffer); state.lastVb0 = prim.vertexBuffer; }
+      if (isSkinnedDraw && prim.skinVertexBuffer !== state.lastVb1) {
+        pass.setVertexBuffer(1, prim.skinVertexBuffer); state.lastVb1 = prim.skinVertexBuffer;
+      }
+      if (prim.hasIndices) {
+        if (prim.indexBuffer !== state.lastIb || prim.indexFormat !== state.lastIbFmt) {
+          pass.setIndexBuffer(prim.indexBuffer, prim.indexFormat);
+          state.lastIb = prim.indexBuffer; state.lastIbFmt = prim.indexFormat;
+        }
+        const firstIdx = drawSlice ? drawSlice.firstIndex : 0;
+        const idxCount = drawSlice ? drawSlice.indexCount : prim.indexCount;
+        if (firstIdx > 0) pass.drawIndexed(idxCount, 1, firstIdx, 0, 0);
+        else pass.drawIndexed(idxCount);
+      } else {
+        pass.draw(prim.vertexCount);
+      }
+    },
+
+    _sortTransparents(transparents, eye, hierarchyVer) {
+      for (let t = 0; t < transparents.length; ++t) {
+        const tp = transparents[t];
+        this._updatePrimWorldState(tp, hierarchyVer);
+        const dx = eye[0] - tp.worldCenter[0];
+        const dy = eye[1] - tp.worldCenter[1];
+        const dz = eye[2] - tp.worldCenter[2];
+        const dSq = dx * dx + dy * dy + dz * dz;
+        tp._camDistSq = Number.isFinite(dSq) ? dSq : 0;
+      }
+      for (let t = 1; t < transparents.length; ++t) {
+        const key = transparents[t];
+        const keyDist = key._camDistSq;
+        const keyMat = key.materialIdx || 0;
+        let j = t - 1;
+        while (j >= 0) {
+          const prev = transparents[j];
+          if (prev._camDistSq > keyDist || (prev._camDistSq === keyDist && (prev.materialIdx || 0) <= keyMat)) break;
+          transparents[j + 1] = prev;
+          --j;
+        }
+        transparents[j + 1] = key;
+      }
+    },
+
+    _encodePrimitiveBatch(pass, list, ctx, stats) {
+      const uboBuffer = this._scratchUboBuffer;
+      const uboF32 = this._scratchUboF32;
+      const uboU32 = this._scratchUboU32;
+      for (let i = 0; i < list.length; ++i) {
+        const prim = list[i];
+        this._updatePrimWorldState(prim, ctx.hierarchyVer);
+        const wc = prim.worldCenter;
+        const worldRadius = prim.worldRadius;
+        stats.totalTris += prim.hasIndices ? Math.floor(prim.indexCount / 3) : Math.floor(prim.vertexCount / 3);
+
+        if (!prim.isSkinned && !this.mat4.isSphereInFrustum(ctx.frustum, wc[0], wc[1], wc[2], worldRadius)) continue;
+        const distToCam = Math.hypot(ctx.eye[0] - wc[0], ctx.eye[1] - wc[1], ctx.eye[2] - wc[2]);
+        if (ctx.occlusionOn && ctx.isLodActive && distToCam > worldRadius * 1.5) {
+          if (((worldRadius / Math.max(distToCam, 0.001)) * ctx.pxPerUnit) < 0.75) continue;
+        }
+
+        const lodEval = this.evaluatePrimitiveLod(distToCam, worldRadius, ctx.lodBias, ctx.isLodActive);
+        const activeLod = prim.isSkinned ? 0 : lodEval.lodLevel;
+        stats.lodCounts[activeLod] = (stats.lodCounts[activeLod] || 0) + 1;
+        this._writePrimUniformBuffer(prim, uboBuffer, uboF32, uboU32, activeLod, lodEval.lodTransition, ctx.debugViewMode, ctx.lodBias, ctx.isSrgbSurface);
+
+        const isSkinnedDraw = !!(prim.isSkinned && prim.skinIdx >= 0 && this.skins[prim.skinIdx] && this.skinnedPipeline);
+        const pipe = this._selectMainPipeline(prim.alphaMode === 2, isSkinnedDraw, prim.doubleSided);
+        const slice = prim.hasIndices
+          ? ((prim.lodSlices && prim.lodSlices[activeLod]) ? prim.lodSlices[activeLod] : { firstIndex: 0, indexCount: prim.indexCount })
+          : null;
+        stats.renderedTris += slice ? Math.floor(slice.indexCount / 3) : Math.floor(prim.vertexCount / 3);
+        this._bindAndDrawPrimitive(pass, ctx, prim, pipe, isSkinnedDraw, slice);
+      }
+    },
+
+    _encodeSkyboxPass(pass, viewProj, eye, lightDir, solarElev, weatherMode, weatherIntensity, windStrength, timeSec, flareStrength, isSrgbSurface) {
+      this.mat4.invert(this._scratchSkyInvVP, viewProj);
+      const skyF32 = this._scratchSkyUboF32;
+      skyF32.set(this._scratchSkyInvVP, 16);
+      skyF32[48] = eye[0]; skyF32[49] = eye[1]; skyF32[50] = eye[2]; skyF32[51] = 1.0;
+      skyF32[52] = lightDir[0]; skyF32[53] = lightDir[1]; skyF32[54] = lightDir[2]; skyF32[55] = solarElev;
+      skyF32[80] = weatherMode; skyF32[81] = weatherIntensity; skyF32[82] = windStrength; skyF32[83] = timeSec;
+      skyF32[114] = flareStrength;
+      this._scratchSkyUboU32[1] = isSrgbSurface ? 2 : 0;
+      this.device.queue.writeBuffer(this.skyboxUniformBuffer, 0, this._scratchSkyUboBuffer);
+      pass.setPipeline(this.skyboxPipeline);
+      pass.setBindGroup(0, this.skyboxBindGroup);
+      pass.draw(3);
+    },
+
+    _updateLodTelemetryDom(frameStats, shouldUpdateDom, uiCache) {
+      if (typeof BglState === 'undefined') return;
+      BglState.renderedTriangles = frameStats.renderedTris;
+      BglState.totalTriangles = frameStats.totalTris;
+      BglState.lodCounts = frameStats.lodCounts;
+      if (!shouldUpdateDom) return;
+      const elLod = (uiCache && uiCache.elLodTelemetry) || document.getElementById('lod-telemetry');
+      if (!elLod) return;
+      if (frameStats.totalTris > 0) {
+        const savedPct = Math.max(0, Math.round(((frameStats.totalTris - frameStats.renderedTris) / frameStats.totalTris) * 100));
+        const lc = frameStats.lodCounts;
+        elLod.textContent = `${frameStats.renderedTris.toLocaleString()} / ${frameStats.totalTris.toLocaleString()} Tris (-${savedPct}%) [L0:${lc[0]} L1:${lc[1]} L2:${lc[2]} L3:${lc[3]}]`;
+      } else {
+        elLod.textContent = '--';
+      }
+    }
+  };
+
+  globalThis.BglWebGpuRenderer = BglWebGpuRenderer;

@@ -1,0 +1,87 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [ main, master, develop ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-pages:
+    name: Build Web App & Doxygen Docs
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+
+    - name: Setup Emscripten SDK
+      uses: mymindstorm/setup-emsdk@v14
+      with:
+        version: '3.1.56'
+
+    - name: Build Standalone WASM Binary
+      run: |
+        bash engine/scripts/build_wasm.sh
+
+    - name: Validate Client JavaScript & Web Suites
+      run: |
+        for f in engine/web/js/*.js engine/web/app.js engine/web/gltf_worker.js; do
+          node --check "$f"
+        done
+        (cd engine && node tests/test_web_unit.js && node tests/test_webgpu_path.js)
+
+    - name: Install Doxygen & Graphviz
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y doxygen graphviz python3
+
+    - name: Generate Doxygen HTML Documentation
+      run: |
+        mkdir -p build/docs
+        (cd engine && doxygen Doxyfile)
+
+    - name: Setup Pages
+      if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+      uses: actions/configure-pages@v5
+
+    - name: Stage GitHub Pages Site
+      if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+      run: (cd engine && bash scripts/stage_pages.sh ../_site ../build/docs/html)
+
+    - name: Upload Pages Artifact
+      if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+      uses: actions/upload-pages-artifact@v3
+      with:
+        path: _site
+
+  deploy-pages:
+    name: Deploy to GitHub Pages
+    needs: build-pages
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+    - name: Deploy to GitHub Pages
+      id: deployment
+      uses: actions/deploy-pages@v4
