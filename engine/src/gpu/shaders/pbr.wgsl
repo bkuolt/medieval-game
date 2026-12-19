@@ -143,15 +143,9 @@ fn vs_main(in : VertexInput) -> VertexOutput {
 
     let modelMat = resolveWorldModel(in, drawUbo.model);
     var world = modelMat * vec4<f32>(localPos, 1.0);
-    if ((matUbo.materialFlags & 67108864u) != 0u && localPos.y > 0.18) {
-        let windTime = sceneLighting.weatherParams.w;
-        let instPhase = extractInstancePhase(in);
-        let hMask = clamp((localPos.y - 0.18) * 0.28, 0.0, 1.0);
-        let windAmp = (0.032 + 0.065 * sceneLighting.weatherParams.z) * hMask;
-        let phase = windTime * 1.85 + instPhase + world.x * 0.42 + world.z * 0.37;
-        let flutter = sin(windTime * 4.3 + instPhase * 2.1 + localPos.x * 3.1 + localPos.z * 2.7) * 0.016 * hMask;
-        world.x = world.x + sin(phase) * windAmp + flutter;
-        world.z = world.z + cos(phase * 0.83) * windAmp * 0.7 + flutter * 0.6;
+    if ((matUbo.materialFlags & 67108864u) != 0u) {
+        world = applyFoliageWind(world, localPos, sceneLighting.weatherParams.w, sceneLighting.weatherParams.z,
+                                 extractInstancePhase(in));
     }
     out.worldPos = world.xyz;
     out.clipPos = drawUbo.viewProj * world;

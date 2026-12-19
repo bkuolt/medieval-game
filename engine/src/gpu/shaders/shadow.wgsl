@@ -48,15 +48,9 @@ fn vs_shadow(in : VertexInput) -> VertexOutput {
 
     let modelMat = resolveWorldModel(in, drawUbo.model);
     var worldPos = modelMat * vec4<f32>(localPos, 1.0);
-    if ((matUbo.materialFlags & 67108864u) != 0u && localPos.y > 0.18) {
-        let windTime = drawUbo.drawParams.w;
-        let instPhase = extractInstancePhase(in);
-        let hMask = clamp((localPos.y - 0.18) * 0.28, 0.0, 1.0);
-        let windAmp = (0.032 + 0.065 * drawUbo.drawParams.z) * hMask;
-        let phase = windTime * 1.85 + instPhase + worldPos.x * 0.42 + worldPos.z * 0.37;
-        let flutter = sin(windTime * 4.3 + instPhase * 2.1 + localPos.x * 3.1 + localPos.z * 2.7) * 0.016 * hMask;
-        worldPos.x = worldPos.x + sin(phase) * windAmp + flutter;
-        worldPos.z = worldPos.z + cos(phase * 0.83) * windAmp * 0.7 + flutter * 0.6;
+    if ((matUbo.materialFlags & 67108864u) != 0u) {
+        worldPos = applyFoliageWind(worldPos, localPos, drawUbo.drawParams.w, drawUbo.drawParams.z,
+                                    extractInstancePhase(in));
     }
     out.clipPos = drawUbo.lightViewProj * worldPos;
     out.uv = transformUv(in.uv, matUbo.baseColorUvTransform, matUbo.uvRotations0.x);
