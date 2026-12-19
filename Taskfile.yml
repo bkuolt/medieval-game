@@ -53,7 +53,7 @@ tasks:
   format:
     desc: Verify C++23 clang-format compliance across engine/ and game/
     cmds:
-      - find engine/src engine/tools engine/include engine/samples engine/tests game/src \( -name "*.cpp" -o -name "*.hpp" \) -print0 2>/dev/null | xargs -0 -r clang-format --dry-run -Werror
+      - find engine/src engine/tools engine/include engine/samples engine/tests game/src game/tests \( -name "*.cpp" -o -name "*.hpp" \) -print0 2>/dev/null | xargs -0 -r clang-format --dry-run -Werror
 
   lint:
     desc: Run clang-tidy static analysis on WASM bridge and Clang compile database

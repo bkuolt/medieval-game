@@ -51,7 +51,7 @@ jobs:
 
     - name: Check Clang-Format Compliance
       run: |
-        find engine/src engine/tools engine/include engine/samples engine/tests game/src \( -name "*.cpp" -o -name "*.hpp" \) -print0 2>/dev/null | xargs -0 -r clang-format --dry-run -Werror
+        find engine/src engine/tools engine/include engine/samples engine/tests game/src game/tests \( -name "*.cpp" -o -name "*.hpp" \) -print0 2>/dev/null | xargs -0 -r clang-format --dry-run -Werror
 
     - name: Check Module Layering
       run: |
@@ -195,7 +195,7 @@ jobs:
           mkdir -p dist-native/bin/assets
           cp -f engine/assets/ToyCar.glb dist-native/bin/assets/
         fi
-        cp -f README.md engine/CHANGELOG.md dist-native/
+        cp -f README.md docs/engine/CHANGELOG.md dist-native/
 
     - name: Upload Build Artifacts
       uses: actions/upload-artifact@v4

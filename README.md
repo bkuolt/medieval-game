@@ -1,7 +1,7 @@
 # Medieval Game („Dorf & Stein“)
 
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-blue?style=flat)](https://en.cppreference.com/w/cpp/23)
-[![Version](https://img.shields.io/badge/Prototype-v0.4-amber?style=flat)](docs/game/PROTOTYPES.md)
+[![Version](https://img.shields.io/badge/Prototype-v0.4-amber?style=flat)](docs/game/GAME.md)
 [![Backend](https://img.shields.io/badge/Backend-Vulkan%201.3%20%7C%20WebGPU-0284c7?style=flat)](https://gpuweb.github.io/gpuweb/)
 
 3D-Mittelalter-Aufbau- und Siedlungsspiel auf Basis der integrierten **`bgl`-Engine (`engine/`)** (`C++23`, **Vulkan 1.3** / **WebGPU**, `SDL2`, `FastGltfLoader`, Retained SDF-UI `bgl::ui` und `miniaudio` 3D-Audio).

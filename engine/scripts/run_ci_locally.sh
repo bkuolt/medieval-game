@@ -34,7 +34,7 @@ if command -v python3 >/dev/null 2>&1; then
   python3 engine/scripts/check_shader_sync.py
 fi
 if command -v clang-format >/dev/null 2>&1; then
-  find engine/src engine/tools engine/include engine/samples engine/tests game/src \( -name "*.cpp" -o -name "*.hpp" \) -print0 2>/dev/null | xargs -0 -r clang-format --dry-run -Werror
+  find engine/src engine/tools engine/include engine/samples engine/tests game/src game/tests \( -name "*.cpp" -o -name "*.hpp" \) -print0 2>/dev/null | xargs -0 -r clang-format --dry-run -Werror
 fi
 if command -v node >/dev/null 2>&1; then
   node --check engine/scripts/compile_shaders_spirv.mjs

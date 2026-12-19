@@ -1,13 +1,13 @@
 # bgl-Engine Web Viewer & 3D Runtime
 
-> **Navigation:** [← Engine Overview](../README.md) · [Engine Architecture](../docs/ARCHITECTURE.md) · [ADR 0003 (WASM)](../docs/ADR/0003-wasm-emdawnwebgpu-unification.md) · [Game Web Plan](../../plan/01_architektur_wasm_host.md)
+> **Navigation:** [← Docs Index](../README.md) · [Engine Handbook & ADR 0003](ENGINE.md) · [Project README](../../README.md)
 
 Native browser WebGPU 3D scene viewer and glTF 2.0 Physically Based Rendering (PBR) runtime paired with `bgl_engine.wasm`. Targets WebGPU-enabled desktop and mobile browsers (Chrome, Edge, Firefox Nightly, Safari).
 
 [![Live Demo](https://img.shields.io/badge/Demo-GitHub_Pages-15803d?style=flat)](https://bkuolt.github.io/web-assembly-demo/)
 [![API Docs](https://img.shields.io/badge/Docs-Doxygen-0284c7?style=flat)](https://bkuolt.github.io/web-assembly-demo/docs/)
-[![WebGPU](https://img.shields.io/badge/Pipeline-WebGPU_WGSL_PBR-0d9488?style=flat)](js/renderer.js)
-[![Web Tests](https://img.shields.io/badge/Web_Unit_Tests-85_Passing-16a34a?style=flat)](../tests/test_web_unit.js)
+[![WebGPU](https://img.shields.io/badge/Pipeline-WebGPU_WGSL_PBR-0d9488?style=flat)](../../engine/web/js/renderer.js)
+[![Web Tests](https://img.shields.io/badge/Web_Unit_Tests-85_Passing-16a34a?style=flat)](../../engine/tests/test_web_unit.js)
 
 *(Hinweis: Im lokalen `medieval-game`-Repository sind `ToyCar.glb`, `RobotExpressive.glb`, `Soldier.glb` und `assets/fonts/` gebündelt; `Sponza.glb` wird nicht mitkopiert und ist optional.)*
 
@@ -29,7 +29,7 @@ Native browser WebGPU 3D scene viewer and glTF 2.0 Physically Based Rendering (P
 ## Architectural Overview
 
 > [!NOTE]
-> The browser viewer runs an independent JavaScript/WebGPU renderer (`web/js/renderer.js` + `web/js/shaders.js`), while `bgl_engine.wasm` (`src/wasm/wasm_bridge.cpp`) handles state/camera synchronization and glTF header scanning. Toggles like Shadow `[M]`, SSAO `[G]`, Bloom `[Z]`, and Reflections `[R]` in the browser use fast analytic/heightmap approximations rather than the native desktop multi-pass pipelines. Full C++/WASM unification is tracked in [`docs/ADR/0003-wasm-emdawnwebgpu-unification.md`](../docs/ADR/0003-wasm-emdawnwebgpu-unification.md).
+> The browser viewer runs an independent JavaScript/WebGPU renderer (`web/js/renderer.js` + `web/js/shaders.js`), while `bgl_engine.wasm` (`src/wasm/wasm_bridge.cpp`) handles state/camera synchronization and glTF header scanning. Toggles like Shadow `[M]`, SSAO `[G]`, Bloom `[Z]`, and Reflections `[R]` in the browser use fast analytic/heightmap approximations rather than the native desktop multi-pass pipelines. Full C++/WASM unification is tracked in [ADR 0003 in `ENGINE.md`](ENGINE.md#adr-0003--wasm--native-webgpu-unification-via-emdawnwebgpu).
 
 The web viewer client is architected as an event-driven, modular runtime without third-party web frameworks, keeping bundle overhead low and startup responsive.
 

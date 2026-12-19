@@ -90,7 +90,7 @@ fn fs_terrain(in : TerrainVsOut) -> @location(0) vec4<f32> {
     albedo = mix(albedo, vec3<f32>(0.38, 0.33, 0.22), shoreSand * 0.52);
     albedo *= pathEdgeAo;
 
-    // Puddle shine on dirt paths (G channel) during rain (matching pics/image.png)
+    // Puddle shine on dirt paths (G channel) during rain (matching pics/concept_village_rain.png)
     let puddleHash = fract(sin(dot(floor(in.worldPos.xz * 2.0), vec2<f32>(12.9898, 78.233))) * 43758.5453);
     let puddleMask = smoothstep(0.35, 0.75, puddleHash) * w.g * terrainUbo.sunDirRain.w;
     albedo = mix(albedo, albedo * 0.55, puddleMask);

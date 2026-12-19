@@ -1,6 +1,6 @@
 # Ausführliches Engine- & Grafik-Audit (inkl. Core Engine, Verbesserungen & Feature-Roadmap)
 
-> **Navigation:** [← Prototyp v0.4 Spec](./docs/game/V04_SPEC.md) · [Engine-Architektur](./docs/engine/ARCHITECTURE.md) · [Dokumentations-Übersicht](./docs/README.md)
+> **Navigation:** [← Spiel-Doku (`GAME.md`)](./docs/game/GAME.md) · [Engine-Handbuch (`ENGINE.md`)](./docs/engine/ENGINE.md) · [Dokumentations-Index](./docs/README.md)
 
 **Datum:** 2026-12-19  
 **Geprüfter Stand:** Arbeitsbaum über `1317e59` (inkl. laufender, noch uncommitteter v0.4-Änderungen an 34 Engine-Dateien)  
@@ -12,8 +12,8 @@
 5. **Core Engine** (`engine/src/core/**`, `engine/src/engine/**`, `engine/src/scene/**`, `engine/src/audio/**`)
 
 > **Legende:**  
-> - **`[BEKANNT]`** = bereits in [`docs/game/V04_SPEC.md`](./docs/game/V04_SPEC.md) erwähnt (hier nur bei noch offenen Restbugs oder neuen Details aufgeführt).  
-> - **Korrekturen zu `docs/game/V04_SPEC.md`:** Einige dort geplante Punkte sind im aktuellen Arbeitsbaum bereits umgesetzt (`lights[32]`, `isBark`-Ausschluss in `PipelineHelpers.hpp`, `gtao_blur` 3×3, `AutoExposure`-Gating, `instanceCustomData`-Packing, `UpdateTransformsImpl` ohne `unordered_set` – letzteres steckt stattdessen noch in `SceneTraversal.hpp`, siehe [C-10](#c-10)).  
+> - **`[BEKANNT]`** = bereits in der früheren `v0.4`-Spezifikation (archiviert im Git-Tag `0.4`, Zusammenfassung in [`docs/game/GAME.md`](./docs/game/GAME.md)) erwähnt; hier nur bei noch offenen Restbugs oder neuen Details aufgeführt.  
+> - **Korrekturen zu `v0.4`-Plan:** Einige dort geplante Punkte sind im aktuellen Arbeitsbaum bereits umgesetzt (`lights[32]`, `isBark`-Ausschluss in `PipelineHelpers.hpp`, `gtao_blur` 3×3, `AutoExposure`-Gating, `instanceCustomData`-Packing, `UpdateTransformsImpl` ohne `unordered_set` – letzteres steckt stattdessen noch in `SceneTraversal.hpp`, siehe [C-10](#c-10)).  
 > - **Transparenz:** `game/src/render/*` wurde nicht vollflächig auditiert, nur konkrete Schnittstellen (`TerrainPass.cpp` Mip-Bug, `WaterPass`, `MedievalApp.cpp`).
 
 ---

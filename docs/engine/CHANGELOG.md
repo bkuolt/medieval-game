@@ -1,6 +1,6 @@
 # Changelog
 
-> **Navigation:** [← Engine Overview](README.md) · [Engine Architecture](docs/ARCHITECTURE.md) · [Medieval Game Plan](../Plan.md)
+> **Navigation:** [← Docs Index](../README.md) · [Engine Handbook](ENGINE.md) · [Game Guide](../game/GAME.md) · [Audit (`flaws.md`)](../../flaws.md)
 
 All notable changes to **bgl Engine** are documented in this file.
 

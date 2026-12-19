@@ -288,7 +288,7 @@ def make_selection_ring(size: int = 512):
     draw = ImageDraw.Draw(img)
     c = size * 0.5
     r_out = size * 0.43
-    # Soft outer golden glow + crisp segmented ring arcs (matching pics/image copy.png)
+    # Soft outer golden glow + crisp segmented ring arcs (matching pics/concept_bakery_selection.png)
     glow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     gdraw = ImageDraw.Draw(glow)
     gdraw.ellipse((c - r_out, c - r_out, c + r_out, c + r_out), outline=(255, 225, 115, 210), width=16)

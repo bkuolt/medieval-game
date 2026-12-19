@@ -1,9 +1,9 @@
 # Master Specification & Architecture Guide (bgl-Engine)
-**Repository Context:** This `engine/` directory hosts the modular **C++23 `bgl`-Engine (`v1.6.0`)** cleanly separated from the **Medieval Settlement Game** under [`../game/`](../game/README.md) ([`../Plan.md`](../Plan.md)).  
+**Repository Context:** This `engine/` directory hosts the modular **C++23 `bgl`-Engine (`v1.6.0`)** cleanly separated from the **Medieval Settlement Game** under [`game/`](../../game/) ([Project README](../../README.md)).  
 **Project:** Modular C++23 Vulkan 1.3 / WebGPU RHI & glTF 2.0/2.1 High-Performance Renderer (`bgl`-Engine)  
 **Target Environments:** Linux (amd64) Desktop (`asset_inspector`, `medieval_game`) & WebAssembly (`wasm32-unknown-emscripten`)  
 **Version:** `1.6.0`  
-**Related Docs:** [`README.md`](README.md) · [`../Plan.md`](../Plan.md) · [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/WGSL_SHADER_CONTRACTS.md`](docs/WGSL_SHADER_CONTRACTS.md) · [`web/README.md`](web/README.md)
+**Related Docs:** [Docs Index](../README.md) · [Engine Handbook](ENGINE.md) · [Web Build](WEB_BUILD.md) · [Game Guide](../game/GAME.md) · [Audit (`flaws.md`)](../../flaws.md)
 
 ---
 
@@ -26,7 +26,7 @@
    - Use `std::span` for zero-copy memory buffers, `std::string_view` for string parameters, `constexpr` for static computations, `std::format` for type-safe formatting, and strict RAII for all RHI, GPU, and OS handles.
 3. **Documentation:**
    - Clean, concise, and exclusively in **English**. All public types, functions, and structs include Doxygen comments (`/** ... */` or `///`).
-   - Online HTML documentation is configured in `Doxyfile` (with `docs/modules.dox` & `scripts/doxygen_md_filter.py`) and deployed to GitHub Pages via `.github/workflows/ci.yml`; keep `doxygen Doxyfile` 100% warning-free.
+   - Online HTML documentation is configured in `engine/Doxyfile` (with `engine/scripts/doxygen_md_filter.py` and `docs/engine/*.md`) and deployed to GitHub Pages via `.github/workflows/pages.yml`; keep `doxygen Doxyfile` 100% warning-free.
 4. **Zero-GLFW Architecture:**
    - GLFW is strictly prohibited.
    - **WebAssembly:** Native Emscripten HTML5 API (`<emscripten/html5.h>`).

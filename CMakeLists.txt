@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(medieval_game VERSION 0.1.0 LANGUAGES C CXX)
+project(medieval_game VERSION 0.4.0 LANGUAGES C CXX)
 
 # Keep all built executables and shared libraries in build/<Config>/
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")

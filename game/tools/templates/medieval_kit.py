@@ -1,7 +1,7 @@
 """Reusable Blender (bpy) kitbashing & material library for stylized medieval assets.
 
 Implements the style bible and reusable building blocks defined in
-`plan/asset_beschreibung.md` and `plan/05_asset_spezifikation_fuer_ki.md`.
+`docs/game/GAME.md`.
 """
 
 import math

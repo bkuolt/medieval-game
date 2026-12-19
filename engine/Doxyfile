@@ -12,17 +12,14 @@ ALLOW_UNICODE_NAMES    = YES
 OUTPUT_LANGUAGE        = English
 
 # Input Sources & Markdown Guides
-INPUT                  = README.md \
-                         docs/modules.dox \
-                         docs/ARCHITECTURE.md \
-                         docs/GETTING_STARTED.md \
-                         docs/CHEATSHEET.md \
-                         docs/WGSL_SHADER_CONTRACTS.md \
-                         docs/ROADMAP.md \
-                         docs/ADR \
-                         CHANGELOG.md \
-                         AGENT_INSTRUCTIONS.md \
-                         web/README.md \
+INPUT                  = ../README.md \
+                         ../docs/README.md \
+                         ../docs/engine/ENGINE.md \
+                         ../docs/engine/CHANGELOG.md \
+                         ../docs/engine/AGENT_INSTRUCTIONS.md \
+                         ../docs/engine/WEB_BUILD.md \
+                         ../docs/game/GAME.md \
+                         ../flaws.md \
                          include \
                          src \
                          tools/asset_inspector \
@@ -37,7 +34,7 @@ EXCLUDE                = src/ui/font/UiEmbeddedFont.cpp \
                          build-native
 IMAGE_PATH             = assets
 
-USE_MDFILE_AS_MAINPAGE = README.md
+USE_MDFILE_AS_MAINPAGE = ../README.md
 MARKDOWN_SUPPORT       = YES
 MARKDOWN_ID_STYLE      = GITHUB
 AUTOLINK_SUPPORT       = YES

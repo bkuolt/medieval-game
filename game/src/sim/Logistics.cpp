@@ -304,9 +304,7 @@ void Logistics::Step(float simDt, std::vector<VillagerEntity>& villagers, std::v
         } else {
             const glm::vec2 d{a.targetPos.x - a.position.x, a.targetPos.z - a.position.z};
             const float dist{glm::length(d)};
-            const float speed{(a.kind == AnimalKind::Chicken) ? 1.1f
-                              : (a.kind == AnimalKind::Pig)   ? 0.85f
-                                                              : 0.75f};
+            const float speed{(a.kind == AnimalKind::Chicken) ? 1.1f : (a.kind == AnimalKind::Pig) ? 0.85f : 0.75f};
             if (dist <= speed * simDt + 0.05f) {
                 a.position = a.targetPos;
                 a.moving = false;

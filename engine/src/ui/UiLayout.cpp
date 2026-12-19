@@ -1021,12 +1021,14 @@ float UiContext::MeasureAndPlaceChild(UiId id, float x, float y, float availWidt
 void UiContext::EnsureNodeTextCaches(UiNode& node, float maxTextWidth) {
     (void)maxTextWidth;
     if (auto* l = std::get_if<LabelData>(&node.payload)) {
-        const bool hasIcon{l->iconUvRect.z > l->iconUvRect.x && l->iconUvRect.w > l->iconUvRect.y && l->iconSize > 0.0f};
+        const bool hasIcon{l->iconUvRect.z > l->iconUvRect.x && l->iconUvRect.w > l->iconUvRect.y &&
+                           l->iconSize > 0.0f};
         const float iconOffset{hasIcon ? (l->iconSize + 5.0f) : 0.0f};
         EnsureShapedText(l->textCache, SplitDisplayLabel(l->text), node.effectiveFontSlot,
                          std::max(16.0f, node.rect.w - iconOffset), style_.textScale, l->style);
     } else if (auto* b = std::get_if<ButtonData>(&node.payload)) {
-        const bool hasIcon{b->iconUvRect.z > b->iconUvRect.x && b->iconUvRect.w > b->iconUvRect.y && b->iconSize > 0.0f};
+        const bool hasIcon{b->iconUvRect.z > b->iconUvRect.x && b->iconUvRect.w > b->iconUvRect.y &&
+                           b->iconSize > 0.0f};
         const float iconOffset{hasIcon ? (b->iconSize + 5.0f) : 0.0f};
         EnsureShapedText(b->labelCache, SplitDisplayLabel(b->label), node.effectiveFontSlot,
                          std::max(16.0f, node.rect.w - 16.0f - iconOffset), style_.textScale);
@@ -1038,8 +1040,8 @@ void UiContext::EnsureNodeTextCaches(UiNode& node, float maxTextWidth) {
         EnsureShapedText(t->labelCache, SplitDisplayLabel(t->label), node.effectiveFontSlot,
                          std::max(24.0f, node.rect.w - kPillW - 24.0f), style_.textScale);
         if (!t->description.empty()) {
-            EnsureShapedText(t->descCache, t->description, node.effectiveFontSlot,
-                             std::max(24.0f, node.rect.w - 20.0f), style_.textScale * 0.85f);
+            EnsureShapedText(t->descCache, t->description, node.effectiveFontSlot, std::max(24.0f, node.rect.w - 20.0f),
+                             style_.textScale * 0.85f);
         }
     } else if (auto* p = std::get_if<PanelData>(&node.payload)) {
         if (!p->title.empty()) {
