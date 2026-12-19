@@ -29,13 +29,13 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
 | Schritt | Paket | Ziel | Primäre Dateien |
 |---|---|---|---|
 | **1** | `V4-01` | **Kein Schattenflimmern mehr & saubere Auswahl** | `ShadowPass.hpp/.cpp`, `shadow.wgsl`, `terrain.wgsl`, `pbr.wgsl`, `PipelineHelpers.hpp`, `EngineCore.hpp/.cpp`, `MedievalApp.cpp` |
-| **2** | `V4-02` | **HDR-Blooming-Shader & `game/pics/`-Grading** | `PostProcessPass.hpp/.cpp`, `PostProcessPassRender.cpp`, `bloom.wgsl`, `tonemap.wgsl`, `medieval_kit.py`, `MedievalApp.cpp` |
+| **2** | `V4-02` | **HDR-Blooming-Shader, `pics/`-Grading & Abendlicht + Bloom-Glühwürmchen** | `PostProcessPass.hpp/.cpp`, `PostProcessPassRender.cpp`, `bloom.wgsl`, `tonemap.wgsl`, `pbr.wgsl`, `FloraSystem.cpp`, `medieval_kit.py` |
 | **3** | `V4-03` | **Realistisches Wasser (Fresnel, Cubemap, Caustics, Schaum)** | `WaterPass.hpp/.cpp`, `water.wgsl`, `MedievalApp.cpp` |
-| **4** | `V4-04` | **Terrain-Höhenunterschiede, Triplanar-Fels & Hang-Rampen** | `TerrainWorld.hpp/.cpp`, `NavGrid.cpp`, `terrain.wgsl`, `medieval_kit.py`, `FloraSystem.cpp` |
-| **5** | `V4-05` + `V4-Perf` | **Animation-Crossfade + neue Clips + üppige Flora + Zero-Scale-Perf** | `VillagerAnim.hpp/.cpp`, `gen_villager.py`, `FloraSystem.cpp`, `pbr.wgsl`, `DrawHelpers.hpp`, `Quadtree.cpp`, `PipelineRender.cpp`, `EngineCore.cpp` |
+| **4** | `V4-04` | **Terrain-Höhenunterschiede, Triplanar-Fels, Hang-Rampen & Desire-Paths** | `TerrainWorld.hpp/.cpp`, `NavGrid.cpp`, `Logistics.cpp`, `terrain.wgsl`, `medieval_kit.py`, `FloraSystem.cpp` |
+| **5** | `V4-05` + `V4-Perf` | **Animation-Crossfade, wachsende Baustellen, üppige Flora & Zero-Scale-Perf** | `VillagerAnim.hpp/.cpp`, `gen_villager.py`, `FloraSystem.cpp`, `pbr.wgsl`, `DrawHelpers.hpp`, `Quadtree.cpp`, `PipelineRender.cpp`, `EngineCore.cpp` |
 | **6** | `V4-06` | **`bgl::ui` Icon-Quads & Pergament-Icon-HUD (~85 % weniger Text)** | `UiTypes.hpp`, `UiContext.hpp`, `UiGpu.cpp`, `UiBuilder*.cpp`, `ui.wgsl`, `ui.spv`, `gen_ui_icons.py`, `GameHud.hpp/.cpp` |
-| **7** | `V4-07` | **5 Essbare Ressourcen (`Brot`, `Äpfel`, `Gemüse`, `Käse`, `Fisch`) & Gameplay + Diorama-Level** | `GameTypes.hpp/.cpp`, `Economy.cpp`, `SettlementWorld.cpp`, `Logistics.cpp`, `buildings.json`, `world_01.json`, `gen_buildings*.py`, `gen_props.py` |
-| **8** | `V4-08` | **PS5 DualSense Controller & tiefer Nahzoom (`4.2 m`)** | `Gamepad.hpp/.cpp`, `EngineCore.cpp`, `MedievalApp.cpp` |
+| **7** | `V4-07` | **5 Speisen (`Brot`, `Äpfel`, `Gemüse`, `Käse`, `Fisch`), Dorf-Festmahl & Diorama-Level** | `GameTypes.hpp/.cpp`, `Economy.cpp`, `SettlementWorld.cpp`, `gen_audio.py`, `AudioAdapter.cpp`, `buildings.json`, `world_01.json`, `gen_buildings*.py`, `gen_props.py` |
+| **8** | `V4-08` | **PS5 DualSense Controller, Nahzoom (`4.2 m`) & Schulter-Verfolgerkamera** | `Gamepad.hpp/.cpp`, `EngineCore.cpp`, `MedievalApp.cpp`, `GameHud.cpp` |
 | **9** | `V4-09` | **Gesamt-Verifikation, Benchmarks & Multi-Angle Screenshots** | `test_terrain.cpp`, `test_sim.cpp`, `ctest`, `--screenshot` |
 
 ---
@@ -100,6 +100,10 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
      - `oven_embers`: `emissive_strength = 5.5` (`#FF6A1A`)
      - `lantern_post` Laternen-Glas: `emissive_strength = 4.5`
    - Anschließend `gen_buildings*.py` und `gen_props.py` mit Blender (`--python-exit-code 1`) neu exportieren und mit `validate_glb.mjs` prüfen.
+5. **Dynamisches Abendlicht & „HDR-Bloom-Glühwürmchen“ (`pbr.wgsl`, `MedievalApp.cpp`, `FloraSystem.cpp`):**
+   - **Abend-Emissive-Skalierung (Zero-UBO-Change):** `pbr.wgsl` liest bereits `let solarElev = sceneLighting.lightDir.w;` (`+1.0` mittags, `0.0` Dämmerung, `-0.38` um `19:30h`). In `pbr.wgsl:799`: `let eveningFactor = 1.0 - smoothstep(-0.10, 0.35, solarElev);` -> `emissive *= mix(0.40, 2.05, eveningFactor);` für automatisches warmes Einschalten bei Abenddämmerung.
+   - **Punktlicht-Budget (strikt `<= 16u` in `pbr.wgsl`):** `activeScene_->lights[idx].intensity` & `.color` in `MedievalApp::SyncSceneVisuals` abhängig von `eveningFactor` live skalieren (kein Scene-Rebuild nötig). **Wichtig:** Wenn tagüber `intensity <= 0.01f`, ebenfalls **`light.range = 0.001f`** setzen, damit `BuildClusteredLightGrid` alle Cluster überspringt! Gesamtlichter strikt auf `<= 16` deckeln; en passant `GameHud.cpp:211` `lantern_post` als `DecoProp` (statt `BuildToolKind::Building`) verdrahten!
+   - **Bloom-Glühwürmchen (`FloraSystem.cpp`):** `SpriteRenderer::Render3D` rendert in `RGBA16F` vor Bloom ohne Clamping (`sprite.wgsl`). Bei `eveningFactor > 0.35` emittiert `FloraSystem` abends weiche HDR-Glühwürmchen (`SpriteTexture::CreateRadialGlow`, `size ~0.20 m`, HDR-Tint `{3.2f, 2.8f, 0.75f}`, `alpha ~0.65f` -> Radiance `> 1.5 HDR` triggert weichen Karis-Bloom über Schilf und Eichen).
 
 **Verifikation Schritt 2:** `--screenshot` bei `13.5h` und `19.5h` (`world_.timeOfDay`) prüfen — Laternen, Bäckerei-Ofen, Schmiede-Esse und Fenster müssen weiche goldwarme Lichthöfe erzeugen.
 
@@ -152,7 +156,12 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
      - Triplanar-Weights `let blendW = pow(abs(in.worldNormal), vec3<f32>(4.0));`
      - Sample `rockTex` über `worldPos.yz * 0.28` und `worldPos.xy * 0.28` + Schichten-Kontrast (`sin(worldPos.y * 4.5 + worldPos.x * 0.4) * 0.08`) -> steile Klippen sehen gestochen scharf geschichtet statt verzerrt aus!
 5. **Gebäude-Fundament-Sockel (`game/tools/templates/medieval_kit.py`):**
-   - Steinsockel-Helfer (`add_stone_plinth`) um `-0.45 m` nach unten verlängern (`z_min = -0.45` in Blender `+Z up`), bzw. in `SettlementWorld::PlaceBuilding` `FlattenFootprint` sanft mit `2 m` Übergangs-Böschung absetzen, damit Gebäude an leichten Hängen fest geerdet stehen (`validate_glb.mjs`: ggf. Hinweis prüfen ob `minY` negativ sein darf -> `validate_glb.mjs` prüfen! Wenn `minY == 0` geprüft wird, stattdessen Sockel bei `y >= 0` lassen und `FlattenFootprint` mit `Radius + 1 Cell` + `Böschungs-Lerp` nutzen -> null Schweben und null Validator-Fehler!). *Merke: Erst `game/tools/validate_glb.mjs` lesen vor Entscheidung, oder `FlattenFootprint` + separate `foundation_plinth.glb` unter Hanghäusern in `MedievalApp`!*
+   - Steinsockel-Helfer (`add_stone_plinth`) um `-0.45 m` nach unten verlängern (`z_min = -0.45` in Blender `+Z up`), bzw. in `SettlementWorld::PlaceBuilding` `FlattenFootprint` sanft mit `2 m` Übergangs-Böschung absetzen, damit Gebäude an leichten Hängen fest geerdet stehen (`validate_glb.mjs` prüfen; alternativ `FlattenFootprint` + separates `foundation_plinth.glb` unter Hanghäusern in `MedievalApp`).
+6. **Organische Trampelpfade („Desire Paths“, `TerrainWorld`, `NavGrid`, `Logistics`):**
+   - **Schutz-Invariante:** **`NavGrid` NIEMALS durch Trampelpfade auf `RoadDirt` mutieren**, da `NavGrid::CanPlaceFootprint` (`NavGrid.cpp:109`) `CellKind::Grass` voraussetzt! Ebenso `splatmapRgba_` (`256×256` für `test_terrain.cpp`) unverändert lassen!
+   - Stattdessen in `TerrainWorld` (zurückgesetzt in `Initialize()` & `DeserializeLandscapeJson()`): `std::vector<uint8_t> desireHeat_` (`256×256`) + `float desireFlushTimer_{0.0f}`.
+   - `Logistics::Step` erhält `TerrainWorld& terrain` (non-const) und zählt **nur bei bewegten Siedlern auf Zellenwechsel (`curGrid != v.lastWearGrid`)** auf `CellKind::Grass`.
+   - Alle `4.0 s` einmalig auswerten: Zellen ab Schwellwert `>= 3` rufen `terrain.PaintDesireWear(wx, wz, 0.65f, 0.22f)` auf -> verändert ausschließlich `hiResSplatRgba_` (`512×512`), verschont Cobble/Rock (`> 64`), deckelt Dirt auf `<= 175` (optisch zarter als gebaute Feldwege `235`) und setzt `splatmapDirty_ = true` **nur wenn `anyWorn == true`** (vermeidet unnötige `1.25 MiB` GPU-Texture-Uploads in `TerrainPass`).
 
 **Verifikation Schritt 4:** `ctest --test-dir build/Release -R "TerrainWorldTest|NavGridTest|SettlementWorldTest"` (MUSS 100 % bestehen!).
 
@@ -182,6 +191,14 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
      `if (std::max({std::abs(node.scale.x), std::abs(node.scale.y), std::abs(node.scale.z)}) <= 1e-4f) skip!`
    - **Pre-Cached Flora-Instance-AABBs (`Scene.hpp` + `DrawHelpers.hpp`):** In `SceneNode` optionale `std::vector<core::AABB> cachedWorldInstanceAABBs;` + `bool instanceBoundsDirty{true};`. Wenn gesetzt (z. B. nach `SyncGroupTransforms` in `FloraSystem`), testet `CollectVisibleInstanceTransforms` direkt `frustum.IntersectsAABB(cachedBox)` statt pro Frame & pro Sektor hunderte `primBox.Transformed(worldTransform * instMat)` neu zu multiplizieren!
    - **Ungenutztes `GpuCuller::Dispatch` im Frame überspringen (`EngineCore.cpp:224-228`):** Solange `PipelineRender` kein GPU-Indirect-Consumer nutzt, nur bei Bedarf/Tests dispatchen (spart 1 Compute-Pass/Frame; `GpuCuller` bleibt für `test_shaders_pipeline_safety` voll funktionsfähig).
+5. **Wachsende Baustellen & wuselnde Zimmerleute (`MedievalApp.cpp`, `VillagerAnim.cpp`, `SettlementWorld`):**
+   - **Struktur ohne Per-Frame `PrepareScene`:** `SpawnBuildingVisual` legt für `Constructing`-Gebäude einen `wrapperRoot` (`isDynamic = true`) an, der sowohl `"BuildingMesh"` (`b.typeId`, inkl. verstecktem `"DoorwayStockpile"` at scale `0`) als auch `"ConstructionScaffold"` (`construction_site`) als Kinder hält.
+   - **5 Audit-Fixes dafür:**
+     1. In `MedievalApp.cpp` alle Gebäude-Prefabs (`cottage_thatch`, `bakery`, `windmill`, `watermill`, `stonemason`, `woodcutter_shed`, `village_well`, `wooden_bridge`, `wheat_field`, `vegetable_patch`, `orchard`, `sheep_pasture`, `fishery`) vorregistrieren.
+     2. In `MedievalApp.cpp:387`: `buildingAnimates` um `b.phase == sim::BuildingPhase::Constructing` erweitern!
+     3. In `VillagerAnim::UpdateBuildingVisual`: statt `root` ausschließlich `FindNodeByName(root, "BuildingMesh")` skalieren (`0.001f` bis `20 %` Baufortschritt -> wächst von `0.25 -> 1.0` ab `20 %..100 %`, sodass `"ConstructionScaffold"` stehen bleibt!).
+     4. `++activeScene_->transformVersion_;` inkrementieren solange `Constructing` wächst, damit `Quadtree::Refit(true)` die wachsende AABB aktuell hält (verhindert Point-AABB-Culling / LOD3-Freeze).
+     5. **Wichtig (`UpgradeBuilding`-Falle!):** `SettlementWorld::UpgradeBuilding` pusht ebenfalls in `completedBuildingEvents_`! Daher in `ConsumeCompletedBuildings()` prüfen `buildingVisualModel_[b.id] == b.typeId`: falls gleich, `"ConstructionScaffold"` auf `scale = 0, castsShadow = false` setzen & aus `wrapperRoot->children` austragen (verhindert Outline-Ghosting, **ohne `PrepareScene`/`RebuildSpatialIndex`**!); falls unterschiedlich (Upgrade), Mesh ersetzen, Selection (`SelectNode`) neu binden & `sceneTopologyChanged = true`. Also `buildingVisualModel_.erase(id)` bei Abriss bereinigen!
 
 **Verifikation Schritt 5:** `300`-Frame Steady-State Benchmark (`<= 12–14 ms/Frame` bei `1280×720`), Anim-Blend visuell & Crossfade-Unit-Test.
 
@@ -227,6 +244,11 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
      - Jede verfügbare Speisesorte erhöht die Basis-Zufriedenheit um `+0.04f` (bis `+0.20f` zusätzlich bei 5/5!).
      - `UpdatePopulationAndConsumption` verbraucht reihum verfügbare Speisen (`consumptionTimer_ >= 25.0f`; `Bread` zuerst oder im Wechsel so verteilt, dass `test_sim.cpp` `Bread >= initialBread` nach 20 s weiterhin erfüllt!).
      - Neues `ProductionPopupEvent` (`pos`, `ItemKind`, `amount`) im `SettlementWorld` -> `MedievalApp` zeigt sanft aufsteigende `+1`/`+2`-Welt-Feedback-Icons über produzierenden Betrieben!
+   - **Dorf-Festmahl (`5 / 5 Speisen`, `SettlementWorld`, `AudioAdapter`, `gen_audio.py`, `GameHud`, `Logistics`):**
+     - **Audio-Realität:** `AudioAdapter` spielt nur existierende `.wav` aus `game/assets/audio/`! Daher in `game/tools/assets/gen_audio.py` einen prozeduralen **Bronze-Glockenklang (`feast_bell.wav`)** hinzufügen + generieren (`AudioAdapter` fällt defensiv auf `build_complete.wav` zurück, falls Datei fehlt).
+     - Player-getriggertes `SettlementWorld::TriggerFeast()` (verlangt `foodVarieties >= 5 && feastTimerSec_ <= 0.0f` -> **`test_sim.cpp` bleibt 100 % unberührt!**): zieht je `1` der 5 Speisen ab, setzt `feastTimerSec_ = 20.0f`, sendet `"feast_bell"` + DualSense-Doppel-Rumble.
+     - Während `feastTimerSec_ > 0`: `+0.15f` Moral-Boost, `+15 %` Tempo; idle Siedler (`v.celebrating = true`) sammeln sich am Markt/Taverne (`Talk`-Clip + leichter vertikal-fröhlicher Hüpfer in `VillagerAnim` + goldene HDR-Funken aus `game/assets/textures/particle_spark.png` in `FloraSystem`).
+     - In `GameHud`: kompakter Glocke-/Festmahl-Icon-Button (`UiSnapshot::foodVarieties`, `feastTimerSec`, `HudCallbacks::onTriggerFeast`), aktivierbar ab `5 / 5`. (Serialize/Deserialize nutzt `root.value("feast_timer", 0.0f)`).
 2. **Neue Assets (`gen_buildings_food_craft.py` + `gen_props.py`):**
    - `orchard.glb` (4 fruchtbeladene Apfelbäume + Zaun + Apfelkörbe, `footprint [5,5]`)
    - `sheep_pasture.glb` (Unterstand + Koppel + Melkeimer + Käselaib-Regal, `footprint [5,5]`)
@@ -280,6 +302,10 @@ Dieses Dokument ist eine **exakt spezifizierte Bauanleitung** auf Basis des geta
            pitchRad = std::max(pitchRad, std::asin(minSin));
        }
        ```
+4. **„Spaziergang-Kamera“ (Schulter-Verfolgerkamera auf Bewohnern, `MedievalApp.cpp`, `GameTypes.hpp`, `GameHud.cpp`):**
+   - **Aktivierung:** `bool followTogglePressed{false};` in `RtsInputState` (auf `[F]` bei `!hud_.WantsKeyboard()` sowie Rising-Edge `L3` = `pad.leftStickPress && !prevPadState_.leftStickPress`) + Button im Siedler-Inspektor. Falls beim Aktivieren kein Siedler gewählt ist, automatisch den nächsten zu `targetXZ_` wählen!
+   - **180°-Yaw-Regel (gegen Blickrichtung-Verwechslung!):** `Logistics.cpp` berechnet `v.yawRad = atan2(dir.x, dir.y)` (+Z Blickrichtung bei `0`). `Camera::Update` setzt die Kamera hinter `+vec3(sin(yaw), ..., cos(yaw))` mit Blick auf `-vec3(sin, ..., cos)`! Für den Schulterblick **hinter** dem Bewohner gilt also **`desiredYaw = v.yawRad + glm::pi<float>()`**, geglättet per Shortest-Angle `std::remainder(desiredYaw - targetYaw_, glm::two_pi<float>())` (ohne 360°-Sprung über `±pi`).
+   - **Komposition & Beenden:** `followYOffset` sanft auf `+1.35 m` (Schulter-/Kopfhöhe) + `cameraRight * 0.42f` Versatz, `targetDistance_ = 4.6f` (vorherigen RTS-Abstand in `savedRtsDistance_` merken!), flacher Winkel `12–16°` mit Terrain-Kollisions-Clamp. Bei manuellem Pan (`length(moveAxes) > 0.25f`) oder Deselektieren sauber `world_.followVillager = false` setzen und `savedRtsDistance_` wiederherstellen.
 
 **Verifikation Schritt 8:** `cmake --build build/Release -j$(nproc)` + Unit-Test/Mock auf `Gamepad::SetRawState` & DualSense-Kamera-Bewegung + Screenshot bei `distance = 4.5f` (prüfen, dass Kamera sauber auf Augenhöhe im Dorfplatz steht!).
 
