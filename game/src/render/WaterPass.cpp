@@ -17,8 +17,7 @@ WaterPass::~WaterPass() {
     Shutdown();
 }
 
-bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device,
-                                              uint32_t sampleCount,
+bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t sampleCount,
                                               const sim::TerrainWorld& terrain) {
     Shutdown();
     if (!device || !device->IsValid()) {
@@ -214,11 +213,8 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device,
     return {};
 }
 
-void WaterPass::Render(bgl::rhi::RenderPassEncoder& pass,
-                       const bgl::gpu::FrameView& frameView,
-                       const glm::vec3& sunDir,
-                       float rainIntensity,
-                       float timeSec) {
+void WaterPass::Render(bgl::rhi::RenderPassEncoder& pass, const bgl::gpu::FrameView& frameView, const glm::vec3& sunDir,
+                       float rainIntensity, float timeSec) {
     if (!pipeline_ || indexCount_ == 0) {
         return;
     }

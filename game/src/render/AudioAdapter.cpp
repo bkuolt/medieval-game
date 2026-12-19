@@ -9,10 +9,8 @@
 
 namespace medieval::render {
 
-void AudioAdapter::ProcessEvents(bgl::audio::SoundEngine& soundEngine,
-                                 std::span<const sim::AudioEvent> events,
-                                 sim::WeatherKind weather,
-                                 const glm::vec3& cameraPos) {
+void AudioAdapter::ProcessEvents(bgl::audio::SoundEngine& soundEngine, std::span<const sim::AudioEvent> events,
+                                 sim::WeatherKind weather, const glm::vec3& cameraPos) {
     if (!soundEngine.IsInitialized()) {
         return;
     }

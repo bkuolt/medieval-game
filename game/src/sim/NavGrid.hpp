@@ -13,15 +13,7 @@
 
 namespace medieval::sim {
 
-enum class CellKind : uint8_t {
-    Grass = 0,
-    RoadDirt,
-    RoadCobble,
-    Bridge,
-    Water,
-    Cliff,
-    BuildingFootprint
-};
+enum class CellKind : uint8_t { Grass = 0, RoadDirt, RoadCobble, Bridge, Water, Cliff, BuildingFootprint };
 
 class NavGrid {
 public:

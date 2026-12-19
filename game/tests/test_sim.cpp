@@ -64,7 +64,8 @@ TEST(SettlementWorldTest, EconomyProductionConstructionUpgradeAndSaveLoad) {
     ASSERT_TRUE(world.InitializeFromJson(bJson, wJson).has_value());
     world.screen = medieval::sim::GameScreen::Playing;
 
-    const uint32_t initialBread{world.BuildUiSnapshot(60.0f, 16.0f, 10, 1000).resources.Get(medieval::sim::ItemKind::Bread)};
+    const uint32_t initialBread{
+        world.BuildUiSnapshot(60.0f, 16.0f, 10, 1000).resources.Get(medieval::sim::ItemKind::Bread)};
 
     // Step simulation for 20 seconds -> bakery/windmill/woodcutter produce and villagers carry goods
     for (int i{0}; i < 200; ++i) {

@@ -11,9 +11,12 @@ namespace medieval::sim {
 namespace {
 
 BuildingCategory ParseCategory(std::string_view cat) noexcept {
-    if (cat == "food") return BuildingCategory::Food;
-    if (cat == "industry") return BuildingCategory::Industry;
-    if (cat == "infra") return BuildingCategory::Infra;
+    if (cat == "food")
+        return BuildingCategory::Food;
+    if (cat == "industry")
+        return BuildingCategory::Industry;
+    if (cat == "infra")
+        return BuildingCategory::Infra;
     return BuildingCategory::Housing;
 }
 
@@ -78,8 +81,10 @@ WorldLoader::ParseBuildingsJson(std::string_view jsonText) {
         if (v.contains("recipe") && v["recipe"].is_object()) {
             const auto& r{v["recipe"]};
             def.recipe.hasRecipe = true;
-            if (r.contains("inputs")) def.recipe.inputs = ParseItemMap(r["inputs"]);
-            if (r.contains("outputs")) def.recipe.outputs = ParseItemMap(r["outputs"]);
+            if (r.contains("inputs"))
+                def.recipe.inputs = ParseItemMap(r["inputs"]);
+            if (r.contains("outputs"))
+                def.recipe.outputs = ParseItemMap(r["outputs"]);
             def.recipe.durationSec = r.value("duration_sec", 6.0f);
         }
         defs.emplace(def.id, std::move(def));

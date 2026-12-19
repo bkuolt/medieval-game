@@ -162,7 +162,9 @@ public:
         return sceneGlobalsBgl_.Get();
     }
     /** @brief Returns the shared @group(0) scene globals bind group handle. */
-    [[nodiscard]] rhi::BindGroupHandle GetSceneGlobalsBindGroup() const noexcept { return sceneGlobalsBindGroup_.Get(); }
+    [[nodiscard]] rhi::BindGroupHandle GetSceneGlobalsBindGroup() const noexcept {
+        return sceneGlobalsBindGroup_.Get();
+    }
 
     /**
      * @brief Executes pre-swapchain depth linearization, GTAO, 5-Mip Bloom, and GPU auto-exposure.

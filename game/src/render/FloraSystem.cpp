@@ -87,22 +87,58 @@ void FloraSystem::PopulateValley(PrefabRegistry& prefabs, bgl::scene::Scene& sce
         AddGroupInstance(id, {wx, wy, wz}, randF(0.0f, 6.28f), randF(0.8f, 1.3f), prefabs, scene);
     }
 
-    // 1b. Sunflowers & wildflower clusters near village edges
-    for (int i{0}; i < 16; ++i) {
-        const float wx{randF(-32.0f, 32.0f)};
-        const float wz{randF(-28.0f, 34.0f)};
+    // 1b. Sunflowers & wildflower clusters in sunny village gardens & edges
+    for (int i{0}; i < 36; ++i) {
+        const float wx{randF(-34.0f, 34.0f)};
+        const float wz{randF(-30.0f, 36.0f)};
         const glm::ivec2 g{sim::NavGrid::WorldToGrid(wx, wz)};
         if (navGrid.GetCell(g.x, g.y) != sim::CellKind::Grass) {
             continue;
         }
         const float wy{terrain.HeightAt(wx, wz)};
-        AddGroupInstance((i % 2 == 0) ? "sunflower_clump" : "wildflower_cluster", {wx, wy, wz}, randF(0.0f, 6.28f),
-                         randF(0.85f, 1.1f), prefabs, scene);
+        if (wy < sim::TerrainWorld::kWaterLevel + 0.25f) {
+            continue;
+        }
+        AddGroupInstance((i % 3 == 0) ? "sunflower_clump" : "wildflower_cluster", {wx, wy, wz}, randF(0.0f, 6.28f),
+                         randF(0.85f, 1.15f), prefabs, scene);
+    }
+
+    // 1c. Cozy orchard & garden trees / bushes inside open village lawns (avoid buildings & roads)
+    auto isClearGrassPatch = [&](int gx, int gz, int radius) {
+        for (int dz{-radius}; dz <= radius; ++dz) {
+            for (int dx{-radius}; dx <= radius; ++dx) {
+                if (navGrid.GetCell(gx + dx, gz + dz) != sim::CellKind::Grass) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+    const std::array<const char*, 3> villageTreeIds{"apple_tree", "birch_tree", "oak_tree"};
+    for (int i{0}; i < 28; ++i) {
+        const float ang{randF(0.0f, 6.283f)};
+        const float dist{randF(9.5f, 27.5f)};
+        const float wx{std::cos(ang) * dist};
+        const float wz{std::sin(ang) * dist};
+        const glm::ivec2 g{sim::NavGrid::WorldToGrid(wx, wz)};
+        if (!isClearGrassPatch(g.x, g.y, 2)) {
+            continue;
+        }
+        const float wy{terrain.HeightAt(wx, wz)};
+        if (wy < sim::TerrainWorld::kWaterLevel + 0.35f) {
+            continue;
+        }
+        const char* tId{villageTreeIds[static_cast<size_t>(i) % villageTreeIds.size()]};
+        AddGroupInstance(tId, {wx, wy, wz}, randF(0.0f, 6.28f), randF(0.82f, 1.08f), prefabs, scene);
+        if (isClearGrassPatch(g.x + 1, g.y, 1)) {
+            AddGroupInstance("berry_bush", {wx + 1.4f, terrain.HeightAt(wx + 1.4f, wz), wz}, randF(0.0f, 6.28f),
+                             randF(0.8f, 1.05f), prefabs, scene);
+        }
     }
 
     // 2. Perimeter valley trees, bushes & forest ferns
     const std::array<const char*, 4> treeIds{"oak_tree", "pine_tree", "birch_tree", "apple_tree"};
-    for (int i{0}; i < 48; ++i) {
+    for (int i{0}; i < 64; ++i) {
         const float ang{randF(0.0f, 6.283f)};
         const float dist{randF(28.0f, 70.0f)};
         const float wx{std::cos(ang) * dist};

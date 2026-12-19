@@ -39,11 +39,10 @@ bgl::core::Result<TerrainPass::LayerTexture> TerrainPass::LoadPngTexture(const c
         return std::unexpected(texRes.error());
     }
 
-    device_->WriteTexture(
-        {.texture = texRes->Get(), .mipLevel = 0},
-        std::as_bytes(std::span<const uint8_t>{decoded->rgbaData}),
-        {.offset = 0, .bytesPerRow = decoded->width * 4u, .rowsPerImage = decoded->height},
-        {decoded->width, decoded->height, 1u});
+    device_->WriteTexture({.texture = texRes->Get(), .mipLevel = 0},
+                          std::as_bytes(std::span<const uint8_t>{decoded->rgbaData}),
+                          {.offset = 0, .bytesPerRow = decoded->width * 4u, .rowsPerImage = decoded->height},
+                          {decoded->width, decoded->height, 1u});
 
     auto viewRes{device_->CreateTextureView(texRes->Get(), {.label = label})};
     if (!viewRes) {
@@ -134,8 +133,7 @@ void TerrainPass::BuildChunkMeshes(const sim::TerrainWorld& terrain) {
 }
 
 bgl::core::Result<void> TerrainPass::Initialize(bgl::rhi::Device* device,
-                                                bgl::rhi::BindGroupLayoutHandle sceneGlobalsBgl,
-                                                uint32_t sampleCount,
+                                                bgl::rhi::BindGroupLayoutHandle sceneGlobalsBgl, uint32_t sampleCount,
                                                 const sim::TerrainWorld& terrain) {
     Shutdown();
     if (!device || !device->IsValid() || !sceneGlobalsBgl) {
@@ -261,10 +259,14 @@ bgl::core::Result<void> TerrainPass::Initialize(bgl::rhi::Device* device,
     auto d{LoadPngTexture("game/assets/textures/terrain_dirt.png", "TerrainDirt")};
     auto c{LoadPngTexture("game/assets/textures/terrain_cobble.png", "TerrainCobble")};
     auto r{LoadPngTexture("game/assets/textures/terrain_rock.png", "TerrainRock")};
-    if (!g) return std::unexpected(g.error());
-    if (!d) return std::unexpected(d.error());
-    if (!c) return std::unexpected(c.error());
-    if (!r) return std::unexpected(r.error());
+    if (!g)
+        return std::unexpected(g.error());
+    if (!d)
+        return std::unexpected(d.error());
+    if (!c)
+        return std::unexpected(c.error());
+    if (!r)
+        return std::unexpected(r.error());
     grassTex_ = std::move(*g);
     dirtTex_ = std::move(*d);
     cobbleTex_ = std::move(*c);
@@ -279,7 +281,8 @@ bgl::core::Result<void> TerrainPass::Initialize(bgl::rhi::Device* device,
         bgl::rhi::BindGroupEntry::TextureView(5, rockTex_.view.Get()),
         bgl::rhi::BindGroupEntry::Sampler(6, sampler_.Get()),
     }};
-    auto bgRes{device_->CreateBindGroup({.label = "TerrainGroup1Bg", .layout = group1Bgl_.Get(), .entries = bgEntries})};
+    auto bgRes{
+        device_->CreateBindGroup({.label = "TerrainGroup1Bg", .layout = group1Bgl_.Get(), .entries = bgEntries})};
     if (!bgRes) {
         return std::unexpected(bgRes.error());
     }
@@ -290,14 +293,9 @@ bgl::core::Result<void> TerrainPass::Initialize(bgl::rhi::Device* device,
     return {};
 }
 
-void TerrainPass::Render(bgl::rhi::RenderPassEncoder& pass,
-                         const bgl::gpu::FrameView& frameView,
-                         bgl::rhi::BindGroupHandle sceneGlobalsBg,
-                         sim::TerrainWorld& terrain,
-                         const glm::mat4& lightViewProj,
-                         const glm::vec3& sunDir,
-                         float rainWetness,
-                         float timeSec) {
+void TerrainPass::Render(bgl::rhi::RenderPassEncoder& pass, const bgl::gpu::FrameView& frameView,
+                         bgl::rhi::BindGroupHandle sceneGlobalsBg, sim::TerrainWorld& terrain,
+                         const glm::mat4& lightViewProj, const glm::vec3& sunDir, float rainWetness, float timeSec) {
     if (!pipeline_ || !sceneGlobalsBg || chunks_.empty()) {
         return;
     }
@@ -308,11 +306,12 @@ void TerrainPass::Render(bgl::rhi::RenderPassEncoder& pass,
     }
 
     if (terrain.IsSplatmapDirty()) {
-        device_->WriteTexture(
-            {.texture = splatTex_.texture.Get(), .mipLevel = 0},
-            std::as_bytes(terrain.SplatmapRgba()),
-            {.offset = 0, .bytesPerRow = sim::TerrainWorld::kSplatDim * 4u, .rowsPerImage = sim::TerrainWorld::kSplatDim},
-            {sim::TerrainWorld::kSplatDim, sim::TerrainWorld::kSplatDim, 1u});
+        device_->WriteTexture({.texture = splatTex_.texture.Get(), .mipLevel = 0},
+                              std::as_bytes(terrain.SplatmapRgba()),
+                              {.offset = 0,
+                               .bytesPerRow = sim::TerrainWorld::kSplatDim * 4u,
+                               .rowsPerImage = sim::TerrainWorld::kSplatDim},
+                              {sim::TerrainWorld::kSplatDim, sim::TerrainWorld::kSplatDim, 1u});
         terrain.ClearSplatmapDirty();
     }
 

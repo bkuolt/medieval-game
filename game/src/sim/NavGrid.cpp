@@ -66,27 +66,27 @@ bool NavGrid::IsWalkable(int gx, int gz) const noexcept {
 
 float NavGrid::MovementCost(int gx, int gz) const noexcept {
     switch (GetCell(gx, gz)) {
-        case CellKind::RoadCobble:
-            return 0.7f;
-        case CellKind::RoadDirt:
-        case CellKind::Bridge:
-            return 1.0f;
-        case CellKind::Grass:
-            return 3.0f;
-        default:
-            return 1e6f;
+    case CellKind::RoadCobble:
+        return 0.7f;
+    case CellKind::RoadDirt:
+    case CellKind::Bridge:
+        return 1.0f;
+    case CellKind::Grass:
+        return 3.0f;
+    default:
+        return 1e6f;
     }
 }
 
 float NavGrid::SpeedMultiplier(int gx, int gz) const noexcept {
     switch (GetCell(gx, gz)) {
-        case CellKind::RoadCobble:
-            return 1.46f; // ~3.8 m/s
-        case CellKind::RoadDirt:
-        case CellKind::Bridge:
-            return 1.27f; // ~3.3 m/s
-        default:
-            return 1.0f;  // ~2.6 m/s
+    case CellKind::RoadCobble:
+        return 1.46f; // ~3.8 m/s
+    case CellKind::RoadDirt:
+    case CellKind::Bridge:
+        return 1.27f; // ~3.3 m/s
+    default:
+        return 1.0f; // ~2.6 m/s
     }
 }
 
@@ -221,10 +221,7 @@ std::optional<std::vector<glm::ivec2>> NavGrid::FindPath(glm::ivec2 start, glm::
     gScore[static_cast<size_t>(startIdx)] = 0.0f;
     open.push({startIdx, heuristic(s.x, s.y)});
 
-    constexpr std::array<glm::ivec2, 8> kDirs{{
-        {1, 0}, {-1, 0}, {0, 1}, {0, -1},
-        {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
-    }};
+    constexpr std::array<glm::ivec2, 8> kDirs{{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}};
 
     int expanded{0};
     constexpr int kMaxExpansions{4096};

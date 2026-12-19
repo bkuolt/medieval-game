@@ -37,19 +37,12 @@ public:
     TerrainPass(const TerrainPass&) = delete;
     TerrainPass& operator=(const TerrainPass&) = delete;
 
-    bgl::core::Result<void> Initialize(bgl::rhi::Device* device,
-                                       bgl::rhi::BindGroupLayoutHandle sceneGlobalsBgl,
-                                       uint32_t sampleCount,
-                                       const sim::TerrainWorld& terrain);
+    bgl::core::Result<void> Initialize(bgl::rhi::Device* device, bgl::rhi::BindGroupLayoutHandle sceneGlobalsBgl,
+                                       uint32_t sampleCount, const sim::TerrainWorld& terrain);
 
-    void Render(bgl::rhi::RenderPassEncoder& pass,
-                const bgl::gpu::FrameView& frameView,
-                bgl::rhi::BindGroupHandle sceneGlobalsBg,
-                sim::TerrainWorld& terrain,
-                const glm::mat4& lightViewProj,
-                const glm::vec3& sunDir,
-                float rainWetness,
-                float timeSec);
+    void Render(bgl::rhi::RenderPassEncoder& pass, const bgl::gpu::FrameView& frameView,
+                bgl::rhi::BindGroupHandle sceneGlobalsBg, sim::TerrainWorld& terrain, const glm::mat4& lightViewProj,
+                const glm::vec3& sunDir, float rainWetness, float timeSec);
 
     void Shutdown() noexcept;
 

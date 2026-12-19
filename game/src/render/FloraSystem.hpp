@@ -23,8 +23,8 @@ public:
     void PopulateValley(PrefabRegistry& prefabs, bgl::scene::Scene& scene, const sim::TerrainWorld& terrain,
                         const sim::NavGrid& navGrid);
 
-    void ClearRadius(const glm::vec2& centerXZ, float radiusMeters, PrefabRegistry& prefabs,
-                     bgl::scene::Scene& scene, const sim::TerrainWorld& terrain);
+    void ClearRadius(const glm::vec2& centerXZ, float radiusMeters, PrefabRegistry& prefabs, bgl::scene::Scene& scene,
+                     const sim::TerrainWorld& terrain);
 
     void InitializeParticles(bgl::gpu::SpriteRenderer& sprites);
     void EmitSmokeBurst(const glm::vec3& worldPos, float dt);
@@ -50,8 +50,8 @@ private:
         bool isDust{false};
     };
 
-    void AddGroupInstance(std::string_view id, const glm::vec3& pos, float rotY, float scale,
-                          PrefabRegistry& prefabs, bgl::scene::Scene& scene);
+    void AddGroupInstance(std::string_view id, const glm::vec3& pos, float rotY, float scale, PrefabRegistry& prefabs,
+                          bgl::scene::Scene& scene);
 
     std::unordered_map<std::string, InstancedGroup> groups_{};
     std::shared_ptr<const bgl::core::SpriteTexture> smokeTex_{};

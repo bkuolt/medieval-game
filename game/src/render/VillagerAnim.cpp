@@ -13,15 +13,15 @@ namespace {
 
 std::string_view ClipForVillagerState(sim::VillagerState st, bool carrying) noexcept {
     switch (st) {
-        case sim::VillagerState::WalkToPickup:
-            return "Walk";
-        case sim::VillagerState::WalkToDropoff:
-            return carrying ? "WalkCarry" : "Walk";
-        case sim::VillagerState::PickUp:
-        case sim::VillagerState::DropOff:
-            return "Work";
-        default:
-            return "Idle";
+    case sim::VillagerState::WalkToPickup:
+        return "Walk";
+    case sim::VillagerState::WalkToDropoff:
+        return carrying ? "WalkCarry" : "Walk";
+    case sim::VillagerState::PickUp:
+    case sim::VillagerState::DropOff:
+        return "Work";
+    default:
+        return "Idle";
     }
 }
 
@@ -216,8 +216,8 @@ void VillagerAnim::UpdateBuildingVisual(const std::shared_ptr<bgl::scene::SceneN
             } else if (b.rotatingNodeName == "WaterWheel") {
                 part->rotation = glm::angleAxis(dt * 1.15f, glm::vec3{1.0f, 0.0f, 0.0f}) * part->rotation;
             } else if (b.rotatingNodeName == "CraneArm") {
-                part->rotation = glm::angleAxis(std::sin(dt * 0.6f) * 0.35f, glm::vec3{0.0f, 1.0f, 0.0f}) *
-                                 part->rotation;
+                part->rotation =
+                    glm::angleAxis(std::sin(dt * 0.6f) * 0.35f, glm::vec3{0.0f, 1.0f, 0.0f}) * part->rotation;
             }
             part->UpdateLocalTransform();
         }

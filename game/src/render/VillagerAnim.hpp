@@ -36,11 +36,11 @@ public:
 
     void UpdateVillager(uint32_t entityId, const sim::VillagerEntity& simVillager, float dt,
                         const PrefabRegistry& registry, bgl::scene::Scene& scene);
-    void UpdateAnimal(uint32_t entityId, const sim::AnimalEntity& simAnimal, float dt,
-                      const PrefabRegistry& registry, bgl::scene::Scene& scene);
+    void UpdateAnimal(uint32_t entityId, const sim::AnimalEntity& simAnimal, float dt, const PrefabRegistry& registry,
+                      bgl::scene::Scene& scene);
 
-    static void UpdateBuildingVisual(const std::shared_ptr<bgl::scene::SceneNode>& root,
-                                     const sim::BuildingEntity& b, float dt);
+    static void UpdateBuildingVisual(const std::shared_ptr<bgl::scene::SceneNode>& root, const sim::BuildingEntity& b,
+                                     float dt);
 
     void Clear() noexcept;
 

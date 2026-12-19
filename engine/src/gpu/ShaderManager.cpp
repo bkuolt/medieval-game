@@ -140,6 +140,15 @@ constexpr char kEmbRtPathtrace[] = {
 constexpr char kEmbRtPathtraceBindless[] = {
 #embed "shaders/rt_pathtrace_bindless.wgsl"
 };
+constexpr char kEmbTerrain[] = {
+#embed "shaders/terrain.wgsl"
+};
+constexpr char kEmbWater[] = {
+#embed "shaders/water.wgsl"
+};
+constexpr char kEmbSelectionRing[] = {
+#embed "shaders/selection_ring.wgsl"
+};
 
 #if __has_embed("shaders/spirv/pbr.spv")
 alignas(uint32_t) constexpr unsigned char kEmbSpvBrdfLut[] = {
@@ -249,7 +258,7 @@ struct EmbeddedEntry {
     std::string_view bytes;
 };
 
-constexpr std::array<EmbeddedEntry, 38> kEmbeddedShaders{{
+constexpr std::array<EmbeddedEntry, 41> kEmbeddedShaders{{
     {"common/uniforms.wgsl", {kEmbCommonUniforms, sizeof(kEmbCommonUniforms)}},
     {"common/ggx_sample.wgsl", {kEmbCommonGgxSample, sizeof(kEmbCommonGgxSample)}},
     {"common/weather.wgsl", {kEmbCommonWeather, sizeof(kEmbCommonWeather)}},
@@ -288,6 +297,9 @@ constexpr std::array<EmbeddedEntry, 38> kEmbeddedShaders{{
     {"rt_composite.wgsl", {kEmbRtComposite, sizeof(kEmbRtComposite)}},
     {"rt_pathtrace.wgsl", {kEmbRtPathtrace, sizeof(kEmbRtPathtrace)}},
     {"rt_pathtrace_bindless.wgsl", {kEmbRtPathtraceBindless, sizeof(kEmbRtPathtraceBindless)}},
+    {"terrain.wgsl", {kEmbTerrain, sizeof(kEmbTerrain)}},
+    {"water.wgsl", {kEmbWater, sizeof(kEmbWater)}},
+    {"selection_ring.wgsl", {kEmbSelectionRing, sizeof(kEmbSelectionRing)}},
 }};
 
 #if defined(BGL_GPU_SPIRV_EMBEDDED)

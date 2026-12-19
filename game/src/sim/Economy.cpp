@@ -21,8 +21,7 @@ bool HasAllInputs(const std::array<uint32_t, kItemCount>& storage,
 }
 
 bool HasOutputCapacity(const std::array<uint32_t, kItemCount>& storage,
-                       const std::array<uint32_t, kItemCount>& produced,
-                       uint32_t maxPerGood) noexcept {
+                       const std::array<uint32_t, kItemCount>& produced, uint32_t maxPerGood) noexcept {
     for (size_t i{0}; i < kItemCount; ++i) {
         if (produced[i] > 0 && storage[i] + produced[i] > maxPerGood) {
             return false;
@@ -33,15 +32,10 @@ bool HasOutputCapacity(const std::array<uint32_t, kItemCount>& storage,
 
 } // namespace
 
-void Economy::Step(float simDt,
-                   std::vector<BuildingEntity>& buildings,
-                   const std::unordered_map<std::string, BuildingDef>& defs,
-                   ResourceCounts& globalResources,
-                   float happiness01,
-                   bool hasToolsBonus,
-                   std::vector<uint32_t>& outCompletedBuildingIds,
-                   std::vector<AudioEvent>& outAudio,
-                   uint32_t& outBreadProducedTotal,
+void Economy::Step(float simDt, std::vector<BuildingEntity>& buildings,
+                   const std::unordered_map<std::string, BuildingDef>& defs, ResourceCounts& globalResources,
+                   float happiness01, bool hasToolsBonus, std::vector<uint32_t>& outCompletedBuildingIds,
+                   std::vector<AudioEvent>& outAudio, uint32_t& outBreadProducedTotal,
                    uint32_t& outToolsProducedTotal) {
     const float speedMult{std::clamp(0.65f + happiness01 * 0.60f, 0.65f, 1.25f) * (hasToolsBonus ? 1.25f : 1.0f)};
 
@@ -119,9 +113,11 @@ void Economy::Step(float simDt,
             if (b.typeId == "bakery") {
                 outAudio.push_back({AudioEvent::Kind::PlaySfx3D, "bakery_oven", b.worldAabb.Center(), 0.7f, false});
             } else if (b.typeId == "stonemason") {
-                outAudio.push_back({AudioEvent::Kind::PlaySfx3D, "stonemason_hammer", b.worldAabb.Center(), 0.7f, false});
+                outAudio.push_back(
+                    {AudioEvent::Kind::PlaySfx3D, "stonemason_hammer", b.worldAabb.Center(), 0.7f, false});
             } else if (b.typeId == "blacksmith") {
-                outAudio.push_back({AudioEvent::Kind::PlaySfx3D, "blacksmith_anvil", b.worldAabb.Center(), 0.75f, false});
+                outAudio.push_back(
+                    {AudioEvent::Kind::PlaySfx3D, "blacksmith_anvil", b.worldAabb.Center(), 0.75f, false});
             }
         }
     }
@@ -131,8 +127,10 @@ float Economy::ComputeHappiness(const std::vector<BuildingEntity>& buildings,
                                 const std::unordered_map<std::string, BuildingDef>& defs,
                                 const ResourceCounts& resources) noexcept {
     float foodScore{0.0f};
-    if (resources.Get(ItemKind::Bread) > 0) foodScore += 0.35f;
-    if (resources.Get(ItemKind::Apples) > 0) foodScore += 0.25f;
+    if (resources.Get(ItemKind::Bread) > 0)
+        foodScore += 0.35f;
+    if (resources.Get(ItemKind::Apples) > 0)
+        foodScore += 0.25f;
 
     float auraBonus{0.0f};
     uint32_t housingCount{0};
@@ -157,7 +155,8 @@ float Economy::ComputeHappiness(const std::vector<BuildingEntity>& buildings,
         }
     }
 
-    const float roadScore{(housingCount > 0) ? 0.20f * (static_cast<float>(connectedCount) / float(housingCount)) : 0.20f};
+    const float roadScore{(housingCount > 0) ? 0.20f * (static_cast<float>(connectedCount) / float(housingCount))
+                                             : 0.20f};
     return std::clamp(0.15f + foodScore + std::min(0.40f, auraBonus) + roadScore, 0.25f, 1.0f);
 }
 

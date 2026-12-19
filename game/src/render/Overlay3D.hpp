@@ -36,12 +36,8 @@ public:
 
     bgl::core::Result<void> Initialize(bgl::rhi::Device* device, uint32_t sampleCount);
 
-    void RenderSelectionRing(bgl::rhi::RenderPassEncoder& pass,
-                             const bgl::gpu::FrameView& frameView,
-                             const glm::vec3& centerWorld,
-                             float radius,
-                             const glm::vec3& rgbColor,
-                             float timeSec);
+    void RenderSelectionRing(bgl::rhi::RenderPassEncoder& pass, const bgl::gpu::FrameView& frameView,
+                             const glm::vec3& centerWorld, float radius, const glm::vec3& rgbColor, float timeSec);
 
     void Shutdown() noexcept;
 

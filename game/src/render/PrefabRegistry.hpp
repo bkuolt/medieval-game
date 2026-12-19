@@ -104,8 +104,7 @@ private:
 
     std::shared_ptr<bgl::scene::SceneNode>
     CloneNodeSubtree(const PrefabEntry& entry, const std::shared_ptr<bgl::scene::SceneNode>& srcNode,
-                     bgl::scene::Scene& targetScene,
-                     std::unordered_map<int, int>& sourceToTargetNodeIndex,
+                     bgl::scene::Scene& targetScene, std::unordered_map<int, int>& sourceToTargetNodeIndex,
                      std::vector<int>& outClonedNodeIndices,
                      std::vector<std::shared_ptr<bgl::scene::SceneNode>>& outSkinnedNodes);
 

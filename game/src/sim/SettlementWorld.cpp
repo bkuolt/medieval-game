@@ -12,7 +12,8 @@
 
 namespace medieval::sim {
 
-bgl::core::Result<void> SettlementWorld::InitializeFromJson(std::string_view buildingsJson, std::string_view worldJson) {
+bgl::core::Result<void> SettlementWorld::InitializeFromJson(std::string_view buildingsJson,
+                                                            std::string_view worldJson) {
     auto parsedDefs{WorldLoader::ParseBuildingsJson(buildingsJson)};
     if (!parsedDefs) {
         return std::unexpected(parsedDefs.error());
@@ -50,29 +51,29 @@ bgl::core::Result<void> SettlementWorld::InitializeFromJson(std::string_view bui
             // Seed starter buildings with initial input buffers so village comes alive immediately
             for (auto& ent : buildings_) {
                 if (ent.id == *placed) {
-                if (ent.typeId == "bakery") {
-                    ent.inputs[static_cast<size_t>(ItemKind::Flour)] = 3;
-                    ent.inputs[static_cast<size_t>(ItemKind::Logs)] = 3;
-                    ent.outputs[static_cast<size_t>(ItemKind::Bread)] = 2;
-                } else if (ent.typeId == "windmill") {
-                    ent.inputs[static_cast<size_t>(ItemKind::Wheat)] = 4;
-                    ent.outputs[static_cast<size_t>(ItemKind::Flour)] = 2;
-                } else if (ent.typeId == "watermill") {
-                    ent.inputs[static_cast<size_t>(ItemKind::Logs)] = 3;
-                    ent.outputs[static_cast<size_t>(ItemKind::Planks)] = 2;
-                } else if (ent.typeId == "stonemason") {
-                    ent.inputs[static_cast<size_t>(ItemKind::RawStone)] = 3;
-                    ent.outputs[static_cast<size_t>(ItemKind::CutStone)] = 2;
-                } else if (ent.typeId == "blacksmith") {
-                    ent.inputs[static_cast<size_t>(ItemKind::IronOre)] = 2;
-                    ent.inputs[static_cast<size_t>(ItemKind::Coal)] = 2;
-                } else if (ent.typeId == "charcoal_kiln") {
-                    ent.inputs[static_cast<size_t>(ItemKind::Logs)] = 4;
-                    ent.outputs[static_cast<size_t>(ItemKind::Coal)] = 2;
-                } else if (ent.typeId == "tavern") {
-                    ent.inputs[static_cast<size_t>(ItemKind::Bread)] = 2;
-                    ent.inputs[static_cast<size_t>(ItemKind::Apples)] = 2;
-                }
+                    if (ent.typeId == "bakery") {
+                        ent.inputs[static_cast<size_t>(ItemKind::Flour)] = 3;
+                        ent.inputs[static_cast<size_t>(ItemKind::Logs)] = 3;
+                        ent.outputs[static_cast<size_t>(ItemKind::Bread)] = 2;
+                    } else if (ent.typeId == "windmill") {
+                        ent.inputs[static_cast<size_t>(ItemKind::Wheat)] = 4;
+                        ent.outputs[static_cast<size_t>(ItemKind::Flour)] = 2;
+                    } else if (ent.typeId == "watermill") {
+                        ent.inputs[static_cast<size_t>(ItemKind::Logs)] = 3;
+                        ent.outputs[static_cast<size_t>(ItemKind::Planks)] = 2;
+                    } else if (ent.typeId == "stonemason") {
+                        ent.inputs[static_cast<size_t>(ItemKind::RawStone)] = 3;
+                        ent.outputs[static_cast<size_t>(ItemKind::CutStone)] = 2;
+                    } else if (ent.typeId == "blacksmith") {
+                        ent.inputs[static_cast<size_t>(ItemKind::IronOre)] = 2;
+                        ent.inputs[static_cast<size_t>(ItemKind::Coal)] = 2;
+                    } else if (ent.typeId == "charcoal_kiln") {
+                        ent.inputs[static_cast<size_t>(ItemKind::Logs)] = 4;
+                        ent.outputs[static_cast<size_t>(ItemKind::Coal)] = 2;
+                    } else if (ent.typeId == "tavern") {
+                        ent.inputs[static_cast<size_t>(ItemKind::Bread)] = 2;
+                        ent.inputs[static_cast<size_t>(ItemKind::Apples)] = 2;
+                    }
                     break;
                 }
             }
@@ -111,10 +112,16 @@ void SettlementWorld::SpawnVillager(VillagerRole role, const glm::vec3& pos, uin
 }
 
 void SettlementWorld::SpawnAnimalsAroundVillage() {
-    constexpr std::array<glm::vec2, 10> chickenAnchors{{
-        {-10.0f, 6.0f}, {2.5f, 4.5f}, {-16.0f, -11.0f}, {9.0f, -6.0f}, {-4.0f, 5.0f},
-        {4.5f, -3.5f}, {13.5f, 0.5f}, {-8.0f, -11.0f}, {1.5f, 26.5f}, {-14.0f, 3.5f}
-    }};
+    constexpr std::array<glm::vec2, 10> chickenAnchors{{{-10.0f, 6.0f},
+                                                        {2.5f, 4.5f},
+                                                        {-16.0f, -11.0f},
+                                                        {9.0f, -6.0f},
+                                                        {-4.0f, 5.0f},
+                                                        {4.5f, -3.5f},
+                                                        {13.5f, 0.5f},
+                                                        {-8.0f, -11.0f},
+                                                        {1.5f, 26.5f},
+                                                        {-14.0f, 3.5f}}};
     for (const auto& a : chickenAnchors) {
         AnimalEntity e{};
         e.id = nextEntityId_++;
@@ -125,10 +132,14 @@ void SettlementWorld::SpawnAnimalsAroundVillage() {
         animals_.push_back(e);
     }
 
-    constexpr std::array<glm::vec2, 8> sheepAnchors{{
-        {-26.0f, 6.0f}, {24.0f, 4.0f}, {-8.0f, -28.0f}, {18.0f, -24.0f},
-        {-18.0f, 28.0f}, {14.0f, 26.0f}, {28.0f, -14.0f}, {-32.0f, -8.0f}
-    }};
+    constexpr std::array<glm::vec2, 8> sheepAnchors{{{-26.0f, 6.0f},
+                                                     {24.0f, 4.0f},
+                                                     {-8.0f, -28.0f},
+                                                     {18.0f, -24.0f},
+                                                     {-18.0f, 28.0f},
+                                                     {14.0f, 26.0f},
+                                                     {28.0f, -14.0f},
+                                                     {-32.0f, -8.0f}}};
     for (const auto& a : sheepAnchors) {
         AnimalEntity e{};
         e.id = nextEntityId_++;
@@ -227,8 +238,8 @@ bgl::core::Result<uint32_t> SettlementWorld::PlaceBuilding(std::string_view type
     const float wy{def.bridgePlacement ? TerrainWorld::kWaterLevel + 0.05f : terrain_.HeightAt(wc.x, wc.y)};
 
     if (!def.bridgePlacement) {
-        terrain_.PaintRect(centerGx - fp.x / 2, centerGz - fp.y / 2, centerGx + fp.x / 2, centerGz + fp.y / 2,
-                           35, 175, 45, 0);
+        terrain_.PaintRect(centerGx - fp.x / 2, centerGz - fp.y / 2, centerGx + fp.x / 2, centerGz + fp.y / 2, 35, 175,
+                           45, 0);
     }
 
     BuildingEntity ent{};
@@ -328,8 +339,8 @@ void SettlementWorld::SetBuildingPaused(uint32_t buildingId, bool paused) {
 void SettlementWorld::AdjustBuildingWorkers(uint32_t buildingId, int delta) {
     for (auto& b : buildings_) {
         if (b.id == buildingId) {
-            const int next{std::clamp(static_cast<int>(b.workersAssigned) + delta, 0,
-                                      static_cast<int>(b.workersRequired))};
+            const int next{
+                std::clamp(static_cast<int>(b.workersAssigned) + delta, 0, static_cast<int>(b.workersRequired))};
             b.workersAssigned = static_cast<uint32_t>(next);
             return;
         }
@@ -421,23 +432,36 @@ void SettlementWorld::UpdateQuests() {
     uint32_t tileCottages{0};
 
     for (const auto& b : buildings_) {
-        if (b.phase != BuildingPhase::Active) continue;
-        if (b.typeId == "wooden_bridge" || b.typeId == "stone_bridge") hasBridge = true;
-        if (b.typeId == "quarry") hasQuarry = true;
-        if (b.typeId == "stonemason") hasStonemason = true;
-        if (b.typeId == "charcoal_kiln") hasKiln = true;
-        if (b.typeId == "blacksmith") hasBlacksmith = true;
-        if (b.typeId == "tavern") hasTavern = true;
-        if (b.typeId == "village_well") hasWell = true;
-        if (b.typeId == "manor_house") hasManorOrTiles = true;
-        if (b.typeId == "cottage_tile") ++tileCottages;
+        if (b.phase != BuildingPhase::Active)
+            continue;
+        if (b.typeId == "wooden_bridge" || b.typeId == "stone_bridge")
+            hasBridge = true;
+        if (b.typeId == "quarry")
+            hasQuarry = true;
+        if (b.typeId == "stonemason")
+            hasStonemason = true;
+        if (b.typeId == "charcoal_kiln")
+            hasKiln = true;
+        if (b.typeId == "blacksmith")
+            hasBlacksmith = true;
+        if (b.typeId == "tavern")
+            hasTavern = true;
+        if (b.typeId == "village_well")
+            hasWell = true;
+        if (b.typeId == "manor_house")
+            hasManorOrTiles = true;
+        if (b.typeId == "cottage_tile")
+            ++tileCottages;
     }
-    if (tileCottages >= 2) hasManorOrTiles = true;
+    if (tileCottages >= 2)
+        hasManorOrTiles = true;
 
-    quests_[0] = {"1. Brückenschlag & Stein", "Brücke, Steinbruch & Steinmetz", hasBridge && hasQuarry && hasStonemason};
+    quests_[0] = {"1. Brückenschlag & Stein", "Brücke, Steinbruch & Steinmetz",
+                  hasBridge && hasQuarry && hasStonemason};
     quests_[1] = {"2. Täglich Brot", std::format("Brot gebacken: {}/10", std::min(10u, breadProducedTotal_)),
                   breadProducedTotal_ >= 10};
-    quests_[2] = {"3. Eisen & Glut", std::format("Köhler + Schmiede ({}/4 Werkzeug)", std::min(4u, toolsProducedTotal_)),
+    quests_[2] = {"3. Eisen & Glut",
+                  std::format("Köhler + Schmiede ({}/4 Werkzeug)", std::min(4u, toolsProducedTotal_)),
                   hasKiln && hasBlacksmith && toolsProducedTotal_ >= 4};
     quests_[3] = {"4. Blühende Stadt", "Vogthaus/2×Ziegel, Taverne & Brunnen",
                   hasManorOrTiles && hasTavern && hasWell && happiness01_ >= 0.80f};
@@ -450,8 +474,8 @@ void SettlementWorld::Step(float rawDt) {
     const float simDt{rawDt * static_cast<float>(gameSpeed)};
 
     const bool hasTools{resources_.Get(ItemKind::Tools) > 0};
-    Economy::Step(simDt, buildings_, defs_, resources_, happiness01_, hasTools, completedBuildingEvents_,
-                  audioEvents_, breadProducedTotal_, toolsProducedTotal_);
+    Economy::Step(simDt, buildings_, defs_, resources_, happiness01_, hasTools, completedBuildingEvents_, audioEvents_,
+                  breadProducedTotal_, toolsProducedTotal_);
     Logistics::Step(simDt, villagers_, animals_, buildings_, defs_, navGrid_, terrain_);
     UpdatePopulationAndConsumption(simDt);
     UpdateQuests();
@@ -480,7 +504,8 @@ UiSnapshot SettlementWorld::BuildUiSnapshot(float fps, float frameMs, uint32_t d
 
     uint32_t idleCount{0};
     for (const auto& v : villagers_) {
-        if (v.state == VillagerState::Idle) ++idleCount;
+        if (v.state == VillagerState::Idle)
+            ++idleCount;
     }
     snap.popIdle = idleCount;
 
@@ -503,9 +528,10 @@ UiSnapshot SettlementWorld::BuildUiSnapshot(float fps, float frameMs, uint32_t d
             info.displayName = b.displayName;
             info.phase = b.phase;
             info.paused = b.paused;
-            info.progress01 = (b.phase == BuildingPhase::Constructing)
-                                  ? std::clamp(b.buildProgressSec / std::max(0.1f, b.buildDurationSec), 0.0f, 1.0f)
-                                  : ((b.durationSec > 0.0f) ? std::clamp(b.progressSec / b.durationSec, 0.0f, 1.0f) : 0.0f);
+            info.progress01 =
+                (b.phase == BuildingPhase::Constructing)
+                    ? std::clamp(b.buildProgressSec / std::max(0.1f, b.buildDurationSec), 0.0f, 1.0f)
+                    : ((b.durationSec > 0.0f) ? std::clamp(b.progressSec / b.durationSec, 0.0f, 1.0f) : 0.0f);
             info.inputs = b.inputs;
             info.outputs = b.outputs;
             info.workersAssigned = b.workersAssigned;

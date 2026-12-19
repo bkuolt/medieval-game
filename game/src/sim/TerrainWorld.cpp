@@ -171,10 +171,12 @@ void TerrainWorld::UpdateRockSplatAround(int gx, int gz, int radiusCells) {
     const int rad{radiusCells + 2};
     for (int dz{-rad}; dz <= rad; ++dz) {
         const int pz{gz + dz};
-        if (pz < 0 || pz >= kSplatDim) continue;
+        if (pz < 0 || pz >= kSplatDim)
+            continue;
         for (int dx{-rad}; dx <= rad; ++dx) {
             const int px{gx + dx};
-            if (px < 0 || px >= kSplatDim) continue;
+            if (px < 0 || px >= kSplatDim)
+                continue;
             const float wx{static_cast<float>(px - kHalfSizeMeters) + 0.5f};
             const float wz{static_cast<float>(pz - kHalfSizeMeters) + 0.5f};
             const glm::vec3 n{NormalAt(wx, wz)};
@@ -193,12 +195,15 @@ void TerrainWorld::SculptHeight(int gx, int gz, int radiusCells, float deltaMete
     const int rad{std::max(1, radiusCells)};
     for (int dz{-rad}; dz <= rad; ++dz) {
         const int pz{gz + dz};
-        if (pz < 0 || pz >= kGridDim) continue;
+        if (pz < 0 || pz >= kGridDim)
+            continue;
         for (int dx{-rad}; dx <= rad; ++dx) {
             const int px{gx + dx};
-            if (px < 0 || px >= kGridDim) continue;
+            if (px < 0 || px >= kGridDim)
+                continue;
             const float dist{std::hypot(static_cast<float>(dx), static_cast<float>(dz))};
-            if (dist > static_cast<float>(rad)) continue;
+            if (dist > static_cast<float>(rad))
+                continue;
             const float w{1.0f - SmoothStep(0.0f, static_cast<float>(rad), dist)};
             auto& h{heights_[static_cast<size_t>(pz) * kGridDim + static_cast<size_t>(px)]};
             h = std::clamp(h + deltaMeters * w, -4.0f, 24.0f);
@@ -216,12 +221,15 @@ void TerrainWorld::FlattenHeight(int gx, int gz, int radiusCells) {
     const int rad{std::max(1, radiusCells)};
     for (int dz{-rad}; dz <= rad; ++dz) {
         const int pz{cz + dz};
-        if (pz < 0 || pz >= kGridDim) continue;
+        if (pz < 0 || pz >= kGridDim)
+            continue;
         for (int dx{-rad}; dx <= rad; ++dx) {
             const int px{cx + dx};
-            if (px < 0 || px >= kGridDim) continue;
+            if (px < 0 || px >= kGridDim)
+                continue;
             const float dist{std::hypot(static_cast<float>(dx), static_cast<float>(dz))};
-            if (dist > static_cast<float>(rad)) continue;
+            if (dist > static_cast<float>(rad))
+                continue;
             const float w{1.0f - SmoothStep(0.0f, static_cast<float>(rad), dist)};
             auto& h{heights_[static_cast<size_t>(pz) * kGridDim + static_cast<size_t>(px)]};
             h = std::lerp(h, targetH, w * 0.65f);
@@ -264,12 +272,15 @@ void TerrainWorld::PaintRoad(int gx, int gz, int radiusCells, bool cobble) {
     const int rad{std::max(1, radiusCells)};
     for (int dz{-rad}; dz <= rad; ++dz) {
         const int pz{gz + dz};
-        if (pz < 0 || pz >= kSplatDim) continue;
+        if (pz < 0 || pz >= kSplatDim)
+            continue;
         for (int dx{-rad}; dx <= rad; ++dx) {
             const int px{gx + dx};
-            if (px < 0 || px >= kSplatDim) continue;
+            if (px < 0 || px >= kSplatDim)
+                continue;
             const float dist{std::hypot(static_cast<float>(dx), static_cast<float>(dz))};
-            if (dist > static_cast<float>(rad) + 0.35f) continue;
+            if (dist > static_cast<float>(rad) + 0.35f)
+                continue;
             const float falloff{1.0f - SmoothStep(0.35f, static_cast<float>(rad) + 0.35f, dist)};
             const size_t idx{(static_cast<size_t>(pz) * kSplatDim + static_cast<size_t>(px)) * 4u};
             const uint8_t targetG{cobble ? uint8_t{35} : uint8_t{235}};
@@ -282,8 +293,7 @@ void TerrainWorld::PaintRoad(int gx, int gz, int radiusCells, bool cobble) {
                 static_cast<uint8_t>(std::lerp(float(splatmapRgba_[idx + 1]), float(targetG), falloff));
             splatmapRgba_[idx + 2] =
                 static_cast<uint8_t>(std::lerp(float(splatmapRgba_[idx + 2]), float(targetB), falloff));
-            splatmapRgba_[idx + 3] =
-                static_cast<uint8_t>(std::lerp(float(splatmapRgba_[idx + 3]), 0.0f, falloff));
+            splatmapRgba_[idx + 3] = static_cast<uint8_t>(std::lerp(float(splatmapRgba_[idx + 3]), 0.0f, falloff));
         }
     }
     splatmapDirty_ = true;

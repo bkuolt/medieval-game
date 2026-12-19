@@ -15,10 +15,8 @@ namespace medieval::render {
 
 class AudioAdapter {
 public:
-    void ProcessEvents(bgl::audio::SoundEngine& soundEngine,
-                       std::span<const sim::AudioEvent> events,
-                       sim::WeatherKind weather,
-                       const glm::vec3& cameraPos);
+    void ProcessEvents(bgl::audio::SoundEngine& soundEngine, std::span<const sim::AudioEvent> events,
+                       sim::WeatherKind weather, const glm::vec3& cameraPos);
 
 private:
     bool rainPlaying_{false};

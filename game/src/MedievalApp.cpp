@@ -72,6 +72,9 @@ bgl::core::Result<void> MedievalApp::Initialize(const MedievalAppConfig& config)
     pipelineManager_.SetEnvironmentPreset(bgl::gpu::EnvironmentPreset::MediterraneanCourtyard);
     pipelineManager_.SetLodEnabled(true);
     pipelineManager_.SetAutoLodEnabled(true);
+    pipelineManager_.GetPostProcessPass().SetBloomEnabled(true);
+    pipelineManager_.GetPostProcessPass().SetBloomThreshold(0.95f);
+    pipelineManager_.GetPostProcessPass().SetBloomIntensity(0.42f);
     SetSunAzimuthElevation(glm::radians(42.0f), glm::radians(40.0f));
     SetTimeOfDay(13.5f);
     showBoundingBoxes_ = false;
@@ -243,6 +246,21 @@ void MedievalApp::RebuildSceneFromWorld() {
     pipelineManager_.PrepareScene(*activeScene_);
     CacheSceneMetrics();
     RebuildSpatialIndex();
+
+    // Highlight the starter bakery by default so golden selection ring + outline appear at launch
+    if (!world_.selectedBuildingId && !world_.GetBuildings().empty()) {
+        uint32_t initialId{world_.GetBuildings().front().id};
+        for (const auto& b : world_.GetBuildings()) {
+            if (b.typeId == "bakery") {
+                initialId = b.id;
+                break;
+            }
+        }
+        world_.selectedBuildingId = initialId;
+        if (auto it{buildingNodes_.find(initialId)}; it != buildingNodes_.end() && it->second) {
+            SelectNode(it->second, it->second->nodeIndex);
+        }
+    }
 
     BGL_LOG_INFO("V0.2 world scene ready ({} buildings, {} villagers, {} animals, {} primitives).",
                  world_.GetBuildings().size(), world_.GetVillagers().size(), world_.GetAnimals().size(),

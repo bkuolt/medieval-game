@@ -48,10 +48,8 @@ bool MoveAlongPath(VillagerEntity& v, float simDt, const NavGrid& navGrid, const
     return false;
 }
 
-bool TryAssignJob(VillagerEntity& v,
-                  std::vector<BuildingEntity>& buildings,
-                  const std::unordered_map<std::string, BuildingDef>& defs,
-                  const NavGrid& navGrid) {
+bool TryAssignJob(VillagerEntity& v, std::vector<BuildingEntity>& buildings,
+                  const std::unordered_map<std::string, BuildingDef>& defs, const NavGrid& navGrid) {
     struct Candidate {
         uint32_t senderId;
         uint32_t receiverId;
@@ -140,101 +138,100 @@ bool TryAssignJob(VillagerEntity& v,
 
 } // namespace
 
-void Logistics::Step(float simDt,
-                     std::vector<VillagerEntity>& villagers,
-                     std::vector<AnimalEntity>& animals,
-                     std::vector<BuildingEntity>& buildings,
-                     const std::unordered_map<std::string, BuildingDef>& defs,
-                     const NavGrid& navGrid,
-                     const TerrainWorld& terrain) {
+void Logistics::Step(float simDt, std::vector<VillagerEntity>& villagers, std::vector<AnimalEntity>& animals,
+                     std::vector<BuildingEntity>& buildings, const std::unordered_map<std::string, BuildingDef>& defs,
+                     const NavGrid& navGrid, const TerrainWorld& terrain) {
     for (auto& v : villagers) {
         switch (v.state) {
-            case VillagerState::Idle: {
-                v.waitTimer -= simDt;
-                if (v.waitTimer <= 0.0f) {
-                    v.waitTimer = 0.5f;
-                    TryAssignJob(v, buildings, defs, navGrid);
-                }
+        case VillagerState::Idle: {
+            v.waitTimer -= simDt;
+            if (v.waitTimer <= 0.0f) {
+                v.waitTimer = 0.5f;
+                TryAssignJob(v, buildings, defs, navGrid);
+            }
+            break;
+        }
+        case VillagerState::WalkToPickup: {
+            auto* sender{FindBuilding(buildings, v.sourceBuildingId)};
+            auto* receiver{FindBuilding(buildings, v.targetBuildingId)};
+            if (!sender || !receiver) {
+                ReleaseReservationsForBuilding(v.sourceBuildingId, villagers, buildings);
+                v.state = VillagerState::Idle;
+                v.carryingVisual = false;
                 break;
             }
-            case VillagerState::WalkToPickup: {
+            if (MoveAlongPath(v, simDt, navGrid, terrain)) {
+                v.state = VillagerState::PickUp;
+                v.waitTimer = 0.35f;
+            }
+            break;
+        }
+        case VillagerState::PickUp: {
+            v.waitTimer -= simDt;
+            if (v.waitTimer <= 0.0f) {
                 auto* sender{FindBuilding(buildings, v.sourceBuildingId)};
                 auto* receiver{FindBuilding(buildings, v.targetBuildingId)};
-                if (!sender || !receiver) {
-                    ReleaseReservationsForBuilding(v.sourceBuildingId, villagers, buildings);
-                    v.state = VillagerState::Idle;
-                    v.carryingVisual = false;
-                    break;
-                }
-                if (MoveAlongPath(v, simDt, navGrid, terrain)) {
-                    v.state = VillagerState::PickUp;
-                    v.waitTimer = 0.35f;
-                }
-                break;
-            }
-            case VillagerState::PickUp: {
-                v.waitTimer -= simDt;
-                if (v.waitTimer <= 0.0f) {
-                    auto* sender{FindBuilding(buildings, v.sourceBuildingId)};
-                    auto* receiver{FindBuilding(buildings, v.targetBuildingId)};
-                    const size_t idx{static_cast<size_t>(v.item)};
-                    if (!sender || !receiver || sender->outputs[idx] == 0) {
-                        if (sender && sender->reservedOutputs[idx] > 0) sender->reservedOutputs[idx] -= 1;
-                        if (receiver && receiver->reservedInputs[idx] > 0) receiver->reservedInputs[idx] -= 1;
-                        v.state = VillagerState::Idle;
-                        v.carryingVisual = false;
-                        break;
-                    }
-                    sender->outputs[idx] -= 1;
-                    if (sender->reservedOutputs[idx] > 0) {
-                        sender->reservedOutputs[idx] -= 1;
-                    }
-
-                    const glm::ivec2 curGrid{NavGrid::WorldToGrid(v.position.x, v.position.z)};
-                    if (auto pathToDrop{navGrid.FindPath(curGrid, receiver->entryCell)}; pathToDrop) {
-                        v.path = std::move(*pathToDrop);
-                        v.pathIndex = 0;
-                        v.carryingVisual = true;
-                        v.state = VillagerState::WalkToDropoff;
-                    } else {
-                        sender->outputs[idx] += 1;
-                        if (receiver->reservedInputs[idx] > 0) receiver->reservedInputs[idx] -= 1;
-                        v.state = VillagerState::Idle;
-                        v.carryingVisual = false;
-                    }
-                }
-                break;
-            }
-            case VillagerState::WalkToDropoff: {
-                auto* receiver{FindBuilding(buildings, v.targetBuildingId)};
-                if (!receiver) {
-                    v.state = VillagerState::Idle;
-                    v.carryingVisual = false;
-                    break;
-                }
-                if (MoveAlongPath(v, simDt, navGrid, terrain)) {
-                    v.state = VillagerState::DropOff;
-                }
-                break;
-            }
-            case VillagerState::DropOff: {
-                auto* receiver{FindBuilding(buildings, v.targetBuildingId)};
                 const size_t idx{static_cast<size_t>(v.item)};
-                if (receiver) {
-                    receiver->inputs[idx] += 1;
-                    if (receiver->reservedInputs[idx] > 0) {
+                if (!sender || !receiver || sender->outputs[idx] == 0) {
+                    if (sender && sender->reservedOutputs[idx] > 0)
+                        sender->reservedOutputs[idx] -= 1;
+                    if (receiver && receiver->reservedInputs[idx] > 0)
                         receiver->reservedInputs[idx] -= 1;
-                    }
+                    v.state = VillagerState::Idle;
+                    v.carryingVisual = false;
+                    break;
                 }
-                v.carryingVisual = false;
-                v.path.clear();
-                v.pathIndex = 0;
-                v.sourceBuildingId = 0;
-                v.targetBuildingId = 0;
+                sender->outputs[idx] -= 1;
+                if (sender->reservedOutputs[idx] > 0) {
+                    sender->reservedOutputs[idx] -= 1;
+                }
+
+                const glm::ivec2 curGrid{NavGrid::WorldToGrid(v.position.x, v.position.z)};
+                if (auto pathToDrop{navGrid.FindPath(curGrid, receiver->entryCell)}; pathToDrop) {
+                    v.path = std::move(*pathToDrop);
+                    v.pathIndex = 0;
+                    v.carryingVisual = true;
+                    v.state = VillagerState::WalkToDropoff;
+                } else {
+                    sender->outputs[idx] += 1;
+                    if (receiver->reservedInputs[idx] > 0)
+                        receiver->reservedInputs[idx] -= 1;
+                    v.state = VillagerState::Idle;
+                    v.carryingVisual = false;
+                }
+            }
+            break;
+        }
+        case VillagerState::WalkToDropoff: {
+            auto* receiver{FindBuilding(buildings, v.targetBuildingId)};
+            if (!receiver) {
                 v.state = VillagerState::Idle;
-                v.waitTimer = 0.25f;
+                v.carryingVisual = false;
                 break;
             }
+            if (MoveAlongPath(v, simDt, navGrid, terrain)) {
+                v.state = VillagerState::DropOff;
+            }
+            break;
+        }
+        case VillagerState::DropOff: {
+            auto* receiver{FindBuilding(buildings, v.targetBuildingId)};
+            const size_t idx{static_cast<size_t>(v.item)};
+            if (receiver) {
+                receiver->inputs[idx] += 1;
+                if (receiver->reservedInputs[idx] > 0) {
+                    receiver->reservedInputs[idx] -= 1;
+                }
+            }
+            v.carryingVisual = false;
+            v.path.clear();
+            v.pathIndex = 0;
+            v.sourceBuildingId = 0;
+            v.targetBuildingId = 0;
+            v.state = VillagerState::Idle;
+            v.waitTimer = 0.25f;
+            break;
+        }
         }
     }
 
@@ -268,8 +265,7 @@ void Logistics::Step(float simDt,
     }
 }
 
-void Logistics::ReleaseReservationsForBuilding(uint32_t buildingId,
-                                               std::vector<VillagerEntity>& villagers,
+void Logistics::ReleaseReservationsForBuilding(uint32_t buildingId, std::vector<VillagerEntity>& villagers,
                                                std::vector<BuildingEntity>& buildings) {
     for (auto& v : villagers) {
         if (v.sourceBuildingId != buildingId && v.targetBuildingId != buildingId) {

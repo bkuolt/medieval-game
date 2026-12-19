@@ -45,8 +45,7 @@ std::optional<glm::vec3> IntersectRayTerrain(const bgl::core::Ray& ray, const Te
     return std::nullopt;
 }
 
-std::optional<uint32_t> IntersectRayBuilding(const bgl::core::Ray& ray,
-                                             std::span<const BuildingEntity> buildings,
+std::optional<uint32_t> IntersectRayBuilding(const bgl::core::Ray& ray, std::span<const BuildingEntity> buildings,
                                              float maxDist) noexcept {
     float bestT{maxDist};
     std::optional<uint32_t> bestId{};
@@ -61,8 +60,7 @@ std::optional<uint32_t> IntersectRayBuilding(const bgl::core::Ray& ray,
     return bestId;
 }
 
-std::optional<uint32_t> IntersectRayVillager(const bgl::core::Ray& ray,
-                                             std::span<const VillagerEntity> villagers,
+std::optional<uint32_t> IntersectRayVillager(const bgl::core::Ray& ray, std::span<const VillagerEntity> villagers,
                                              float maxDist) noexcept {
     float bestT{maxDist};
     std::optional<uint32_t> bestId{};

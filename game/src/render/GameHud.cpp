@@ -28,8 +28,9 @@ bgl::core::Result<void> GameHud::Initialize(bgl::rhi::Device* device, bgl::rhi::
     });
     titlePanel_.AddLabel("52 Assets · 5 Produktionsketten · Baustellen · A*-Logistik");
     titlePanel_.AddButton({.label = "Siedlung betreten", .onClick = [this] {
-        if (cb_.onStartGame) cb_.onStartGame();
-    }});
+                               if (cb_.onStartGame)
+                                   cb_.onStartGame();
+                           }});
 
     // 2. Top-Left Resource & Quest Bar
     topPanel_ = ui_.CreatePanel({
@@ -56,14 +57,32 @@ bgl::core::Result<void> GameHud::Initialize(bgl::rhi::Device* device, bgl::rhi::
         .frosted = true,
     });
     auto speedRow{ctrlPanel_.AddContainer({.horizontal = true, .spacing = 6.0f})};
-    speedRow.AddButton("Pause", [this] { if (cb_.onSetSpeed) cb_.onSetSpeed(0); });
-    speedRow.AddButton("1x", [this] { if (cb_.onSetSpeed) cb_.onSetSpeed(1); });
-    speedRow.AddButton("2x", [this] { if (cb_.onSetSpeed) cb_.onSetSpeed(2); });
-    speedRow.AddButton("3x", [this] { if (cb_.onSetSpeed) cb_.onSetSpeed(3); });
+    speedRow.AddButton("Pause", [this] {
+        if (cb_.onSetSpeed)
+            cb_.onSetSpeed(0);
+    });
+    speedRow.AddButton("1x", [this] {
+        if (cb_.onSetSpeed)
+            cb_.onSetSpeed(1);
+    });
+    speedRow.AddButton("2x", [this] {
+        if (cb_.onSetSpeed)
+            cb_.onSetSpeed(2);
+    });
+    speedRow.AddButton("3x", [this] {
+        if (cb_.onSetSpeed)
+            cb_.onSetSpeed(3);
+    });
 
     auto envRow{ctrlPanel_.AddContainer({.horizontal = true, .spacing = 6.0f})};
-    weatherBtn_ = envRow.AddButton("Wetter: Sonne", [this] { if (cb_.onToggleWeather) cb_.onToggleWeather(); });
-    instantBtn_ = envRow.AddButton("Sofortbau: AUS", [this] { if (cb_.onToggleInstantBuild) cb_.onToggleInstantBuild(); });
+    weatherBtn_ = envRow.AddButton("Wetter: Sonne", [this] {
+        if (cb_.onToggleWeather)
+            cb_.onToggleWeather();
+    });
+    instantBtn_ = envRow.AddButton("Sofortbau: AUS", [this] {
+        if (cb_.onToggleInstantBuild)
+            cb_.onToggleInstantBuild();
+    });
 
     timeSlider_ = ctrlPanel_.AddSlider({
         .label = "Tageszeit",
@@ -72,12 +91,22 @@ bgl::core::Result<void> GameHud::Initialize(bgl::rhi::Device* device, bgl::rhi::
         .step = 0.25f,
         .value = 13.5f,
         .format = "{:.1f}h",
-        .onChange = [this](float h) { if (cb_.onSetTimeOfDay) cb_.onSetTimeOfDay(h); },
+        .onChange =
+            [this](float h) {
+                if (cb_.onSetTimeOfDay)
+                    cb_.onSetTimeOfDay(h);
+            },
     });
 
     auto saveRow{ctrlPanel_.AddContainer({.horizontal = true, .spacing = 6.0f})};
-    saveRow.AddButton("Speichern (F5)", [this] { if (cb_.onSave) cb_.onSave(); });
-    saveRow.AddButton("Laden (F9)", [this] { if (cb_.onLoad) cb_.onLoad(); });
+    saveRow.AddButton("Speichern (F5)", [this] {
+        if (cb_.onSave)
+            cb_.onSave();
+    });
+    saveRow.AddButton("Laden (F9)", [this] {
+        if (cb_.onLoad)
+            cb_.onLoad();
+    });
 
     debugPanel_ = ui_.CreatePanel({
         .title = "F3 Telemetry",
@@ -102,11 +131,11 @@ bgl::core::Result<void> GameHud::Initialize(bgl::rhi::Device* device, bgl::rhi::
         .accentBar = true,
     });
     auto tabs{dockPanel_.AddTabs({.activeTab = 0, .onChange = [this](size_t idx) {
-        activeTab_ = idx;
-        for (size_t i{0}; i < tabContainers_.size(); ++i) {
-            tabContainers_[i].SetVisible(i == idx);
-        }
-    }})};
+                                      activeTab_ = idx;
+                                      for (size_t i{0}; i < tabContainers_.size(); ++i) {
+                                          tabContainers_[i].SetVisible(i == idx);
+                                      }
+                                  }})};
     tabs.SetOptions(std::array<std::string_view, 4>{"Wohnen & Dorf", "Nahrung", "Handwerk", "Wege & Deko"});
 
     for (size_t i{0}; i < 4; ++i) {
@@ -116,9 +145,11 @@ bgl::core::Result<void> GameHud::Initialize(bgl::rhi::Device* device, bgl::rhi::
     auto addBuildBtn = [&](size_t tab, std::string_view label, std::string_view typeId, std::string_view tip) {
         tabContainers_[tab].AddButton({
             .label = std::string{label},
-            .onClick = [this, id = std::string{typeId}] {
-                if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::Building, id);
-            },
+            .onClick =
+                [this, id = std::string{typeId}] {
+                    if (cb_.onSelectTool)
+                        cb_.onSelectTool(sim::BuildToolKind::Building, id);
+                },
             .tooltip = std::string{tip},
         });
     };
@@ -148,16 +179,43 @@ bgl::core::Result<void> GameHud::Initialize(bgl::rhi::Device* device, bgl::rhi::
     addBuildBtn(2, "Lagerhaus", "warehouse", "Logistik-Puffer");
 
     // Tab 3: Roads, Sculpting, Deco & Demolish
-    tabContainers_[3].AddButton("Auswahl", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::Select, ""); });
-    tabContainers_[3].AddButton("Erdweg", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::RoadDirt, ""); });
-    tabContainers_[3].AddButton("Kopfstein", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::RoadCobble, ""); });
-    tabContainers_[3].AddButton("Hügel +", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::SculptRaise, ""); });
-    tabContainers_[3].AddButton("Tal -", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::SculptLower, ""); });
-    tabContainers_[3].AddButton("Ebnen", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::SculptFlatten, ""); });
-    tabContainers_[3].AddButton("Zaun", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::Fence, "fence_segment"); });
-    tabContainers_[3].AddButton("Mauer", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::StoneWall, "stone_wall_segment"); });
+    tabContainers_[3].AddButton("Auswahl", [this] {
+        if (cb_.onSelectTool)
+            cb_.onSelectTool(sim::BuildToolKind::Select, "");
+    });
+    tabContainers_[3].AddButton("Erdweg", [this] {
+        if (cb_.onSelectTool)
+            cb_.onSelectTool(sim::BuildToolKind::RoadDirt, "");
+    });
+    tabContainers_[3].AddButton("Kopfstein", [this] {
+        if (cb_.onSelectTool)
+            cb_.onSelectTool(sim::BuildToolKind::RoadCobble, "");
+    });
+    tabContainers_[3].AddButton("Hügel +", [this] {
+        if (cb_.onSelectTool)
+            cb_.onSelectTool(sim::BuildToolKind::SculptRaise, "");
+    });
+    tabContainers_[3].AddButton("Tal -", [this] {
+        if (cb_.onSelectTool)
+            cb_.onSelectTool(sim::BuildToolKind::SculptLower, "");
+    });
+    tabContainers_[3].AddButton("Ebnen", [this] {
+        if (cb_.onSelectTool)
+            cb_.onSelectTool(sim::BuildToolKind::SculptFlatten, "");
+    });
+    tabContainers_[3].AddButton("Zaun", [this] {
+        if (cb_.onSelectTool)
+            cb_.onSelectTool(sim::BuildToolKind::Fence, "fence_segment");
+    });
+    tabContainers_[3].AddButton("Mauer", [this] {
+        if (cb_.onSelectTool)
+            cb_.onSelectTool(sim::BuildToolKind::StoneWall, "stone_wall_segment");
+    });
     addBuildBtn(3, "Laterne", "lantern_post", "Warmes Licht bei Nacht/Regen");
-    tabContainers_[3].AddButton("Abriss [X]", [this] { if (cb_.onSelectTool) cb_.onSelectTool(sim::BuildToolKind::Demolish, ""); });
+    tabContainers_[3].AddButton("Abriss [X]", [this] {
+        if (cb_.onSelectTool)
+            cb_.onSelectTool(sim::BuildToolKind::Demolish, "");
+    });
 
     modeBadge_ = ui_.CreateBadge({.x = 14.0f, .y = 14.0f, .text = "Auswahl", .visible = false});
 
@@ -180,25 +238,31 @@ bgl::core::Result<void> GameHud::Initialize(bgl::rhi::Device* device, bgl::rhi::
 
     auto inspRow1{inspectorPanel_.AddContainer({.horizontal = true, .spacing = 6.0f})};
     workerMinusBtn_ = inspRow1.AddButton("- Arbeiter", [this] {
-        if (cb_.onAdjustWorkers && selectedEntityId_ != 0) cb_.onAdjustWorkers(selectedEntityId_, -1);
+        if (cb_.onAdjustWorkers && selectedEntityId_ != 0)
+            cb_.onAdjustWorkers(selectedEntityId_, -1);
     });
     workerPlusBtn_ = inspRow1.AddButton("+ Arbeiter", [this] {
-        if (cb_.onAdjustWorkers && selectedEntityId_ != 0) cb_.onAdjustWorkers(selectedEntityId_, 1);
+        if (cb_.onAdjustWorkers && selectedEntityId_ != 0)
+            cb_.onAdjustWorkers(selectedEntityId_, 1);
     });
 
     auto inspRow2{inspectorPanel_.AddContainer({.horizontal = true, .spacing = 6.0f})};
     pauseBtn_ = inspRow2.AddButton("Pause", [this] {
-        if (cb_.onTogglePause && selectedEntityId_ != 0) cb_.onTogglePause(selectedEntityId_);
+        if (cb_.onTogglePause && selectedEntityId_ != 0)
+            cb_.onTogglePause(selectedEntityId_);
     });
     upgradeBtn_ = inspRow2.AddButton("Ausbauen", [this] {
-        if (cb_.onUpgradeBuilding && selectedEntityId_ != 0) cb_.onUpgradeBuilding(selectedEntityId_);
+        if (cb_.onUpgradeBuilding && selectedEntityId_ != 0)
+            cb_.onUpgradeBuilding(selectedEntityId_);
     });
     demolishBtn_ = inspRow2.AddButton("Abriss", [this] {
-        if (cb_.onDemolishBuilding && selectedEntityId_ != 0) cb_.onDemolishBuilding(selectedEntityId_);
+        if (cb_.onDemolishBuilding && selectedEntityId_ != 0)
+            cb_.onDemolishBuilding(selectedEntityId_);
     });
 
     followBtn_ = inspectorPanel_.AddButton("Kamera folgt Siedler", [this] {
-        if (cb_.onToggleFollowVillager) cb_.onToggleFollowVillager();
+        if (cb_.onToggleFollowVillager)
+            cb_.onToggleFollowVillager();
     });
 
     for (auto& wb : warningBadges_) {
@@ -216,12 +280,14 @@ bgl::core::Result<void> GameHud::Initialize(bgl::rhi::Device* device, bgl::rhi::
 }
 
 void GameHud::Update(float dt, uint32_t width, uint32_t height, const bgl::ui::UiInputState& input) {
-    if (!initialized_) return;
+    if (!initialized_)
+        return;
     ui_.Update(dt, width, height, input);
 }
 
 void GameHud::Sync(const sim::UiSnapshot& snap, const glm::mat4& viewProj, uint32_t width, uint32_t height) {
-    if (!initialized_) return;
+    if (!initialized_)
+        return;
 
     const bool isTitle{snap.screen == sim::GameScreen::Title};
     titlePanel_.SetVisible(isTitle && !photoMode_);
@@ -233,30 +299,28 @@ void GameHud::Sync(const sim::UiSnapshot& snap, const glm::mat4& viewProj, uint3
     if (isTitle || photoMode_) {
         inspectorPanel_.SetVisible(false);
         modeBadge_.SetVisible(false);
-        for (auto& wb : warningBadges_) wb.SetVisible(false);
+        for (auto& wb : warningBadges_)
+            wb.SetVisible(false);
         return;
     }
 
-    resLabel1_.SetText(std::format("Holz: {} | Bretter: {} | Rohstein: {} | Quader: {} | Erz: {} | Kohle: {}",
-                                   snap.resources.Get(sim::ItemKind::Logs),
-                                   snap.resources.Get(sim::ItemKind::Planks),
-                                   snap.resources.Get(sim::ItemKind::RawStone),
-                                   snap.resources.Get(sim::ItemKind::CutStone),
-                                   snap.resources.Get(sim::ItemKind::IronOre),
-                                   snap.resources.Get(sim::ItemKind::Coal)));
+    resLabel1_.SetText(
+        std::format("Holz: {} | Bretter: {} | Rohstein: {} | Quader: {} | Erz: {} | Kohle: {}",
+                    snap.resources.Get(sim::ItemKind::Logs), snap.resources.Get(sim::ItemKind::Planks),
+                    snap.resources.Get(sim::ItemKind::RawStone), snap.resources.Get(sim::ItemKind::CutStone),
+                    snap.resources.Get(sim::ItemKind::IronOre), snap.resources.Get(sim::ItemKind::Coal)));
     resLabel2_.SetText(std::format("Werkzeug: {} | Weizen: {} | Mehl: {} | Brot: {} | Äpfel: {}",
-                                   snap.resources.Get(sim::ItemKind::Tools),
-                                   snap.resources.Get(sim::ItemKind::Wheat),
-                                   snap.resources.Get(sim::ItemKind::Flour),
-                                   snap.resources.Get(sim::ItemKind::Bread),
+                                   snap.resources.Get(sim::ItemKind::Tools), snap.resources.Get(sim::ItemKind::Wheat),
+                                   snap.resources.Get(sim::ItemKind::Flour), snap.resources.Get(sim::ItemKind::Bread),
                                    snap.resources.Get(sim::ItemKind::Apples)));
-    popLabel_.SetText(std::format("Siedler: {}/{} (Frei: {}) | Moral: {}% | Tiere: {} | Tempo: {}x",
-                                  snap.popTotal, snap.popCap, snap.popIdle,
-                                  static_cast<int>(snap.happiness01 * 100.0f), snap.animalCount, snap.gameSpeed));
+    popLabel_.SetText(std::format("Siedler: {}/{} (Frei: {}) | Moral: {}% | Tiere: {} | Tempo: {}x", snap.popTotal,
+                                  snap.popCap, snap.popIdle, static_cast<int>(snap.happiness01 * 100.0f),
+                                  snap.animalCount, snap.gameSpeed));
 
     std::string qStr{};
     for (const auto& q : snap.quests) {
-        if (!qStr.empty()) qStr += "  ·  ";
+        if (!qStr.empty())
+            qStr += "  ·  ";
         qStr += (q.completed ? "[OK] " : "[ ] ");
         qStr += q.title;
     }
@@ -267,10 +331,11 @@ void GameHud::Sync(const sim::UiSnapshot& snap, const glm::mat4& viewProj, uint3
     timeSlider_.SetFloat(snap.timeOfDay);
 
     if (showDebug_) {
-        debugStats_.SetText(std::format("FPS: {:.0f} | {:.2f} ms | DC: {} | Tris: {}",
-                                        snap.fps, snap.frameMs, snap.drawCalls, snap.triangles));
+        debugStats_.SetText(std::format("FPS: {:.0f} | {:.2f} ms | DC: {} | Tris: {}", snap.fps, snap.frameMs,
+                                        snap.drawCalls, snap.triangles));
         frameMsHistory_.push_back(snap.frameMs);
-        if (frameMsHistory_.size() > 60) frameMsHistory_.erase(frameMsHistory_.begin());
+        if (frameMsHistory_.size() > 60)
+            frameMsHistory_.erase(frameMsHistory_.begin());
         debugSpark_.SetValues(frameMsHistory_);
     }
 
@@ -307,14 +372,11 @@ void GameHud::Sync(const sim::UiSnapshot& snap, const glm::mat4& viewProj, uint3
         inspProgress_.SetProgress(b.progress01);
         inspWorkers_.SetVisible(true);
         inspWorkers_.SetText(std::format("Arbeiter: {}/{}", b.workersAssigned, b.workersRequired));
-        inspStorage_.SetText(std::format("In: H{} M{} W{} S{}  |  Out: B{} Br{} Q{}",
-                                         b.inputs[size_t(sim::ItemKind::Logs)],
-                                         b.inputs[size_t(sim::ItemKind::Flour)],
-                                         b.inputs[size_t(sim::ItemKind::Wheat)],
-                                         b.inputs[size_t(sim::ItemKind::RawStone)],
-                                         b.outputs[size_t(sim::ItemKind::Bread)],
-                                         b.outputs[size_t(sim::ItemKind::Planks)],
-                                         b.outputs[size_t(sim::ItemKind::CutStone)]));
+        inspStorage_.SetText(
+            std::format("In: H{} M{} W{} S{}  |  Out: B{} Br{} Q{}", b.inputs[size_t(sim::ItemKind::Logs)],
+                        b.inputs[size_t(sim::ItemKind::Flour)], b.inputs[size_t(sim::ItemKind::Wheat)],
+                        b.inputs[size_t(sim::ItemKind::RawStone)], b.outputs[size_t(sim::ItemKind::Bread)],
+                        b.outputs[size_t(sim::ItemKind::Planks)], b.outputs[size_t(sim::ItemKind::CutStone)]));
         pauseBtn_.SetVisible(true);
         pauseBtn_.SetText(b.paused ? "Fortsetzen" : "Pausieren");
         demolishBtn_.SetVisible(true);
@@ -371,11 +433,13 @@ void GameHud::Sync(const sim::UiSnapshot& snap, const glm::mat4& viewProj, uint3
 }
 
 void GameHud::SetBackdropTextureView(bgl::rhi::TextureViewHandle view) {
-    if (initialized_) ui_.SetBackdropTextureView(view);
+    if (initialized_)
+        ui_.SetBackdropTextureView(view);
 }
 
 void GameHud::Render(bgl::rhi::RenderPassEncoder& pass, uint32_t width, uint32_t height) {
-    if (initialized_) ui_.Render(pass, width, height);
+    if (initialized_)
+        ui_.Render(pass, width, height);
 }
 
 void GameHud::Shutdown() {

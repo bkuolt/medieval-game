@@ -15,16 +15,11 @@ namespace medieval::sim {
 
 class Logistics {
 public:
-    static void Step(float simDt,
-                     std::vector<VillagerEntity>& villagers,
-                     std::vector<AnimalEntity>& animals,
-                     std::vector<BuildingEntity>& buildings,
-                     const std::unordered_map<std::string, BuildingDef>& defs,
-                     const NavGrid& navGrid,
-                     const TerrainWorld& terrain);
+    static void Step(float simDt, std::vector<VillagerEntity>& villagers, std::vector<AnimalEntity>& animals,
+                     std::vector<BuildingEntity>& buildings, const std::unordered_map<std::string, BuildingDef>& defs,
+                     const NavGrid& navGrid, const TerrainWorld& terrain);
 
-    static void ReleaseReservationsForBuilding(uint32_t buildingId,
-                                               std::vector<VillagerEntity>& villagers,
+    static void ReleaseReservationsForBuilding(uint32_t buildingId, std::vector<VillagerEntity>& villagers,
                                                std::vector<BuildingEntity>& buildings);
 };
 

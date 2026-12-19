@@ -148,11 +148,8 @@ bgl::core::Result<void> Overlay3D::Initialize(bgl::rhi::Device* device, uint32_t
     return {};
 }
 
-void Overlay3D::RenderSelectionRing(bgl::rhi::RenderPassEncoder& pass,
-                                    const bgl::gpu::FrameView& frameView,
-                                    const glm::vec3& centerWorld,
-                                    float radius,
-                                    const glm::vec3& rgbColor,
+void Overlay3D::RenderSelectionRing(bgl::rhi::RenderPassEncoder& pass, const bgl::gpu::FrameView& frameView,
+                                    const glm::vec3& centerWorld, float radius, const glm::vec3& rgbColor,
                                     float timeSec) {
     if (!pipeline_) {
         return;

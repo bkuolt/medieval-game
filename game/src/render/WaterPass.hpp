@@ -35,15 +35,11 @@ public:
     WaterPass(const WaterPass&) = delete;
     WaterPass& operator=(const WaterPass&) = delete;
 
-    bgl::core::Result<void> Initialize(bgl::rhi::Device* device,
-                                       uint32_t sampleCount,
+    bgl::core::Result<void> Initialize(bgl::rhi::Device* device, uint32_t sampleCount,
                                        const sim::TerrainWorld& terrain);
 
-    void Render(bgl::rhi::RenderPassEncoder& pass,
-                const bgl::gpu::FrameView& frameView,
-                const glm::vec3& sunDir,
-                float rainIntensity,
-                float timeSec);
+    void Render(bgl::rhi::RenderPassEncoder& pass, const bgl::gpu::FrameView& frameView, const glm::vec3& sunDir,
+                float rainIntensity, float timeSec);
 
     void Shutdown() noexcept;
 

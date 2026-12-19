@@ -76,10 +76,11 @@ bgl::core::Result<void> PrefabRegistry::LoadPrefab(std::string_view id, std::str
         CollectSmokeAnchors(root, glm::mat4{1.0f}, entry.smokeAnchorLocals);
     }
 
-    BGL_LOG_INFO("Loaded prefab '{}' from '{}' ({} meshes, {} materials, {} images, {} skins, {} anims, {} smoke anchors)",
-                 entry.id, entry.resolvedPath, entry.sourceScene->meshes.size(), entry.sourceScene->materials.size(),
-                 entry.sourceScene->cpuImages.size(), entry.sourceScene->skins.size(),
-                 entry.sourceScene->animations.size(), entry.smokeAnchorLocals.size());
+    BGL_LOG_INFO(
+        "Loaded prefab '{}' from '{}' ({} meshes, {} materials, {} images, {} skins, {} anims, {} smoke anchors)",
+        entry.id, entry.resolvedPath, entry.sourceScene->meshes.size(), entry.sourceScene->materials.size(),
+        entry.sourceScene->cpuImages.size(), entry.sourceScene->skins.size(), entry.sourceScene->animations.size(),
+        entry.smokeAnchorLocals.size());
 
     prefabs_.emplace(key, std::move(entry));
     return {};
@@ -149,11 +150,9 @@ bgl::core::Result<void> PrefabRegistry::RegisterInScene(std::string_view id, bgl
     return {};
 }
 
-bgl::core::Result<InstantiatedPrefab> PrefabRegistry::InstantiatePrefab(std::string_view id,
-                                                                        bgl::scene::Scene& targetScene,
-                                                                        const glm::vec3& position, float rotYRad,
-                                                                        float uniformScale,
-                                                                        std::string_view instanceName) {
+bgl::core::Result<InstantiatedPrefab>
+PrefabRegistry::InstantiatePrefab(std::string_view id, bgl::scene::Scene& targetScene, const glm::vec3& position,
+                                  float rotYRad, float uniformScale, std::string_view instanceName) {
     if (auto regRes{RegisterInScene(id, targetScene)}; !regRes) {
         return std::unexpected(regRes.error());
     }
@@ -261,8 +260,7 @@ void PrefabRegistry::CollectSmokeAnchors(const std::shared_ptr<bgl::scene::Scene
 
 std::shared_ptr<bgl::scene::SceneNode>
 PrefabRegistry::CloneNodeSubtree(const PrefabEntry& entry, const std::shared_ptr<bgl::scene::SceneNode>& srcNode,
-                                 bgl::scene::Scene& targetScene,
-                                 std::unordered_map<int, int>& sourceToTargetNodeIndex,
+                                 bgl::scene::Scene& targetScene, std::unordered_map<int, int>& sourceToTargetNodeIndex,
                                  std::vector<int>& outClonedNodeIndices,
                                  std::vector<std::shared_ptr<bgl::scene::SceneNode>>& outSkinnedNodes) {
     auto dst{std::make_shared<bgl::scene::SceneNode>()};
