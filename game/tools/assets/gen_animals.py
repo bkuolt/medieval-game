@@ -252,8 +252,105 @@ def build_sheep(out_path: str):
     _export_rigged_glb(out_path)
 
 
+def build_pig(out_path: str):
+    kit.reset_scene()
+    pink = kit.make_pbr_material("mat_pig_skin", "#E49A8E", roughness=0.76)
+    snout = kit.make_pbr_material("mat_pig_snout", "#D47A6E", roughness=0.72)
+    hoof = kit.make_pbr_material("mat_pig_hoof", "#3B322C", roughness=0.80)
+    mats = [pink, snout, hoof]
+
+    arm_data = bpy.data.armatures.new("PigRig")
+    arm_obj = bpy.data.objects.new("PigArmature", arm_data)
+    kit.link_obj(arm_obj)
+    bpy.context.view_layer.objects.active = arm_obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm_data.edit_bones
+
+    def bone(n, h, t, p=None):
+        b = eb.new(n)
+        b.head, b.tail, b.parent = Vector(h), Vector(t), p
+        return b
+
+    b_body = bone("body", (0, 0, 0.34), (0, 0.24, 0.36))
+    bone("head", (0, 0.30, 0.38), (0, 0.50, 0.36), b_body)
+    bone("leg_fl", (-0.14, 0.18, 0.24), (-0.14, 0.18, 0.0), b_body)
+    bone("leg_fr", (0.14, 0.18, 0.24), (0.14, 0.18, 0.0), b_body)
+    bone("leg_bl", (-0.14, -0.18, 0.24), (-0.14, -0.18, 0.0), b_body)
+    bone("leg_br", (0.14, -0.18, 0.24), (0.14, -0.18, 0.0), b_body)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    mesh_data = bpy.data.meshes.new("PigMesh")
+    mesh_obj = bpy.data.objects.new("PigMesh", mesh_data)
+    kit.link_obj(mesh_obj)
+    for m in mats:
+        mesh_obj.data.materials.append(m)
+    mesh_obj.parent = arm_obj
+    mod = mesh_obj.modifiers.new("Armature", "ARMATURE")
+    mod.object = arm_obj
+
+    vg = {b.name: mesh_obj.vertex_groups.new(name=b.name).index for b in arm_data.bones}
+    bm = bmesh.new()
+    deform = bm.verts.layers.deform.verify()
+
+    _add_weighted(bm, deform, vg["body"], lambda t: (
+        kit.add_icosphere(t, 0.26, 2, (0, -0.02, 0.35), (0.95, 1.38, 0.88), mat_idx=0, smooth=True),
+        kit.add_icosphere(t, 0.04, 1, (0, -0.37, 0.38), mat_idx=1, smooth=True),
+    ))
+    _add_weighted(bm, deform, vg["head"], lambda t: (
+        kit.add_icosphere(t, 0.15, 2, (0, 0.34, 0.36), (0.95, 1.05, 0.92), mat_idx=0, smooth=True),
+        kit.add_cylinder(t, 0.07, 0.065, 0.08, 12, (0, 0.48, 0.33), (math.radians(90), 0, 0), mat_idx=1),
+        kit.add_box(t, (0.07, 0.03, 0.08), (-0.11, 0.32, 0.48), (0.25, 0.35, 0), mat_idx=1),
+        kit.add_box(t, (0.07, 0.03, 0.08), (0.11, 0.32, 0.48), (0.25, -0.35, 0), mat_idx=1),
+    ))
+    for name, lx, ly in (("leg_fl", -0.14, 0.18), ("leg_fr", 0.14, 0.18), ("leg_bl", -0.14, -0.18), ("leg_br", 0.14, -0.18)):
+        _add_weighted(bm, deform, vg[name], lambda t, x=lx, y=ly: (
+            kit.add_cylinder(t, 0.046, 0.038, 0.22, 10, (x, y, 0.13), mat_idx=0),
+            kit.add_cylinder(t, 0.042, 0.042, 0.05, 10, (x, y, 0.025), mat_idx=2),
+        ))
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    uv_layer = bm.loops.layers.uv.verify()
+    for f in bm.faces:
+        for loop in f.loops:
+            loop[uv_layer].uv = (loop.vert.co.x * 0.5 + 0.5, loop.vert.co.z * 0.5 + 0.5)
+    bm.to_mesh(mesh_data)
+    bm.free()
+
+    bpy.context.view_layer.objects.active = arm_obj
+    bpy.ops.object.mode_set(mode="POSE")
+    arm_obj.animation_data_create()
+
+    def kp(b, f, loc=None, rot=None):
+        if loc:
+            b.location = loc
+            b.keyframe_insert("location", frame=f)
+        if rot:
+            b.rotation_euler = rot
+            b.keyframe_insert("rotation_euler", frame=f)
+
+    _make_nla_clip(arm_obj, "Idle", 36, lambda pb, ef: [
+        kp(pb["head"], f, rot=(0.05 * math.sin(f * 0.2), 0, 0.12 * math.sin(f * 0.12))) for f in (1, 18, ef)
+    ])
+    _make_nla_clip(arm_obj, "Walk", 18, lambda pb, ef: [
+        (kp(pb["body"], f, loc=(0, 0.015 * abs(s), 0)),
+         kp(pb["leg_fl"], f, rot=(0.45 * s, 0, 0)),
+         kp(pb["leg_br"], f, rot=(0.45 * s, 0, 0)),
+         kp(pb["leg_fr"], f, rot=(-0.45 * s, 0, 0)),
+         kp(pb["leg_bl"], f, rot=(-0.45 * s, 0, 0)))
+        for f, s in ((1, 1.0), (5, 0.0), (10, -1.0), (14, 0.0), (ef, 1.0))
+    ])
+    _make_nla_clip(arm_obj, "Graze", 28, lambda pb, ef: [
+        kp(pb["head"], f, rot=(0.55 * b, 0, 0)) for f, b in ((1, 0.0), (10, 1.0), (18, 0.8), (ef, 0.0))
+    ])
+
+    bpy.ops.object.mode_set(mode="OBJECT")
+    _export_rigged_glb(out_path)
+
+
 if __name__ == "__main__":
     out_dir = os.path.join(ROOT_DIR, "assets", "models", "charaktere")
     os.makedirs(out_dir, exist_ok=True)
     build_chicken(os.path.join(out_dir, "chicken.glb"))
     build_sheep(os.path.join(out_dir, "sheep.glb"))
+    build_pig(os.path.join(out_dir, "pig.glb"))

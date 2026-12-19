@@ -44,6 +44,7 @@ constexpr uint32_t DebugViewShift{21u};
 constexpr uint32_t DebugViewMask{7u << 21};
 constexpr uint32_t UseRtShadows{1u << 24};
 constexpr uint32_t UseRtReflections{1u << 25};
+constexpr uint32_t IsFoliage{1u << 26};
 } // namespace MaterialFlags
 
 /**

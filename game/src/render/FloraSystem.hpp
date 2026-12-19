@@ -20,7 +20,7 @@ namespace medieval::render {
 
 class FloraSystem {
 public:
-    void PopulateValley(PrefabRegistry& prefabs, bgl::scene::Scene& scene, const sim::TerrainWorld& terrain,
+    void PopulateValley(PrefabRegistry& prefabs, bgl::scene::Scene& scene, sim::TerrainWorld& terrain,
                         const sim::NavGrid& navGrid);
 
     void ClearRadius(const glm::vec2& centerXZ, float radiusMeters, PrefabRegistry& prefabs, bgl::scene::Scene& scene,
@@ -29,13 +29,20 @@ public:
     void InitializeParticles(bgl::gpu::SpriteRenderer& sprites);
     void EmitSmokeBurst(const glm::vec3& worldPos, float dt);
     void EmitDustBurst(const glm::vec3& worldPos);
+    void EmitWaterSpray(const glm::vec3& worldPos, float dt);
+    void EmitMorningMist(const glm::vec3& worldPos, float dt);
+    void EmitRainDrops(const glm::vec3& focusPos, float dt);
     void UpdateAndSubmitParticles(bgl::gpu::SpriteRenderer& sprites, float dt);
 
     void Shutdown() noexcept;
 
 private:
+    enum class ParticleKind : uint8_t { Smoke, Dust, WaterSpray, Mist, Rain };
+
     struct InstancedGroup {
-        std::shared_ptr<bgl::scene::SceneNode> node{};
+        std::string prefabId{};
+        std::shared_ptr<bgl::scene::SceneNode> rootNode{};
+        std::vector<std::shared_ptr<bgl::scene::SceneNode>> meshNodes{};
         std::vector<glm::vec3> positions{};
         std::vector<glm::mat4> transforms{};
     };
@@ -47,17 +54,21 @@ private:
         float life{2.0f};
         float startSize{0.4f};
         float endSize{1.4f};
-        bool isDust{false};
+        ParticleKind kind{ParticleKind::Smoke};
     };
 
     void AddGroupInstance(std::string_view id, const glm::vec3& pos, float rotY, float scale, PrefabRegistry& prefabs,
-                          bgl::scene::Scene& scene);
+                          bgl::scene::Scene& scene, float tiltX = 0.0f, float tiltZ = 0.0f);
 
     std::unordered_map<std::string, InstancedGroup> groups_{};
     std::shared_ptr<const bgl::core::SpriteTexture> smokeTex_{};
     std::shared_ptr<const bgl::core::SpriteTexture> dustTex_{};
+    std::shared_ptr<const bgl::core::SpriteTexture> rainTex_{};
     std::vector<Particle> particles_{};
     float smokeEmitAccum_{0.0f};
+    float sprayEmitAccum_{0.0f};
+    float mistEmitAccum_{0.0f};
+    float rainEmitAccum_{0.0f};
 };
 
 } // namespace medieval::render

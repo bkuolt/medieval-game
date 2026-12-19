@@ -383,4 +383,60 @@ void Context::EndFrame(rhi::RenderPassEncoder& pass) {
     frameActive_ = false;
 }
 
+core::Result<std::vector<uint8_t>> Context::ReadbackHeadlessRGBA8() {
+    if (!initialized_ || !device_.IsValid() || !headlessSurfaceTexture_ || width_ == 0 || height_ == 0) {
+        return std::unexpected("Headless surface texture is not available for readback");
+    }
+
+    device_.WaitIdle();
+
+    const uint32_t unpaddedRowBytes{width_ * 4u};
+    const uint32_t alignedRowBytes{(unpaddedRowBytes + 255u) & ~255u};
+    const uint64_t totalBytes{static_cast<uint64_t>(alignedRowBytes) * height_};
+
+    auto readBufRes{device_.CreateBuffer({
+        .label = "HeadlessScreenshotStaging",
+        .size = totalBytes,
+        .usage = rhi::BufferUsage::CopyDst | rhi::BufferUsage::MapRead,
+    })};
+    if (!readBufRes) {
+        return std::unexpected(readBufRes.error());
+    }
+
+    rhi::CommandEncoder enc{"ReadbackHeadless"};
+    enc.CopyTextureToBuffer(
+        {.texture = headlessSurfaceTexture_.Get(),
+         .mipLevel = 0,
+         .origin = {0, 0, 0},
+         .aspect = rhi::TextureAspect::All},
+        {.buffer = readBufRes->Get(), .layout = {.offset = 0, .bytesPerRow = alignedRowBytes, .rowsPerImage = height_}},
+        {.width = width_, .height = height_, .depthOrArrayLayers = 1});
+    device_.Submit(enc);
+    device_.WaitIdle();
+
+    std::vector<std::byte> raw(static_cast<size_t>(totalBytes));
+    if (auto syncRes{device_.ReadBufferSync(readBufRes->Get(), 0, raw)}; !syncRes) {
+        return std::unexpected(syncRes.error());
+    }
+
+    std::vector<uint8_t> out(static_cast<size_t>(unpaddedRowBytes) * height_);
+    const bool isBgra{format_ == rhi::Format::BGRA8Unorm || format_ == rhi::Format::BGRA8UnormSrgb};
+    for (uint32_t y{0}; y < height_; ++y) {
+        const uint8_t* src{reinterpret_cast<const uint8_t*>(raw.data() + static_cast<size_t>(y) * alignedRowBytes)};
+        uint8_t* dst{out.data() + static_cast<size_t>(y) * unpaddedRowBytes};
+        if (!isBgra) {
+            std::memcpy(dst, src, unpaddedRowBytes);
+        } else {
+            for (uint32_t x{0}; x < width_; ++x) {
+                const size_t i{static_cast<size_t>(x) * 4u};
+                dst[i + 0] = src[i + 2];
+                dst[i + 1] = src[i + 1];
+                dst[i + 2] = src[i + 0];
+                dst[i + 3] = 255u;
+            }
+        }
+    }
+    return out;
+}
+
 } // namespace bgl::gpu

@@ -49,6 +49,12 @@ medieval::MedievalAppConfig ParseArgs(int argc, char** argv) {
             if (ParseU64(argv[++i], h) && h > 0) {
                 cfg.height = static_cast<uint32_t>(h);
             }
+        } else if (arg == "--screenshot" && i + 1 < argc) {
+            cfg.screenshotPath = argv[++i];
+            cfg.headless = true;
+            if (cfg.maxFrames == 0) {
+                cfg.maxFrames = 6;
+            }
         }
     }
     return cfg;

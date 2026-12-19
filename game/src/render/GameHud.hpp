@@ -73,6 +73,7 @@ private:
     bgl::ui::UiWidget timeSlider_{};
     bgl::ui::UiWidget debugPanel_{};
     bgl::ui::UiWidget debugStats_{};
+    bgl::ui::UiWidget debugLodStats_{};
     bgl::ui::UiWidget debugSpark_{};
 
     bgl::ui::UiWidget dockPanel_{};

@@ -37,6 +37,7 @@ struct QuadtreeItem {
     float distanceToCamera{0.0f};
     float lodTransition{0.0f};   ///< Smooth transition factor [0.0..1.0] near LOD boundary
     float screenSpaceArea{1.0f}; ///< Projected NDC area [0.0..4.0]
+    bool isDynamic{false};       ///< Cached dynamic-node flag for fast incremental Refit(true)
 };
 
 /**
@@ -89,9 +90,10 @@ public:
     bool Insert(const QuadtreeItem& item);
     void ForceInsert(const QuadtreeItem& item) {
         looseBounds_.Expand(item.aabb);
+        hasDynamicItems_ = hasDynamicItems_ || item.isDynamic;
         items_.push_back(item);
     }
-    void ExtractRelocatedItems(std::vector<QuadtreeItem>& relocatedOut);
+    void ExtractRelocatedItems(std::vector<QuadtreeItem>& relocatedOut, bool dynamicOnly = false);
     bool RecomputeLooseBounds() noexcept;
     void QueryFrustum(const core::Frustum& frustum, const glm::vec3& camPos, std::vector<QuadtreeItem>& visibleItemsOut,
                       const glm::mat4* viewProj = nullptr, OcclusionBuffer* occlusionBuf = nullptr,
@@ -111,6 +113,7 @@ private:
     core::AABB looseBounds_{};
     size_t depth_{0};
     bool isLeaf_{true};
+    bool hasDynamicItems_{false};
     std::vector<QuadtreeItem> items_{};
     std::array<std::unique_ptr<QuadtreeNode>, 4> children_{};
 };
@@ -152,9 +155,10 @@ public:
 
     /**
      * @brief Updates item AABBs from live SceneNode transforms, refits loose bounds, and relocates moved items.
+     * @param dynamicOnly When true, skips static subtrees in O(1) and only updates dynamic items.
      * @return Number of items relocated across spatial quadrants.
      */
-    size_t Refit();
+    size_t Refit(bool dynamicOnly = false);
 
     /**
      * @brief Traverses the spatial tree, performing frustum culling and front-to-back Hi-Z occlusion culling.

@@ -89,6 +89,7 @@ bool QuadtreeNode::Insert(const QuadtreeItem& item) {
     }
 
     looseBounds_.Expand(item.aabb);
+    hasDynamicItems_ = hasDynamicItems_ || item.isDynamic;
 
     if (isLeaf_) {
         items_.push_back(item);
@@ -108,12 +109,20 @@ bool QuadtreeNode::Insert(const QuadtreeItem& item) {
     return true;
 }
 
-void QuadtreeNode::ExtractRelocatedItems(std::vector<QuadtreeItem>& relocatedOut) {
+void QuadtreeNode::ExtractRelocatedItems(std::vector<QuadtreeItem>& relocatedOut, bool dynamicOnly) {
+    if (dynamicOnly && !hasDynamicItems_) {
+        return;
+    }
+
     for (size_t i = 0; i < items_.size();) {
         auto& item = items_[i];
         if (!item.node) {
             items_[i] = std::move(items_.back());
             items_.pop_back();
+            continue;
+        }
+        if (dynamicOnly && !item.isDynamic && !item.node->isDynamic) {
+            ++i;
             continue;
         }
         item.aabb = ComputeItemWorldAABB(item);
@@ -139,7 +148,7 @@ void QuadtreeNode::ExtractRelocatedItems(std::vector<QuadtreeItem>& relocatedOut
 
     for (auto& child : children_) {
         if (child) {
-            child->ExtractRelocatedItems(relocatedOut);
+            child->ExtractRelocatedItems(relocatedOut, dynamicOnly);
         }
     }
 }
@@ -147,10 +156,14 @@ void QuadtreeNode::ExtractRelocatedItems(std::vector<QuadtreeItem>& relocatedOut
 bool QuadtreeNode::RecomputeLooseBounds() noexcept {
     looseBounds_ = core::AABB{};
     bool hasAny{false};
+    bool anyDyn{false};
     for (const auto& item : items_) {
         if (item.aabb.IsValid()) {
             looseBounds_.Expand(item.aabb);
             hasAny = true;
+        }
+        if (item.isDynamic || (item.node && item.node->isDynamic)) {
+            anyDyn = true;
         }
     }
     for (auto& child : children_) {
@@ -158,7 +171,11 @@ bool QuadtreeNode::RecomputeLooseBounds() noexcept {
             looseBounds_.Expand(child->looseBounds_);
             hasAny = true;
         }
+        if (child && child->hasDynamicItems_) {
+            anyDyn = true;
+        }
     }
+    hasDynamicItems_ = anyDyn;
     return hasAny;
 }
 
@@ -302,12 +319,18 @@ void QuadtreeNode::QueryFrustum(const core::Frustum& frustum, const glm::vec3& c
 
     const float clampedBias{std::clamp(lodBias, 0.25f, 4.0f)};
 
-    // 2. Narrow-phase Frustum + Occlusion + Contribution Culling for items in this node
+    // 2. Narrow-phase Frustum + Distance Cutoff + Occlusion + Contribution Culling for items in this node
     const size_t startIdx{visibleItemsOut.size()};
     for (const auto& item : items_) {
         if (frustum.IntersectsAABB(item.aabb)) {
             const float radius{std::max(0.001f, glm::length(item.aabb.Extents()))};
             const float dist{glm::distance(camPos, item.aabb.Center())};
+            if (item.node && item.node->maxRenderDistance > 0.0f &&
+                dist > item.node->maxRenderDistance + radius) {
+                if (occludedCountOut)
+                    (*occludedCountOut)++;
+                continue;
+            }
             const float relativeDist{dist / radius};
             float ndcArea{1.0f};
 
@@ -405,9 +428,11 @@ void Quadtree::Insert(const std::shared_ptr<SceneNode>& node) {
         return;
     std::unordered_set<const SceneNode*> visited{};
     constexpr size_t kMaxHierarchyDepth{256u};
-    auto insertRecursive = [&](auto& self, const std::shared_ptr<SceneNode>& n, size_t depth) -> void {
+    auto insertRecursive = [&](auto& self, const std::shared_ptr<SceneNode>& n, size_t depth,
+                               bool parentDynamic) -> void {
         if (!n || depth > kMaxHierarchyDepth || !visited.insert(n.get()).second)
             return;
+        const bool nodeDynamic{parentDynamic || n->isDynamic};
         auto prims = n->GetPrimitives();
         if (prims.empty()) {
             if (n->children.empty() && n->worldAABB.IsValid()) {
@@ -415,6 +440,7 @@ void Quadtree::Insert(const std::shared_ptr<SceneNode>& node) {
                 item.node = n;
                 item.primitiveIndex = 0;
                 item.aabb = n->worldAABB;
+                item.isDynamic = nodeDynamic;
                 if (!root_->Insert(item)) {
                     root_->ForceInsert(item);
                 }
@@ -427,6 +453,7 @@ void Quadtree::Insert(const std::shared_ptr<SceneNode>& node) {
                     item.node = n;
                     item.primitiveIndex = pIdx;
                     item.aabb = ComputeItemWorldAABB(item);
+                    item.isDynamic = nodeDynamic;
                     if (!root_->Insert(item)) {
                         root_->ForceInsert(item);
                     }
@@ -435,10 +462,10 @@ void Quadtree::Insert(const std::shared_ptr<SceneNode>& node) {
         }
 
         for (const auto& child : n->children) {
-            self(self, child, depth + 1u);
+            self(self, child, depth + 1u, nodeDynamic);
         }
     };
-    insertRecursive(insertRecursive, node, 0u);
+    insertRecursive(insertRecursive, node, 0u, false);
 }
 
 void Quadtree::Clear() {
@@ -450,12 +477,12 @@ void Quadtree::Reset(const core::AABB& worldBounds) {
     root_ = std::make_unique<QuadtreeNode>(worldBounds_);
 }
 
-size_t Quadtree::Refit() {
+size_t Quadtree::Refit(bool dynamicOnly) {
     if (!root_) {
         return 0;
     }
     std::vector<QuadtreeItem> relocated{};
-    root_->ExtractRelocatedItems(relocated);
+    root_->ExtractRelocatedItems(relocated, dynamicOnly);
     root_->RecomputeLooseBounds();
     for (const auto& item : relocated) {
         if (!root_->Insert(item)) {

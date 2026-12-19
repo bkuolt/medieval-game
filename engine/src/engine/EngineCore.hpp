@@ -36,6 +36,7 @@ namespace bgl::engine {
 struct EngineCoreConfig {
     uint32_t width{1280};
     uint32_t height{720};
+    uint32_t sampleCount{4};
     std::string windowTitle{}; ///< Empty = bgl::kEngineName
     core::BackendType backend{core::BackendType::Auto};
     bool headless{false};
@@ -192,6 +193,9 @@ public:
     /** @brief Rebuilds the spatial Quadtree covering the settlement world bounds. */
     void RebuildSpatialIndex();
 
+    /** @brief Focuses directional shadows within `radius` meters around the camera target (`0` = whole scene). */
+    void SetShadowFocusRadius(float radius) noexcept { shadowFocusRadius_ = std::max(0.0f, radius); }
+
     /** @brief Enqueues a 2D sprite into the frame's swapchain sprite batch. */
     void SubmitSprite(const core::Sprite& sprite) { spriteRenderer_.SubmitSprite(sprite); }
     /** @brief Enqueues a 3D billboard into the frame's HDR transparent pass batch. */
@@ -239,6 +243,7 @@ protected:
     scene::AssetManager assetManager_{};
     std::unique_ptr<scene::FastGltfLoader> gltfLoader_{nullptr};
     std::shared_ptr<scene::Scene> activeScene_{nullptr};
+    float shadowFocusRadius_{0.0f};
     std::unique_ptr<scene::Quadtree> quadtree_{nullptr};
 
     // Selection & Interactivity

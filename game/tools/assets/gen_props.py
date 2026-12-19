@@ -9,6 +9,7 @@ ROOT_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT_DIR, "tools", "templates"))
 
 import bmesh
+from mathutils import Vector
 import medieval_kit as kit
 
 
@@ -151,6 +152,103 @@ def build_notice_board(out_path: str):
     kit.finalize_and_export(out_path, include_animations=False)
 
 
+def build_hay_bale(out_path: str):
+    kit.reset_scene()
+    pal = kit.create_palette()
+    mats = [pal["wheat_gold"], pal["wheat_stalk"], pal["oak_dark"]]
+    bm = bmesh.new()
+    kit.add_cylinder(bm, 0.48, 0.48, 0.92, 16, (0, 0, 0.48), (math.pi * 0.5, 0, 0), mat_idx=0, smooth=True)
+    kit.add_cylinder(bm, 0.46, 0.46, 0.93, 14, (0, 0, 0.48), (math.pi * 0.5, 0, 0), mat_idx=1)
+    for by in (-0.24, 0.24):
+        kit.add_cylinder(bm, 0.495, 0.495, 0.035, 16, (0, by, 0.48), (math.pi * 0.5, 0, 0), mat_idx=2)
+    kit.bmesh_to_object(bm, "HayBale", mats)
+    kit.finalize_and_export(out_path, include_animations=False)
+
+
+def build_laundry_line(out_path: str):
+    kit.reset_scene()
+    pal = kit.create_palette()
+    mats = [pal["oak_dark"], pal["sack_linen"], pal["awning_cream"], pal["tunic_blue"]]
+    bm = bmesh.new()
+    for sx in (-1.35, 1.35):
+        kit.add_cylinder(bm, 0.06, 0.05, 1.95, 8, (sx, 0, 0.975), mat_idx=0)
+    # Sagging rope segments
+    segs = 8
+    for i in range(segs):
+        t0, t1 = i / segs, (i + 1) / segs
+        x0, x1 = -1.35 + t0 * 2.7, -1.35 + t1 * 2.7
+        z0 = 1.85 - math.sin(t0 * math.pi) * 0.22
+        z1 = 1.85 - math.sin(t1 * math.pi) * 0.22
+        kit.add_branch_segment(bm, Vector((x0, 0, z0)), Vector((x1, 0, z1)), 0.012, 0.012, segs=5, mat_idx=0)
+    for cx, cz, m, h in ((-0.72, 1.44, 2, 0.52), (0.0, 1.38, 3, 0.50), (0.68, 1.44, 1, 0.48)):
+        kit.add_box(bm, (0.44, 0.04, h), (cx, 0, cz), mat_idx=m, bevel=0.01)
+    kit.bmesh_to_object(bm, "LaundryLine", mats)
+    kit.finalize_and_export(out_path, include_animations=False)
+
+
+def build_flower_bed_box(out_path: str):
+    kit.reset_scene()
+    pal = kit.create_palette()
+    mats = [pal["wood_warm"], pal["soil_dark"], pal["foliage_a"], pal["flower_red"], pal["flower_yellow"], pal["flower_white"]]
+    bm = bmesh.new()
+    kit.add_box(bm, (1.75, 0.72, 0.22), (0, 0, 0.11), mat_idx=0, bevel=0.015)
+    kit.add_box(bm, (1.60, 0.58, 0.08), (0, 0, 0.21), mat_idx=1)
+    for i in range(6):
+        x = -0.62 + i * 0.25
+        kit.add_icosphere(bm, 0.12, 1, (x, 0.0, 0.30), (1.1, 1.0, 0.8), jitter=0.12, seed=i + 40, mat_idx=2, smooth=True)
+        kit.add_icosphere(bm, 0.055, 1, (x + 0.03, -0.06, 0.38), (1, 1, 0.8), mat_idx=3 + (i % 3), smooth=True)
+    kit.bmesh_to_object(bm, "FlowerBedBox", mats)
+    kit.finalize_and_export(out_path, include_animations=False)
+
+
+def build_bread_basket(out_path: str):
+    kit.reset_scene()
+    pal = kit.create_palette()
+    mats = [pal["wood_warm"], pal["oak_dark"], pal["bread_crust"], pal["apple_red"]]
+    bm = bmesh.new()
+    kit.add_cylinder(bm, 0.20, 0.26, 0.16, 12, (0, 0, 0.08), mat_idx=0)
+    kit.add_cylinder(bm, 0.27, 0.27, 0.03, 12, (0, 0, 0.16), mat_idx=1)
+    for bx, by in ((-0.08, -0.05), (0.08, -0.04), (0.0, 0.07)):
+        kit.add_icosphere(bm, 0.085, 2, (bx, by, 0.19), (1.15, 0.85, 0.68), mat_idx=2, smooth=True)
+    kit.add_icosphere(bm, 0.05, 1, (-0.11, 0.06, 0.20), (1, 1, 1), mat_idx=3, smooth=True)
+    kit.bmesh_to_object(bm, "BreadBasket", mats)
+    kit.finalize_and_export(out_path, include_animations=False)
+
+
+def build_axe_tool(out_path: str):
+    kit.reset_scene()
+    pal = kit.create_palette()
+    mats = [pal["wood_warm"], pal["iron_dark"]]
+    bm = bmesh.new()
+    kit.add_cylinder(bm, 0.020, 0.024, 0.56, 8, (0, 0, 0.28), mat_idx=0)
+    kit.add_box(bm, (0.04, 0.16, 0.11), (0, 0.06, 0.51), mat_idx=1, bevel=0.008)
+    kit.bmesh_to_object(bm, "AxeTool", mats)
+    kit.finalize_and_export(out_path, include_animations=False)
+
+
+def build_scythe_tool(out_path: str):
+    kit.reset_scene()
+    pal = kit.create_palette()
+    mats = [pal["wood_warm"], pal["iron_dark"]]
+    bm = bmesh.new()
+    kit.add_cylinder(bm, 0.018, 0.020, 1.15, 8, (0, 0, 0.575), mat_idx=0)
+    kit.add_box(bm, (0.025, 0.42, 0.06), (0.08, 0.18, 1.08), (0.0, 0.0, -0.35), mat_idx=1, bevel=0.005)
+    kit.bmesh_to_object(bm, "ScytheTool", mats)
+    kit.finalize_and_export(out_path, include_animations=False)
+
+
+def build_umbrella_prop(out_path: str):
+    kit.reset_scene()
+    pal = kit.create_palette()
+    mats = [pal["oak_dark"], pal["tunic_blue"], pal["awning_cream"]]
+    bm = bmesh.new()
+    kit.add_cylinder(bm, 0.016, 0.016, 0.72, 8, (0, 0, 0.36), mat_idx=0)
+    kit.add_cylinder(bm, 0.46, 0.02, 0.18, 10, (0, 0, 0.68), mat_idx=1)
+    kit.add_cylinder(bm, 0.465, 0.43, 0.03, 10, (0, 0, 0.60), mat_idx=2)
+    kit.bmesh_to_object(bm, "UmbrellaProp", mats)
+    kit.finalize_and_export(out_path, include_animations=False)
+
+
 if __name__ == "__main__":
     out_dir = os.path.join(ROOT_DIR, "assets", "models", "props")
     os.makedirs(out_dir, exist_ok=True)
@@ -164,3 +262,10 @@ if __name__ == "__main__":
     build_stone_wall_segment(os.path.join(out_dir, "stone_wall_segment.glb"))
     build_bench_wood(os.path.join(out_dir, "bench_wood.glb"))
     build_notice_board(os.path.join(out_dir, "notice_board.glb"))
+    build_hay_bale(os.path.join(out_dir, "hay_bale.glb"))
+    build_laundry_line(os.path.join(out_dir, "laundry_line.glb"))
+    build_flower_bed_box(os.path.join(out_dir, "flower_bed_box.glb"))
+    build_bread_basket(os.path.join(out_dir, "bread_basket.glb"))
+    build_axe_tool(os.path.join(out_dir, "axe_tool.glb"))
+    build_scythe_tool(os.path.join(out_dir, "scythe_tool.glb"))
+    build_umbrella_prop(os.path.join(out_dir, "umbrella_prop.glb"))

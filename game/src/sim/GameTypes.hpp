@@ -42,7 +42,7 @@ enum class BuildingCategory : uint8_t { Housing = 0, Food, Industry, Infra };
 enum class BuildingPhase : uint8_t { Constructing = 0, Active };
 enum class VillagerRole : uint8_t { General = 0, Builder, Baker, Farmer };
 enum class VillagerState : uint8_t { Idle = 0, WalkToPickup, PickUp, WalkToDropoff, DropOff };
-enum class AnimalKind : uint8_t { Chicken = 0, Sheep };
+enum class AnimalKind : uint8_t { Chicken = 0, Sheep, Pig };
 enum class GameScreen : uint8_t { Title = 0, Playing, Paused };
 enum class WeatherKind : uint8_t { Sunny = 0, Rain };
 
@@ -139,6 +139,7 @@ struct VillagerEntity {
     ItemKind item{ItemKind::Logs};
     bool carryingVisual{false};
     bool isBuildDelivery{false};
+    bool workingAtSlot{false};
     std::string carryPropId{};
 };
 
@@ -239,6 +240,8 @@ struct UiSnapshot {
     float frameMs{0.0f};
     uint32_t drawCalls{0};
     uint32_t triangles{0};
+    uint32_t culledPrimitives{0};
+    std::array<uint32_t, 4> lodCounts{};
     uint32_t villagerCount{0};
     uint32_t animalCount{0};
 };

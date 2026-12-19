@@ -18,6 +18,7 @@ target_include_directories(medieval_sim PUBLIC
 target_link_libraries(medieval_sim PUBLIC bgl::core nlohmann_json::nlohmann_json)
 
 if(NOT EMSCRIPTEN)
+    find_package(PNG REQUIRED)
     add_executable(medieval_game
         src/main.cpp
         src/MedievalApp.cpp
@@ -30,7 +31,7 @@ if(NOT EMSCRIPTEN)
         src/render/AudioAdapter.cpp
         src/render/GameHud.cpp
     )
-    target_link_libraries(medieval_game PRIVATE medieval_sim bgl::engine)
+    target_link_libraries(medieval_game PRIVATE medieval_sim bgl::engine PNG::PNG)
 
     if(BGL_BUILD_TESTING)
         find_package(GTest REQUIRED)

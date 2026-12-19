@@ -146,6 +146,11 @@ public:
      */
     void AbortFrame() noexcept;
 
+    /**
+     * @brief Reads back the rendered headless presentation surface as tightly packed RGBA8 pixels.
+     */
+    [[nodiscard]] core::Result<std::vector<uint8_t>> ReadbackHeadlessRGBA8();
+
 private:
     [[nodiscard]] bool CreateRenderBuffers();
 

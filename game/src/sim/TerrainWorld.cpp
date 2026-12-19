@@ -56,6 +56,11 @@ float RiverCenterZ(float x) noexcept {
     return 18.0f + 8.0f * std::sin(x * 0.045f);
 }
 
+float TributaryCenterZ(float x) noexcept {
+    const float t{std::clamp((x + 64.0f) / 36.0f, 0.0f, 1.0f)};
+    return std::lerp(-14.0f, 6.5f, t) + 2.4f * std::sin(t * 3.14159f);
+}
+
 float ComputeValleyHeight(float x, float z, uint32_t seed) noexcept {
     // 1. Flat central village plateau (r <= 28 m), rising gently into enclosing forested hills
     const float r{std::hypot(x, z)};
@@ -68,18 +73,25 @@ float ComputeValleyHeight(float x, float z, uint32_t seed) noexcept {
     const float qx{SmoothStep(-30.0f, -48.0f, x) * (1.0f - SmoothStep(-76.0f, -92.0f, x))};
     const float qz{SmoothStep(-20.0f, -38.0f, z) * (1.0f - SmoothStep(-66.0f, -82.0f, z))};
     const float rawQuarry{9.0f * qx * qz};
-    // Quantize slightly into rock ledges for terraced quarry look (like pics/image copy 2.png)
     const float quarryStep{std::lerp(rawQuarry, std::round(rawQuarry / 2.2f) * 2.2f, 0.55f)};
 
     // 3. Winding creek (Z ~= 18 m, bridge at X=0)
     const float distRiver{std::abs(z - RiverCenterZ(x))};
-    const float riverCarve{-1.65f * (1.0f - SmoothStep(2.2f, 5.8f, distRiver))};
+    const float riverCarve{-1.70f * (1.0f - SmoothStep(2.3f, 6.2f, distRiver))};
 
-    // 4. Small village pond in the western meadow (-28, 8) (like pics/image.png background)
+    // 4. Village millpond in the western meadow (-28, 8)
     const float distPond{std::hypot((x + 28.0f) * 0.85f, z - 8.0f)};
-    const float pondCarve{-1.55f * (1.0f - SmoothStep(3.5f, 7.2f, distPond))};
+    const float pondCarve{-1.65f * (1.0f - SmoothStep(4.0f, 8.0f, distPond))};
 
-    return hills + quarryStep + std::min(riverCarve, pondCarve);
+    // 5. NW mountain stream feeding down into the millpond (X in [-64, -27])
+    float streamCarve{0.0f};
+    if (x >= -65.0f && x <= -26.0f) {
+        const float endFade{SmoothStep(-65.0f, -61.0f, x) * (1.0f - SmoothStep(-30.0f, -26.0f, x))};
+        const float distStream{std::abs(z - TributaryCenterZ(x))};
+        streamCarve = -0.95f * endFade * (1.0f - SmoothStep(1.0f, 2.8f, distStream));
+    }
+
+    return hills + quarryStep + std::min({riverCarve, pondCarve, streamCarve});
 }
 
 TerrainWorld::TerrainWorld() {
@@ -135,8 +147,12 @@ void TerrainWorld::Initialize(uint32_t seed) {
         }
     }
 
+    contactAoR8_.assign(static_cast<size_t>(kHiResSplatDim) * kHiResSplatDim, uint8_t{255});
+    hiResSplatRgba_.resize(static_cast<size_t>(kHiResSplatDim) * kHiResSplatDim * 4u);
+
     // Cobblestone plaza in village center
     PaintRect(123, 121, 134, 131, 15, 45, 195, 0);
+    RebuildHiResFromCoarse();
     splatmapDirty_ = true;
     heightDirty_ = true;
 }
@@ -239,6 +255,133 @@ void TerrainWorld::FlattenHeight(int gx, int gz, int radiusCells) {
     heightDirty_ = true;
 }
 
+void TerrainWorld::FlattenFootprint(int centerGx, int centerGz, int halfX, int halfZ) {
+    const int cx{std::clamp(centerGx, 0, kGridDim - 1)};
+    const int cz{std::clamp(centerGz, 0, kGridDim - 1)};
+    const float targetH{heights_[static_cast<size_t>(cz) * kGridDim + static_cast<size_t>(cx)]};
+    const int rx{std::max(1, halfX)};
+    const int rz{std::max(1, halfZ)};
+    for (int dz{-rz - 1}; dz <= rz + 1; ++dz) {
+        const int pz{cz + dz};
+        if (pz < 0 || pz >= kGridDim)
+            continue;
+        for (int dx{-rx - 1}; dx <= rx + 1; ++dx) {
+            const int px{cx + dx};
+            if (px < 0 || px >= kGridDim)
+                continue;
+            const float nx{static_cast<float>(std::abs(dx)) / static_cast<float>(rx + 1)};
+            const float nz{static_cast<float>(std::abs(dz)) / static_cast<float>(rz + 1)};
+            const float edge{std::max(nx, nz)};
+            const float blend{1.0f - SmoothStep(0.60f, 1.05f, edge)};
+            auto& h{heights_[static_cast<size_t>(pz) * kGridDim + static_cast<size_t>(px)]};
+            h = std::lerp(h, targetH, blend);
+        }
+    }
+    RecomputeChunkBounds();
+    heightDirty_ = true;
+}
+
+void TerrainWorld::BakeContactAoBox(float worldX, float worldZ, float halfX, float halfZ, float strength) {
+    const float s{static_cast<float>(kHiResSplatDim) / static_cast<float>(kWorldSizeMeters)};
+    const int minX{std::clamp(static_cast<int>(std::floor((worldX - halfX - 0.8f + kHalfSizeMeters) * s)), 0, kHiResSplatDim - 1)};
+    const int maxX{std::clamp(static_cast<int>(std::ceil((worldX + halfX + 0.8f + kHalfSizeMeters) * s)), 0, kHiResSplatDim - 1)};
+    const int minZ{std::clamp(static_cast<int>(std::floor((worldZ - halfZ - 0.8f + kHalfSizeMeters) * s)), 0, kHiResSplatDim - 1)};
+    const int maxZ{std::clamp(static_cast<int>(std::ceil((worldZ + halfZ + 0.8f + kHalfSizeMeters) * s)), 0, kHiResSplatDim - 1)};
+    for (int z{minZ}; z <= maxZ; ++z) {
+        const float wz{(static_cast<float>(z) + 0.5f) / s - static_cast<float>(kHalfSizeMeters)};
+        for (int x{minX}; x <= maxX; ++x) {
+            const float wx{(static_cast<float>(x) + 0.5f) / s - static_cast<float>(kHalfSizeMeters)};
+            const float dx{std::max(0.0f, std::abs(wx - worldX) - halfX)};
+            const float dz{std::max(0.0f, std::abs(wz - worldZ) - halfZ)};
+            const float d{std::hypot(dx, dz)};
+            if (d < 0.85f) {
+                const float factor{1.0f - strength * (1.0f - SmoothStep(0.0f, 0.85f, d))};
+                auto& v{contactAoR8_[static_cast<size_t>(z) * kHiResSplatDim + static_cast<size_t>(x)]};
+                v = std::min(v, static_cast<uint8_t>(std::clamp(factor * 255.0f, 0.0f, 255.0f)));
+            }
+        }
+    }
+    splatmapDirty_ = true;
+}
+
+void TerrainWorld::BakeContactAoCircle(float worldX, float worldZ, float radiusMeters, float strength) {
+    const float s{static_cast<float>(kHiResSplatDim) / static_cast<float>(kWorldSizeMeters)};
+    const int minX{std::clamp(static_cast<int>(std::floor((worldX - radiusMeters + kHalfSizeMeters) * s)), 0, kHiResSplatDim - 1)};
+    const int maxX{std::clamp(static_cast<int>(std::ceil((worldX + radiusMeters + kHalfSizeMeters) * s)), 0, kHiResSplatDim - 1)};
+    const int minZ{std::clamp(static_cast<int>(std::floor((worldZ - radiusMeters + kHalfSizeMeters) * s)), 0, kHiResSplatDim - 1)};
+    const int maxZ{std::clamp(static_cast<int>(std::ceil((worldZ + radiusMeters + kHalfSizeMeters) * s)), 0, kHiResSplatDim - 1)};
+    for (int z{minZ}; z <= maxZ; ++z) {
+        const float wz{(static_cast<float>(z) + 0.5f) / s - static_cast<float>(kHalfSizeMeters)};
+        for (int x{minX}; x <= maxX; ++x) {
+            const float wx{(static_cast<float>(x) + 0.5f) / s - static_cast<float>(kHalfSizeMeters)};
+            const float d{std::hypot(wx - worldX, wz - worldZ)};
+            if (d < radiusMeters) {
+                const float factor{1.0f - strength * (1.0f - SmoothStep(0.0f, radiusMeters, d))};
+                auto& v{contactAoR8_[static_cast<size_t>(z) * kHiResSplatDim + static_cast<size_t>(x)]};
+                v = std::min(v, static_cast<uint8_t>(std::clamp(factor * 255.0f, 0.0f, 255.0f)));
+            }
+        }
+    }
+    splatmapDirty_ = true;
+}
+
+void TerrainWorld::PaintHiResDisc(float worldX, float worldZ, float radiusMeters, uint8_t r, uint8_t g, uint8_t b,
+                                  uint8_t a) {
+    const float s{static_cast<float>(kHiResSplatDim) / static_cast<float>(kWorldSizeMeters)};
+    const float rPad{radiusMeters + 0.5f};
+    const int minX{std::clamp(static_cast<int>(std::floor((worldX - rPad + kHalfSizeMeters) * s)), 0, kHiResSplatDim - 1)};
+    const int maxX{std::clamp(static_cast<int>(std::ceil((worldX + rPad + kHalfSizeMeters) * s)), 0, kHiResSplatDim - 1)};
+    const int minZ{std::clamp(static_cast<int>(std::floor((worldZ - rPad + kHalfSizeMeters) * s)), 0, kHiResSplatDim - 1)};
+    const int maxZ{std::clamp(static_cast<int>(std::ceil((worldZ + rPad + kHalfSizeMeters) * s)), 0, kHiResSplatDim - 1)};
+    for (int z{minZ}; z <= maxZ; ++z) {
+        const float wz{(static_cast<float>(z) + 0.5f) / s - static_cast<float>(kHalfSizeMeters)};
+        for (int x{minX}; x <= maxX; ++x) {
+            const float wx{(static_cast<float>(x) + 0.5f) / s - static_cast<float>(kHalfSizeMeters)};
+            const float wobble{(ValueNoise(wx * 0.9f, wz * 0.9f, seed_ + 99u) - 0.5f) * 0.35f};
+            const float dist{std::hypot(wx - worldX, wz - worldZ) + wobble};
+            if (dist > rPad)
+                continue;
+            const float falloff{1.0f - SmoothStep(std::max(0.1f, radiusMeters * 0.35f), rPad, dist)};
+            const size_t idx{(static_cast<size_t>(z) * kHiResSplatDim + static_cast<size_t>(x)) * 4u};
+            hiResSplatRgba_[idx + 0] =
+                static_cast<uint8_t>(std::lerp(float(hiResSplatRgba_[idx + 0]), float(r), falloff));
+            hiResSplatRgba_[idx + 1] =
+                static_cast<uint8_t>(std::lerp(float(hiResSplatRgba_[idx + 1]), float(g), falloff));
+            hiResSplatRgba_[idx + 2] =
+                static_cast<uint8_t>(std::lerp(float(hiResSplatRgba_[idx + 2]), float(b), falloff));
+            hiResSplatRgba_[idx + 3] =
+                static_cast<uint8_t>(std::lerp(float(hiResSplatRgba_[idx + 3]), float(a), falloff));
+        }
+    }
+}
+
+void TerrainWorld::RebuildHiResFromCoarse() {
+    hiResSplatRgba_.resize(static_cast<size_t>(kHiResSplatDim) * kHiResSplatDim * 4u);
+    for (int z{0}; z < kHiResSplatDim; ++z) {
+        const float cz{(static_cast<float>(z) + 0.5f) * 0.5f - 0.5f};
+        const int z0{std::clamp(static_cast<int>(std::floor(cz)), 0, kSplatDim - 1)};
+        const int z1{std::clamp(z0 + 1, 0, kSplatDim - 1)};
+        const float fz{std::clamp(cz - static_cast<float>(z0), 0.0f, 1.0f)};
+        for (int x{0}; x < kHiResSplatDim; ++x) {
+            const float cx{(static_cast<float>(x) + 0.5f) * 0.5f - 0.5f};
+            const int x0{std::clamp(static_cast<int>(std::floor(cx)), 0, kSplatDim - 1)};
+            const int x1{std::clamp(x0 + 1, 0, kSplatDim - 1)};
+            const float fx{std::clamp(cx - static_cast<float>(x0), 0.0f, 1.0f)};
+
+            const size_t i00{(static_cast<size_t>(z0) * kSplatDim + static_cast<size_t>(x0)) * 4u};
+            const size_t i10{(static_cast<size_t>(z0) * kSplatDim + static_cast<size_t>(x1)) * 4u};
+            const size_t i01{(static_cast<size_t>(z1) * kSplatDim + static_cast<size_t>(x0)) * 4u};
+            const size_t i11{(static_cast<size_t>(z1) * kSplatDim + static_cast<size_t>(x1)) * 4u};
+            const size_t dst{(static_cast<size_t>(z) * kHiResSplatDim + static_cast<size_t>(x)) * 4u};
+            for (size_t c{0}; c < 4; ++c) {
+                const float h0{std::lerp(float(splatmapRgba_[i00 + c]), float(splatmapRgba_[i10 + c]), fx)};
+                const float h1{std::lerp(float(splatmapRgba_[i01 + c]), float(splatmapRgba_[i11 + c]), fx)};
+                hiResSplatRgba_[dst + c] = static_cast<uint8_t>(std::clamp(std::lerp(h0, h1, fz), 0.0f, 255.0f));
+            }
+        }
+    }
+}
+
 float TerrainWorld::HeightAt(float x, float z) const noexcept {
     const float cx{std::clamp(x, -128.0f, 127.999f)};
     const float cz{std::clamp(z, -128.0f, 127.999f)};
@@ -296,6 +439,12 @@ void TerrainWorld::PaintRoad(int gx, int gz, int radiusCells, bool cobble) {
             splatmapRgba_[idx + 3] = static_cast<uint8_t>(std::lerp(float(splatmapRgba_[idx + 3]), 0.0f, falloff));
         }
     }
+    const float wx{static_cast<float>(gx - kHalfSizeMeters) + 0.5f};
+    const float wz{static_cast<float>(gz - kHalfSizeMeters) + 0.5f};
+    const uint8_t targetG{cobble ? uint8_t{35} : uint8_t{235}};
+    const uint8_t targetB{cobble ? uint8_t{210} : uint8_t{0}};
+    const uint8_t targetR{static_cast<uint8_t>(255 - targetG - targetB)};
+    PaintHiResDisc(wx, wz, static_cast<float>(rad) + 0.25f, targetR, targetG, targetB, 0);
     splatmapDirty_ = true;
 }
 
@@ -311,6 +460,15 @@ void TerrainWorld::PaintRect(int minGx, int minGz, int maxGx, int maxGz, uint8_t
             splatmapRgba_[idx + 1] = g;
             splatmapRgba_[idx + 2] = b;
             splatmapRgba_[idx + 3] = a;
+            for (int sy{0}; sy < 2; ++sy) {
+                for (int sx{0}; sx < 2; ++sx) {
+                    const size_t hIdx{(static_cast<size_t>(gz * 2 + sy) * kHiResSplatDim + static_cast<size_t>(gx * 2 + sx)) * 4u};
+                    hiResSplatRgba_[hIdx + 0] = r;
+                    hiResSplatRgba_[hIdx + 1] = g;
+                    hiResSplatRgba_[hIdx + 2] = b;
+                    hiResSplatRgba_[hIdx + 3] = a;
+                }
+            }
         }
     }
     splatmapDirty_ = true;
@@ -357,6 +515,7 @@ bgl::core::Result<void> TerrainWorld::DeserializeLandscapeJson(std::string_view 
         splatmapRgba_ = root["splat_rgba"].get<std::vector<uint8_t>>();
     }
     RecomputeChunkBounds();
+    RebuildHiResFromCoarse();
     splatmapDirty_ = true;
     heightDirty_ = true;
     return {};

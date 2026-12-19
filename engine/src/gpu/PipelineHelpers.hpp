@@ -152,6 +152,23 @@ inline void FillMaterialUniforms(const scene::Material* mat, MaterialUniforms& o
         flags |= MaterialFlags::Unlit;
     if (mat->doubleSided)
         flags |= MaterialFlags::DoubleSided;
+
+    // Detect vegetation/foliage materials by alpha-mask or naming for GPU wind & soft subsurface shading
+    bool isFoliage{mat->alphaMode == scene::AlphaMode::Mask};
+    if (!isFoliage && !mat->name.empty()) {
+        auto hasWord = [&](std::string_view needle) {
+            auto it = std::search(mat->name.begin(), mat->name.end(), needle.begin(), needle.end(), [](char a, char b) {
+                return std::tolower(static_cast<unsigned char>(a)) == static_cast<unsigned char>(b);
+            });
+            return it != mat->name.end();
+        };
+        isFoliage = hasWord("foliage") || hasWord("leaf") || hasWord("pine") || hasWord("birch") || hasWord("bush") ||
+                    hasWord("fern") || hasWord("hedge") || hasWord("wheat") || hasWord("grass") || hasWord("flower") ||
+                    hasWord("reed") || hasWord("cabbage");
+    }
+    if (isFoliage) {
+        flags |= MaterialFlags::IsFoliage;
+    }
     out.materialFlags = flags;
 }
 

@@ -152,7 +152,8 @@ core::Result<void> PipelineManager::CreateSharedBindGroupLayouts() {
     // @group(2) MaterialStatic: 256-byte MaterialUniforms + Sampler + 8 Textures + MorphDeltas SSBO
     // @group(3) SkinStorage: JointMatrices SSBO (reused across Shadow & Main passes)
     const std::array<rhi::BindGroupLayoutEntry, 7> sgEntries{{
-        rhi::BindGroupLayoutEntry::UniformBuffer(0, rhi::ShaderStage::Fragment, false, sizeof(SceneLightingUniforms)),
+        rhi::BindGroupLayoutEntry::UniformBuffer(0, rhi::ShaderStage::VertexFragment, false,
+                                                 sizeof(SceneLightingUniforms)),
         rhi::BindGroupLayoutEntry::Texture(1, rhi::ShaderStage::Fragment, rhi::TextureSampleType::Float,
                                            rhi::TextureViewDimension::ViewCube),
         rhi::BindGroupLayoutEntry::Texture(2, rhi::ShaderStage::Fragment, rhi::TextureSampleType::Depth,

@@ -17,6 +17,7 @@
 namespace medieval::sim {
 
 [[nodiscard]] float RiverCenterZ(float x) noexcept;
+[[nodiscard]] float TributaryCenterZ(float x) noexcept;
 [[nodiscard]] float ComputeValleyHeight(float x, float z, uint32_t seed = 42019u) noexcept;
 
 class TerrainWorld {
@@ -25,6 +26,7 @@ public:
     static constexpr int kHalfSizeMeters = 128;
     static constexpr int kGridDim = 257;
     static constexpr int kSplatDim = 256;
+    static constexpr int kHiResSplatDim = 512;
     static constexpr int kChunksPerAxis = 4;
     static constexpr int kChunkQuads = 64;
     static constexpr float kWaterLevel = -0.8f;
@@ -44,6 +46,9 @@ public:
      */
     void SculptHeight(int gx, int gz, int radiusCells, float deltaMeters);
     void FlattenHeight(int gx, int gz, int radiusCells);
+    void FlattenFootprint(int centerGx, int centerGz, int halfX, int halfZ);
+    void BakeContactAoBox(float worldX, float worldZ, float halfX, float halfZ, float strength = 0.28f);
+    void BakeContactAoCircle(float worldX, float worldZ, float radiusMeters, float strength = 0.24f);
 
     [[nodiscard]] bool IsSplatmapDirty() const noexcept { return splatmapDirty_; }
     void ClearSplatmapDirty() noexcept { splatmapDirty_ = false; }
@@ -52,6 +57,8 @@ public:
     void ClearHeightDirty() noexcept { heightDirty_ = false; }
 
     [[nodiscard]] std::span<const uint8_t> SplatmapRgba() const noexcept { return splatmapRgba_; }
+    [[nodiscard]] std::span<const uint8_t> HiResSplatmapRgba() const noexcept { return hiResSplatRgba_; }
+    [[nodiscard]] std::span<const uint8_t> ContactAoR8() const noexcept { return contactAoR8_; }
     [[nodiscard]] std::span<const float> Heights() const noexcept { return heights_; }
     [[nodiscard]] const bgl::core::AABB& GetChunkBounds(int chunkX, int chunkZ) const noexcept;
     [[nodiscard]] uint32_t GetSeed() const noexcept { return seed_; }
@@ -62,10 +69,14 @@ public:
 private:
     void RecomputeChunkBounds();
     void UpdateRockSplatAround(int gx, int gz, int radiusCells);
+    void PaintHiResDisc(float worldX, float worldZ, float radiusMeters, uint8_t r, uint8_t g, uint8_t b, uint8_t a);
+    void RebuildHiResFromCoarse();
 
     uint32_t seed_{42019u};
     std::vector<float> heights_{};
     std::vector<uint8_t> splatmapRgba_{};
+    std::vector<uint8_t> hiResSplatRgba_{};
+    std::vector<uint8_t> contactAoR8_{};
     std::array<bgl::core::AABB, kChunksPerAxis * kChunksPerAxis> chunkBounds_{};
     bool splatmapDirty_{true};
     bool heightDirty_{true};

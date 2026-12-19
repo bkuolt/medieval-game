@@ -11,16 +11,22 @@ namespace medieval::render {
 
 namespace {
 
-std::string_view ClipForVillagerState(sim::VillagerState st, bool carrying) noexcept {
-    switch (st) {
+std::string_view ClipForVillagerState(const sim::VillagerEntity& v) noexcept {
+    switch (v.state) {
     case sim::VillagerState::WalkToPickup:
         return "Walk";
     case sim::VillagerState::WalkToDropoff:
-        return carrying ? "WalkCarry" : "Walk";
+        if (!v.carryingVisual)
+            return "Walk";
+        return (v.carryPropId == "wheelbarrow") ? "WalkPush" : "WalkCarry";
     case sim::VillagerState::PickUp:
     case sim::VillagerState::DropOff:
         return "Work";
     default:
+        if (!v.path.empty())
+            return "Walk";
+        if (v.workingAtSlot)
+            return "Work";
         return "Idle";
     }
 }
@@ -43,34 +49,57 @@ void VillagerAnim::RegisterVillager(uint32_t entityId, std::string_view prefabId
     actor.sourcePrefabId = std::string{prefabId};
     actor.prefab = std::move(prefab);
     actor.animTime = static_cast<float>(entityId % 7) * 0.27f;
+    actor.animEvalAccum = 1.0f;
+    if (actor.prefab.rootNode) {
+        actor.prefab.rootNode->isDynamic = true;
+    }
 
     actor.socketCarryNode = PrefabRegistry::FindNodeByName(actor.prefab.rootNode, "socket_carry");
+    actor.socketPushNode = PrefabRegistry::FindNodeByName(actor.prefab.rootNode, "socket_push");
     actor.socketHandRNode = PrefabRegistry::FindNodeByName(actor.prefab.rootNode, "socket_hand_r");
+    actor.socketHandLNode = PrefabRegistry::FindNodeByName(actor.prefab.rootNode, "socket_hand_l");
 
-    // Attach hidden carry props to socket_carry so switching props is zero-allocation at runtime.
+    auto reparentZero{[&scene](const std::shared_ptr<bgl::scene::SceneNode>& parent,
+                              const std::shared_ptr<bgl::scene::SceneNode>& child, const glm::vec3& offset) {
+        auto& roots{scene.rootNodes};
+        roots.erase(std::remove(roots.begin(), roots.end(), child), roots.end());
+        child->translation = offset;
+        child->scale = glm::vec3{0.0f};
+        child->UpdateLocalTransform();
+        parent->children.push_back(child);
+    }};
+
     if (actor.socketCarryNode) {
-        for (const char* propId : {"crate_goods", "wheelbarrow", "flour_sack", "log_bundle"}) {
+        for (const char* propId : {"crate_goods", "flour_sack", "log_bundle", "bread_basket"}) {
             if (auto propInst{registry.InstantiatePrefab(propId, scene, glm::vec3{0.0f}, 0.0f, 0.0f)}; propInst) {
-                // Reparent from rootNodes into socketCarryNode
-                auto& roots{scene.rootNodes};
-                roots.erase(std::remove(roots.begin(), roots.end(), propInst->rootNode), roots.end());
-                propInst->rootNode->translation = glm::vec3{0.0f, -0.18f, 0.12f};
-                propInst->rootNode->scale = glm::vec3{0.0f};
-                propInst->rootNode->UpdateLocalTransform();
-                actor.socketCarryNode->children.push_back(propInst->rootNode);
+                reparentZero(actor.socketCarryNode, propInst->rootNode, glm::vec3{0.0f, -0.18f, 0.12f});
                 actor.carryPropNodes.emplace(propId, propInst->rootNode);
             }
         }
     }
 
+    // Ground-level wheelbarrow pushed in front on socket_push
+    if (actor.socketPushNode) {
+        if (auto wbInst{registry.InstantiatePrefab("wheelbarrow", scene, glm::vec3{0.0f}, 0.0f, 0.0f)}; wbInst) {
+            reparentZero(actor.socketPushNode, wbInst->rootNode, glm::vec3{0.0f});
+            actor.wheelbarrowWheelNode = PrefabRegistry::FindNodeByName(wbInst->rootNode, "Wheel");
+            actor.carryPropNodes.emplace("wheelbarrow", wbInst->rootNode);
+        }
+    }
+
     if (actor.socketHandRNode) {
-        if (auto hInst{registry.InstantiatePrefab("hammer_tool", scene, glm::vec3{0.0f}, 0.0f, 0.0f)}; hInst) {
-            auto& roots{scene.rootNodes};
-            roots.erase(std::remove(roots.begin(), roots.end(), hInst->rootNode), roots.end());
-            hInst->rootNode->scale = glm::vec3{0.0f};
-            hInst->rootNode->UpdateLocalTransform();
-            actor.socketHandRNode->children.push_back(hInst->rootNode);
-            actor.hammerNode = hInst->rootNode;
+        for (const char* toolId : {"hammer_tool", "axe_tool", "scythe_tool"}) {
+            if (auto tInst{registry.InstantiatePrefab(toolId, scene, glm::vec3{0.0f}, 0.0f, 0.0f)}; tInst) {
+                reparentZero(actor.socketHandRNode, tInst->rootNode, glm::vec3{0.0f});
+                actor.handToolNodes.emplace(toolId, tInst->rootNode);
+            }
+        }
+    }
+
+    if (actor.socketHandLNode) {
+        if (auto uInst{registry.InstantiatePrefab("umbrella_prop", scene, glm::vec3{0.0f}, 0.0f, 0.0f)}; uInst) {
+            reparentZero(actor.socketHandLNode, uInst->rootNode, glm::vec3{-0.05f, 0.45f, 0.05f});
+            actor.umbrellaNode = uInst->rootNode;
         }
     }
 
@@ -82,6 +111,10 @@ void VillagerAnim::RegisterAnimal(uint32_t entityId, std::string_view prefabId, 
     actor.sourcePrefabId = std::string{prefabId};
     actor.prefab = std::move(prefab);
     actor.animTime = static_cast<float>(entityId % 5) * 0.35f;
+    actor.animEvalAccum = 1.0f;
+    if (actor.prefab.rootNode) {
+        actor.prefab.rootNode->isDynamic = true;
+    }
     actors_.emplace(entityId, std::move(actor));
 }
 
@@ -141,20 +174,48 @@ void VillagerAnim::EvaluateClipOnClonedNodes(AnimatedActorVisual& actor, std::st
 }
 
 void VillagerAnim::UpdateVillager(uint32_t entityId, const sim::VillagerEntity& simVillager, float dt,
-                                  const PrefabRegistry& registry, bgl::scene::Scene& scene) {
+                                  const PrefabRegistry& registry, bgl::scene::Scene& scene, bool isRaining,
+                                  const glm::vec3* camPos, const bgl::core::Frustum* frustum) {
     auto it{actors_.find(entityId)};
     if (it == actors_.end() || !it->second.prefab.rootNode) {
         return;
     }
     AnimatedActorVisual& actor{it->second};
     actor.animTime += dt;
+    actor.animEvalAccum += dt;
 
     auto& root{actor.prefab.rootNode};
     root->translation = simVillager.position;
     root->rotation = glm::angleAxis(simVillager.yawRad, glm::vec3{0.0f, 1.0f, 0.0f});
     root->UpdateLocalTransform();
 
-    const std::string_view clip{ClipForVillagerState(simVillager.state, simVillager.carryingVisual)};
+    // Anim-LOD & frustum-skip: keep root position exact every frame, throttle 20-bone pose sampling at distance
+    float evalPeriod{0.0f};
+    if (frustum) {
+        const bgl::core::AABB box{simVillager.position - glm::vec3{1.0f, 0.1f, 1.0f},
+                                  simVillager.position + glm::vec3{1.0f, 2.2f, 1.0f}};
+        if (!frustum->IntersectsAABB(box)) {
+            evalPeriod = 0.25f;
+        }
+    }
+    if (evalPeriod == 0.0f && camPos) {
+        const glm::vec3 d{*camPos - simVillager.position};
+        const float dSq{glm::dot(d, d)};
+        if (dSq > 2304.0f) { // > 48m
+            evalPeriod = 0.20f;
+        } else if (dSq > 900.0f) { // > 30m: 15 Hz
+            evalPeriod = 0.066f;
+        } else if (dSq > 196.0f) { // > 14m: 30 Hz
+            evalPeriod = 0.033f;
+        }
+    }
+    if (actor.animEvalAccum < evalPeriod) {
+        root->UpdateTransforms(glm::mat4{1.0f});
+        return;
+    }
+    actor.animEvalAccum = 0.0f;
+
+    const std::string_view clip{ClipForVillagerState(simVillager)};
     EvaluateClipOnClonedNodes(actor, clip, registry, scene);
 
     for (auto& [propId, propNode] : actor.carryPropNodes) {
@@ -162,26 +223,78 @@ void VillagerAnim::UpdateVillager(uint32_t entityId, const sim::VillagerEntity& 
         propNode->scale = show ? glm::vec3{1.0f} : glm::vec3{0.0f};
         propNode->UpdateLocalTransform();
     }
-    if (actor.hammerNode) {
-        const bool showHammer{simVillager.state == sim::VillagerState::PickUp && simVillager.isBuildDelivery};
-        actor.hammerNode->scale = showHammer ? glm::vec3{1.0f} : glm::vec3{0.0f};
-        actor.hammerNode->UpdateLocalTransform();
+    if (actor.wheelbarrowWheelNode && simVillager.carryingVisual && simVillager.carryPropId == "wheelbarrow") {
+        actor.wheelbarrowWheelNode->rotation =
+            glm::angleAxis(dt * simVillager.speedMps * 2.8f, glm::vec3{1.0f, 0.0f, 0.0f}) *
+            actor.wheelbarrowWheelNode->rotation;
+        actor.wheelbarrowWheelNode->UpdateLocalTransform();
+    }
+
+    const bool isWorking{simVillager.workingAtSlot ||
+                         (simVillager.state == sim::VillagerState::PickUp && simVillager.isBuildDelivery)};
+    std::string_view activeTool{};
+    if (isWorking) {
+        if (simVillager.role == sim::VillagerRole::Builder || simVillager.isBuildDelivery) {
+            activeTool = "hammer_tool";
+        } else if (simVillager.role == sim::VillagerRole::Farmer) {
+            activeTool = "scythe_tool";
+        } else {
+            activeTool = "axe_tool";
+        }
+    }
+    for (auto& [toolId, toolNode] : actor.handToolNodes) {
+        toolNode->scale = (toolId == activeTool) ? glm::vec3{1.0f} : glm::vec3{0.0f};
+        toolNode->UpdateLocalTransform();
+    }
+    if (actor.umbrellaNode) {
+        const bool showUmbrella{isRaining && !simVillager.carryingVisual &&
+                                (simVillager.state != sim::VillagerState::Idle || !simVillager.path.empty())};
+        actor.umbrellaNode->scale = showUmbrella ? glm::vec3{0.92f} : glm::vec3{0.0f};
+        actor.umbrellaNode->UpdateLocalTransform();
     }
 
     root->UpdateTransforms(glm::mat4{1.0f});
 }
 
 void VillagerAnim::UpdateAnimal(uint32_t entityId, const sim::AnimalEntity& simAnimal, float dt,
-                                const PrefabRegistry& registry, bgl::scene::Scene& scene) {
+                                const PrefabRegistry& registry, bgl::scene::Scene& scene, const glm::vec3* camPos,
+                                const bgl::core::Frustum* frustum) {
     auto it{actors_.find(entityId)};
     if (it == actors_.end() || !it->second.prefab.rootNode) {
         return;
     }
     AnimatedActorVisual& actor{it->second};
     actor.animTime += dt;
+    actor.animEvalAccum += dt;
     actor.prefab.rootNode->translation = simAnimal.position;
     actor.prefab.rootNode->rotation = glm::angleAxis(simAnimal.yawRad, glm::vec3{0.0f, 1.0f, 0.0f});
     actor.prefab.rootNode->UpdateLocalTransform();
+
+    float evalPeriod{0.0f};
+    if (frustum) {
+        const bgl::core::AABB box{simAnimal.position - glm::vec3{0.8f, 0.1f, 0.8f},
+                                  simAnimal.position + glm::vec3{0.8f, 1.2f, 0.8f}};
+        if (!frustum->IntersectsAABB(box)) {
+            evalPeriod = 0.25f;
+        }
+    }
+    if (evalPeriod == 0.0f && camPos) {
+        const glm::vec3 d{*camPos - simAnimal.position};
+        const float dSq{glm::dot(d, d)};
+        if (dSq > 1600.0f) {
+            evalPeriod = 0.20f;
+        } else if (dSq > 625.0f) {
+            evalPeriod = 0.066f;
+        } else if (dSq > 169.0f) {
+            evalPeriod = 0.033f;
+        }
+    }
+    if (actor.animEvalAccum < evalPeriod) {
+        actor.prefab.rootNode->UpdateTransforms(glm::mat4{1.0f});
+        return;
+    }
+    actor.animEvalAccum = 0.0f;
+
     EvaluateClipOnClonedNodes(actor, ClipForAnimal(simAnimal), registry, scene);
     actor.prefab.rootNode->UpdateTransforms(glm::mat4{1.0f});
 }
@@ -221,6 +334,18 @@ void VillagerAnim::UpdateBuildingVisual(const std::shared_ptr<bgl::scene::SceneN
             }
             part->UpdateLocalTransform();
         }
+    }
+
+    // Visible doorway stockpile stack scaled gently by stored outputs
+    if (auto stock{PrefabRegistry::FindNodeByName(root, "DoorwayStockpile")}) {
+        uint32_t outSum{0};
+        for (uint32_t q : b.outputs)
+            outSum += q;
+        const float s{(b.phase == sim::BuildingPhase::Active && outSum > 0)
+                          ? std::clamp(0.65f + 0.12f * static_cast<float>(outSum), 0.65f, 1.15f)
+                          : 0.0f};
+        stock->scale = glm::vec3{s};
+        stock->UpdateLocalTransform();
     }
 
     root->UpdateTransforms(glm::mat4{1.0f});

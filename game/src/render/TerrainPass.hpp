@@ -22,8 +22,9 @@ struct alignas(16) TerrainUniforms {
     glm::mat4 lightViewProj{1.0f};
     glm::vec4 sunDirRain{0.35f, 1.0f, 0.25f, 0.0f};
     glm::vec4 params{256.0f, 0.25f, 0.0f, 0.0f};
+    glm::vec4 camPos{0.0f, 20.0f, 20.0f, 1.0f};
 };
-static_assert(sizeof(TerrainUniforms) == 160, "TerrainUniforms must be 160 bytes");
+static_assert(sizeof(TerrainUniforms) == 176, "TerrainUniforms must be 176 bytes");
 
 /**
  * @class TerrainPass
@@ -74,6 +75,7 @@ private:
     bgl::rhi::UniqueBindGroup group1Bg_{};
 
     LayerTexture splatTex_{};
+    LayerTexture aoTex_{};
     LayerTexture grassTex_{};
     LayerTexture dirtTex_{};
     LayerTexture cobbleTex_{};

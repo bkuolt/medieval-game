@@ -54,6 +54,7 @@ private:
     bgl::rhi::UniqueBuffer vertexBuffer_{};
     bgl::rhi::UniqueBuffer indexBuffer_{};
     uint32_t indexCount_{0};
+    bgl::core::AABB bounds_{};
 };
 
 } // namespace medieval::render

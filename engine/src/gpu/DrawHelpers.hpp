@@ -314,6 +314,59 @@ template <typename CacheMap>
                                                                                                 nullptr);
 }
 
+/**
+ * @brief Appends only frustum-visible hardware-instanced transforms for `node` into `outTransforms`
+ *        (caching per-node slice `{start, count}` when `nodeCache` is provided).
+ */
+template <typename CacheMap>
+[[nodiscard]] inline InstanceSlice
+CollectVisibleInstanceTransforms(const scene::SceneNode* node, const core::Frustum& frustum,
+                                 std::vector<glm::mat4>& outTransforms, CacheMap* nodeCache,
+                                 const glm::vec3* cameraPos = nullptr) {
+    if (!node || node->instanceTransforms.empty()) {
+        return {};
+    }
+    if (nodeCache) {
+        if (const auto it{nodeCache->find(node)}; it != nodeCache->end()) {
+            return it->second;
+        }
+    }
+
+    core::AABB localBox{};
+    for (const auto& prim : node->GetPrimitives()) {
+        if (prim.boundingBox.IsValid()) {
+            localBox.Expand(prim.boundingBox);
+        }
+    }
+    const bool canCull{localBox.IsValid()};
+    const float maxDist{node->maxRenderDistance};
+    const float localRad{canCull ? glm::length(localBox.Extents()) : 0.0f};
+
+    const uint32_t start{static_cast<uint32_t>(1u + outTransforms.size())};
+    for (const glm::mat4& instMat : node->instanceTransforms) {
+        if (canCull) {
+            const core::AABB worldBox{localBox.Transformed(node->worldTransform * instMat)};
+            if (cameraPos && maxDist > 0.0f) {
+                const glm::vec3 d{worldBox.Center() - *cameraPos};
+                const float cutoff{maxDist + localRad};
+                if (glm::dot(d, d) > cutoff * cutoff) {
+                    continue;
+                }
+            }
+            if (!frustum.IntersectsAABB(worldBox)) {
+                continue;
+            }
+        }
+        outTransforms.push_back(instMat);
+    }
+    const uint32_t visibleCount{static_cast<uint32_t>(outTransforms.size()) + 1u - start};
+    const InstanceSlice slice{(visibleCount > 0u) ? start : 0u, visibleCount};
+    if (nodeCache) {
+        nodeCache->emplace(node, slice);
+    }
+    return slice;
+}
+
 } // namespace bgl::gpu
 
 #endif // BGL_GPU_DRAWHELPERS_HPP

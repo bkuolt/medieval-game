@@ -26,7 +26,7 @@ constexpr std::array<ItemMeta, kItemCount> kItemTable{{
     {ItemKind::Tools, "tools", "Werkzeug", "crate_goods"},
     {ItemKind::Wheat, "wheat", "Weizen", "wheelbarrow"},
     {ItemKind::Flour, "flour", "Mehl", "flour_sack"},
-    {ItemKind::Bread, "bread", "Brot", "crate_goods"},
+    {ItemKind::Bread, "bread", "Brot", "bread_basket"},
     {ItemKind::Apples, "apples", "Äpfel", "crate_goods"},
 }};
 

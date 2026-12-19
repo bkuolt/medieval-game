@@ -113,9 +113,9 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
     bindGroup_ = std::move(*bgRes);
 
     // Build creek strip following RiverCenterZ(x) across X in [-128, 128]
-    constexpr int kSegsX{128};
-    constexpr int kSegsZ{12};
-    constexpr float kHalfStripWidth{7.5f};
+    constexpr int kSegsX{144};
+    constexpr int kSegsZ{14};
+    constexpr float kHalfStripWidth{8.4f};
 
     std::vector<bgl::core::Vertex> verts{};
     verts.reserve(static_cast<size_t>(kSegsX + 1) * (kSegsZ + 1));
@@ -156,8 +156,8 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
         }
     }
     // Also append a disk/grid covering the western village pond at (-28, 8)
-    constexpr int kPondSegs{20};
-    constexpr float kPondRadius{9.0f};
+    constexpr int kPondSegs{22};
+    constexpr float kPondRadius{10.5f};
     const uint32_t pondBaseVert{static_cast<uint32_t>(verts.size())};
     for (int iz{0}; iz <= kPondSegs; ++iz) {
         const float v{static_cast<float>(iz) / static_cast<float>(kPondSegs)};
@@ -189,6 +189,46 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
             indices.push_back(i11);
         }
     }
+
+    // NW mountain tributary stream flowing downhill from (-64, -14) into the millpond at (-28, 6.5)
+    constexpr int kStreamSegsX{44};
+    constexpr int kStreamSegsZ{6};
+    constexpr float kStreamHalfW{2.2f};
+    const uint32_t streamBaseVert{static_cast<uint32_t>(verts.size())};
+    for (int iz{0}; iz <= kStreamSegsZ; ++iz) {
+        const float v{static_cast<float>(iz) / static_cast<float>(kStreamSegsZ)};
+        const float offZ{(v * 2.0f - 1.0f) * kStreamHalfW};
+        const float edgeFactor{1.0f - std::abs(v * 2.0f - 1.0f)};
+        for (int ix{0}; ix <= kStreamSegsX; ++ix) {
+            const float u{static_cast<float>(ix) / static_cast<float>(kStreamSegsX)};
+            const float wx{std::lerp(-64.0f, -27.5f, u)};
+            const float wz{sim::TributaryCenterZ(wx) + offZ};
+            const float centerH{terrain.HeightAt(wx, sim::TributaryCenterZ(wx))};
+            const float waterY{std::max(sim::TerrainWorld::kWaterLevel, centerH + 0.28f)};
+            const float bedDepth{std::max(0.0f, (waterY - terrain.HeightAt(wx, wz)) * edgeFactor)};
+            bgl::core::Vertex vert{};
+            vert.position = {wx, waterY, wz};
+            vert.normal = {0.0f, 1.0f, 0.0f};
+            vert.tangent = {bedDepth, 0.0f, 0.0f, 1.0f};
+            vert.uv = {u, v};
+            verts.push_back(vert);
+        }
+    }
+    constexpr int kStreamStride{kStreamSegsX + 1};
+    for (int iz{0}; iz < kStreamSegsZ; ++iz) {
+        for (int ix{0}; ix < kStreamSegsX; ++ix) {
+            const uint32_t i00{streamBaseVert + static_cast<uint32_t>(iz * kStreamStride + ix)};
+            const uint32_t i10{i00 + 1u};
+            const uint32_t i01{i00 + static_cast<uint32_t>(kStreamStride)};
+            const uint32_t i11{i01 + 1u};
+            indices.push_back(i00);
+            indices.push_back(i01);
+            indices.push_back(i10);
+            indices.push_back(i10);
+            indices.push_back(i01);
+            indices.push_back(i11);
+        }
+    }
     indexCount_ = static_cast<uint32_t>(indices.size());
 
     auto vb{device_->CreateBuffer({
@@ -209,6 +249,11 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
     device_->WriteBuffer(vertexBuffer_.Get(), std::span<const bgl::core::Vertex>{verts});
     device_->WriteBuffer(indexBuffer_.Get(), std::span<const uint32_t>{indices});
 
+    bounds_ = bgl::core::AABB{};
+    for (const auto& v : verts) {
+        bounds_.Expand(v.position);
+    }
+
     BGL_LOG_INFO("WaterPass initialized ({} creek indices).", indexCount_);
     return {};
 }
@@ -216,6 +261,9 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
 void WaterPass::Render(bgl::rhi::RenderPassEncoder& pass, const bgl::gpu::FrameView& frameView, const glm::vec3& sunDir,
                        float rainIntensity, float timeSec) {
     if (!pipeline_ || indexCount_ == 0) {
+        return;
+    }
+    if (bounds_.IsValid() && !bgl::core::Frustum::FromViewProjection(frameView.viewProj).IntersectsAABB(bounds_)) {
         return;
     }
 

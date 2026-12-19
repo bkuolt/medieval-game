@@ -49,6 +49,19 @@ public:
                                                                  const glm::vec3& lightDir) noexcept;
 
     /**
+     * @brief Computes a texel-snapped directional shadow matrix tightly focused around a world point.
+     */
+    [[nodiscard]] static glm::mat4 ComputeFocusedLightMatrix(const glm::vec3& focusCenter, float focusRadius,
+                                                             const core::AABB& sceneBounds,
+                                                             const glm::vec3& lightDir) noexcept;
+
+    void SetFocusRegion(const glm::vec3& center, float radius) noexcept {
+        focusCenter_ = center;
+        focusRadius_ = std::max(0.0f, radius);
+    }
+    void ClearFocusRegion() noexcept { focusRadius_ = 0.0f; }
+
+    /**
      * @brief Marks the cached shadow map dirty so the next Render() call re-renders depth.
      */
     void MarkDirty() noexcept { dirty_ = true; }
@@ -78,6 +91,7 @@ private:
         uint32_t dynamicOffset{0};
         uint32_t instanceStart{0};
         uint32_t instanceCount{1};
+        uint8_t lodLevel{1};
     };
 
     core::Result<void> CreatePipeline(bool validateScope);
@@ -98,8 +112,12 @@ private:
     std::vector<ShadowDrawItem> drawItemsScratch_{};
     std::vector<PerDrawUniforms> perDrawScratch_{};
     std::vector<glm::mat4> instanceTransformsScratch_{};
-    std::unordered_map<const scene::SceneNode*, uint32_t> nodeInstanceStartScratch_{};
+    std::unordered_map<const scene::SceneNode*, InstanceSlice> nodeInstanceStartScratch_{};
 
+    glm::vec3 focusCenter_{0.0f};
+    float focusRadius_{0.0f};
+    glm::vec3 lastFocusCenter_{0.0f};
+    float lastFocusRadius_{0.0f};
     glm::mat4 lightViewProj_{1.0f};
     bool dirty_{true};
     bool cleared_{false};

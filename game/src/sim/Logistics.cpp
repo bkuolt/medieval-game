@@ -140,14 +140,69 @@ bool TryAssignJob(VillagerEntity& v, std::vector<BuildingEntity>& buildings,
 
 void Logistics::Step(float simDt, std::vector<VillagerEntity>& villagers, std::vector<AnimalEntity>& animals,
                      std::vector<BuildingEntity>& buildings, const std::unordered_map<std::string, BuildingDef>& defs,
-                     const NavGrid& navGrid, const TerrainWorld& terrain) {
+                     const NavGrid& navGrid, const TerrainWorld& terrain, float timeOfDay) {
+    const bool eveningHours{timeOfDay >= 19.0f || timeOfDay < 5.5f};
+
     for (auto& v : villagers) {
         switch (v.state) {
         case VillagerState::Idle: {
+            if (!v.path.empty()) {
+                v.workingAtSlot = false;
+                if (MoveAlongPath(v, simDt, navGrid, terrain)) {
+                    v.path.clear();
+                    v.pathIndex = 0;
+                    v.waitTimer = 3.2f;
+                }
+                break;
+            }
             v.waitTimer -= simDt;
             if (v.waitTimer <= 0.0f) {
-                v.waitTimer = 0.5f;
-                TryAssignJob(v, buildings, defs, navGrid);
+                v.workingAtSlot = false;
+                v.waitTimer = 0.6f;
+                if (!TryAssignJob(v, buildings, defs, navGrid)) {
+                    // Evening routine: stroll toward tavern or nearest active cottage
+                    if (eveningHours && !buildings.empty()) {
+                        const glm::ivec2 curGrid{NavGrid::WorldToGrid(v.position.x, v.position.z)};
+                        const BuildingEntity* hangSpot{nullptr};
+                        for (const auto& b : buildings) {
+                            if (b.phase != BuildingPhase::Active)
+                                continue;
+                            if (b.typeId == "tavern" || b.typeId == "cottage_tile" || b.typeId == "cottage_thatch") {
+                                if (!hangSpot || ((v.id + b.id) % 3 == 0)) {
+                                    hangSpot = &b;
+                                }
+                            }
+                        }
+                        if (hangSpot) {
+                            const glm::vec2 d{glm::vec2{hangSpot->entryCell - curGrid}};
+                            if (glm::dot(d, d) > 9.0f) {
+                                if (auto p{navGrid.FindPath(curGrid, hangSpot->entryCell)}; p) {
+                                    v.path = std::move(*p);
+                                    v.pathIndex = 0;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    // Daytime artisan outdoor work animation if standing near an active workshop
+                    if (!eveningHours) {
+                        const glm::vec2 pXZ{v.position.x, v.position.z};
+                        for (const auto& b : buildings) {
+                            if (b.phase != BuildingPhase::Active || b.paused)
+                                continue;
+                            if (b.typeId == "stonemason" || b.typeId == "blacksmith" || b.typeId == "bakery" ||
+                                b.typeId == "woodcutter_shed" || b.typeId == "wheat_field") {
+                                const glm::vec3 bc{b.worldAabb.Center()};
+                                const float dist2{glm::dot(pXZ - glm::vec2{bc.x, bc.z}, pXZ - glm::vec2{bc.x, bc.z})};
+                                if (dist2 < 52.0f) {
+                                    v.workingAtSlot = true;
+                                    v.waitTimer = 2.4f;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
             }
             break;
         }
@@ -249,7 +304,9 @@ void Logistics::Step(float simDt, std::vector<VillagerEntity>& villagers, std::v
         } else {
             const glm::vec2 d{a.targetPos.x - a.position.x, a.targetPos.z - a.position.z};
             const float dist{glm::length(d)};
-            const float speed{(a.kind == AnimalKind::Chicken) ? 1.1f : 0.75f};
+            const float speed{(a.kind == AnimalKind::Chicken) ? 1.1f
+                              : (a.kind == AnimalKind::Pig)   ? 0.85f
+                                                              : 0.75f};
             if (dist <= speed * simDt + 0.05f) {
                 a.position = a.targetPos;
                 a.moving = false;

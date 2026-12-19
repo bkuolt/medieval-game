@@ -31,6 +31,7 @@ Als technische Basis dient die im Unterordner [`engine/`](./engine/) gekapselte 
 | [05_asset_spezifikation_fuer_ki.md](./plan/05_asset_spezifikation_fuer_ki.md) | `.glb`-Standards (`FastGltfLoader`), Socket-Rigging (`socket_carry` + Attachment-Matrix), Budgets, `asset_template.py` & `validate_glb.mjs` |
 | [asset_beschreibung.md](./plan/asset_beschreibung.md) | **Detail-Katalog aller 27 Basis-/Deko-Assets** aus [`game/pics/`](./game/pics/): exakte Hex-Farben, PBR-Werte & `medieval_kit.py` |
 | [assets.md](./plan/assets.md) | **Aktueller Asset-Produktionsstatus:** Übersicht über die **18 / 29** validierten `.glb`-Modelle, **10** PNG-Texturen & `ingame_preview.png` |
+ ex
 | [06_ui_hud_und_audio.md](./plan/06_ui_hud_und_audio.md) | `UiSnapshot`/`UiCommand`-Vertrag, natives `bgl::ui::UiContext`-HUD & `miniaudio` 3D-Sound + Web-HUD & Web Audio API (`PannerNode`) |
 
 ### Gruppe D – Umsetzung, Prototyp & Erweiterungsideen
@@ -41,6 +42,8 @@ Als technische Basis dient die im Unterordner [`engine/`](./engine/) gekapselte 
 | [09_erster_prototyp.md](./plan/09_erster_prototyp.md) | **Erster Prototyp v0.1 („Dorf-Diorama“):** Scope (`P01`–`P07`), `P01`-Basis getaggt als `0.1-p01` |
 | [10_prototyp_v02_interaktive_siedlung.md](./plan/10_prototyp_v02_interaktive_siedlung.md) | **Interaktiver Prototyp v0.2 („Lebendige Siedlung“):** **52 `.glb`-Assets** (`18` + `34` neue), Baustellen, 5 Produktionsketten, 4 Siedler-Rollen, Dorftiere (`chicken`/`sheep`), A\*-Logistik, Upgrades, Warn-Badges, Save/Load & 3D-Audio (`V2-01`–`V2-10`) |
 | [11_landschafts_konzept.md](./plan/11_landschafts_konzept.md) | **Landschafts-Konzept (`game/pics/`):** Tal-Relief, Terrassen-Steinbruch, Bach & Teich, Live-Sculpting, `terrain.wgsl`-Look & JSON-Persistenz |
+| [12_prototyp_v03_grafik_natur_npcs_performance.md](./plan/12_prototyp_v03_grafik_natur_npcs_performance.md) | **Prototyp v0.3 („Grafik, NPCs & Performance“):** Camera-Focused Shadows, `512×512` Splatmap + Kontakt-AO, Blattkarten-Bäume, komplett neue NPC-Meshes/Texturen + geerdete `WalkPush`-Schubkarre & Außen-Werkbänke, Static/Dynamic-`Quadtree`, Animation-LOD, `LOD 0..3` & `GpuCuller` (`V3-01`–`V3-09`) |
+| [13_prototyp_v04_ui_grafik_animation_food_level.md](./plan/13_prototyp_v04_ui_grafik_animation_food_level.md) | **Prototyp v0.4 („Pic-Qualität, Bloom, realistisches Wasser, Terrain-Höhen, Icon-UI, 5 Speisen, Nahzoom & PS5-Controller“):** Flimmerfreies Shadow-PCF, warmer Multi-Mip-HDR-Bloom, Fresnel/Skybox-Wasser mit Tiefenabsorption & Schaum, 3-Zonen-Terrainrelief mit Triplanar-Fels & Hangrampen, Animation-Crossfade + 400+ Bäume/Flora, texturiertes Icon-HUD (~85 % weniger Text), **5 essbare Ressourcen** (`Brot`, `Äpfel`, `Gemüse`, `Käse`, `Fisch`), Nahzoom bis `4.2 m` & volle PS5 DualSense Steuerung (`V4-01`–`V4-09`) |
 
 ---
 

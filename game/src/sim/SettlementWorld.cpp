@@ -149,6 +149,18 @@ void SettlementWorld::SpawnAnimalsAroundVillage() {
         e.waitTimer = 1.0f * static_cast<float>(animals_.size() % 4);
         animals_.push_back(e);
     }
+
+    constexpr std::array<glm::vec2, 5> pigAnchors{
+        {{21.0f, -14.0f}, {-21.0f, 12.0f}, {11.0f, 22.0f}, {-12.0f, -20.0f}, {26.0f, 12.0f}}};
+    for (const auto& a : pigAnchors) {
+        AnimalEntity e{};
+        e.id = nextEntityId_++;
+        e.kind = AnimalKind::Pig;
+        e.anchorPos = {a.x, terrain_.HeightAt(a.x, a.y), a.y};
+        e.position = e.anchorPos;
+        e.waitTimer = 0.8f * static_cast<float>(animals_.size() % 4);
+        animals_.push_back(e);
+    }
 }
 
 glm::ivec2 SettlementWorld::ComputeRotatedFootprint(const BuildingDef& def, float rotYDeg) const noexcept {
@@ -238,8 +250,11 @@ bgl::core::Result<uint32_t> SettlementWorld::PlaceBuilding(std::string_view type
     const float wy{def.bridgePlacement ? TerrainWorld::kWaterLevel + 0.05f : terrain_.HeightAt(wc.x, wc.y)};
 
     if (!def.bridgePlacement) {
+        terrain_.FlattenFootprint(centerGx, centerGz, fp.x / 2 + 1, fp.y / 2 + 1);
         terrain_.PaintRect(centerGx - fp.x / 2, centerGz - fp.y / 2, centerGx + fp.x / 2, centerGz + fp.y / 2, 35, 175,
                            45, 0);
+        terrain_.BakeContactAoBox(wc.x, wc.y, static_cast<float>(fp.x) * 0.5f + 0.45f,
+                                  static_cast<float>(fp.y) * 0.5f + 0.45f, 0.30f);
     }
 
     BuildingEntity ent{};
@@ -476,7 +491,7 @@ void SettlementWorld::Step(float rawDt) {
     const bool hasTools{resources_.Get(ItemKind::Tools) > 0};
     Economy::Step(simDt, buildings_, defs_, resources_, happiness01_, hasTools, completedBuildingEvents_, audioEvents_,
                   breadProducedTotal_, toolsProducedTotal_);
-    Logistics::Step(simDt, villagers_, animals_, buildings_, defs_, navGrid_, terrain_);
+    Logistics::Step(simDt, villagers_, animals_, buildings_, defs_, navGrid_, terrain_, timeOfDay);
     UpdatePopulationAndConsumption(simDt);
     UpdateQuests();
 }

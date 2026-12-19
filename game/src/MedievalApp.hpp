@@ -34,6 +34,7 @@ struct MedievalAppConfig {
     bool enableValidation{false};
     bool instantBuild{false};
     uint64_t maxFrames{0};
+    std::string screenshotPath{};
 };
 
 class MedievalApp final : public bgl::engine::EngineCore {
@@ -62,6 +63,7 @@ private:
     void HandleToolInteraction(const sim::RtsInputState& in);
     void SaveWorldToDisk();
     void LoadWorldFromDisk();
+    void SaveScreenshotPng(std::string_view outPath);
 
     void SpawnBuildingVisual(const sim::BuildingEntity& b);
     void SpawnDecoVisual(const sim::DecoPropEntity& p);

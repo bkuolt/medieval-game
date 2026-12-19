@@ -112,12 +112,13 @@ bgl::core::Result<void> GameHud::Initialize(bgl::rhi::Device* device, bgl::rhi::
         .title = "F3 Telemetry",
         .x = 14.0f,
         .y = 220.0f,
-        .width = 280.0f,
+        .width = 340.0f,
         .anchor = bgl::ui::Anchor::TopRight,
         .frosted = true,
         .visible = false,
     });
-    debugStats_ = debugPanel_.AddLabel("FPS: 60 | 16.6 ms");
+    debugStats_ = debugPanel_.AddLabel("FPS: 60 | 16.6 ms | DC: 0 | Culled: 0");
+    debugLodStats_ = debugPanel_.AddLabel("Tris: 0 | LOD0-3: 0/0/0/0 | NPCs: 0");
     debugSpark_ = debugPanel_.AddSparkline({.label = "Frame ms", .minValue = 0.0f, .maxValue = 33.3f, .height = 38.0f});
 
     // 4. Bottom Build Dock with 4 Tabs
@@ -331,8 +332,11 @@ void GameHud::Sync(const sim::UiSnapshot& snap, const glm::mat4& viewProj, uint3
     timeSlider_.SetFloat(snap.timeOfDay);
 
     if (showDebug_) {
-        debugStats_.SetText(std::format("FPS: {:.0f} | {:.2f} ms | DC: {} | Tris: {}", snap.fps, snap.frameMs,
-                                        snap.drawCalls, snap.triangles));
+        debugStats_.SetText(std::format("FPS: {:.0f} | {:.2f} ms | DC: {} | Culled: {}", snap.fps, snap.frameMs,
+                                        snap.drawCalls, snap.culledPrimitives));
+        debugLodStats_.SetText(std::format("Tris: {} | LOD0-3: {}/{}/{}/{} | NPCs: {} Animals: {}", snap.triangles,
+                                           snap.lodCounts[0], snap.lodCounts[1], snap.lodCounts[2], snap.lodCounts[3],
+                                           snap.villagerCount, snap.animalCount));
         frameMsHistory_.push_back(snap.frameMs);
         if (frameMsHistory_.size() > 60)
             frameMsHistory_.erase(frameMsHistory_.begin());

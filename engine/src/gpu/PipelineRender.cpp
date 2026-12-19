@@ -486,6 +486,9 @@ void PipelineManager::PrepareFrameScene(scene::Scene& scene, const FrameView& vi
                         !node.instanceTransforms.empty() ? node.worldAABB : prim.boundingBox.Transformed(worldMat);
                     const float dist = worldBox.IsValid() ? glm::length(worldBox.Center() - view.cameraPos) : 0.0f;
                     const float radius = worldBox.IsValid() ? std::max(0.001f, glm::length(worldBox.Extents())) : 1.0f;
+                    if (node.maxRenderDistance > 0.0f && dist > node.maxRenderDistance + radius) {
+                        continue;
+                    }
                     const float metric = (dist / radius) * lodBias_;
                     uint32_t lodLvl = 0u;
                     float lodTrans = 0.0f;
@@ -534,8 +537,8 @@ void PipelineManager::PrepareFrameScene(scene::Scene& scene, const FrameView& vi
     if (hasInstanced) {
         nodeInstanceStartScratch_.clear();
         for (auto& item : renderItemsScratch_) {
-            const InstanceSlice slice{
-                CollectNodeInstanceTransforms(item.node, frameInstanceTransformsScratch_, &nodeInstanceStartScratch_)};
+            const InstanceSlice slice{CollectVisibleInstanceTransforms(
+                item.node, frustum, frameInstanceTransformsScratch_, &nodeInstanceStartScratch_, &view.cameraPos)};
             item.instanceStart = slice.start;
             item.instanceCount = slice.count;
         }
@@ -564,7 +567,7 @@ void PipelineManager::EncodeDrawRange(rhi::RenderPassEncoder& pass, scene::Scene
 
     for (size_t idx = startIdx; idx < endIdx; ++idx) {
         const auto& item = renderItemsScratch_[idx];
-        if (!item.node) {
+        if (!item.node || (!item.node->instanceTransforms.empty() && item.instanceCount == 0u)) {
             continue;
         }
         auto prims = item.node->GetPrimitives();

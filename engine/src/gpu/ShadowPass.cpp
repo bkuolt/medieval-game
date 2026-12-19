@@ -48,6 +48,10 @@ void ShadowPass::MoveFrom(ShadowPass& other) noexcept {
     instanceTransformsScratch_ = std::move(other.instanceTransformsScratch_);
     nodeInstanceStartScratch_ = std::move(other.nodeInstanceStartScratch_);
     lightViewProj_ = other.lightViewProj_;
+    focusCenter_ = other.focusCenter_;
+    focusRadius_ = other.focusRadius_;
+    lastFocusCenter_ = other.lastFocusCenter_;
+    lastFocusRadius_ = other.lastFocusRadius_;
     dirty_ = std::exchange(other.dirty_, true);
     cleared_ = std::exchange(other.cleared_, false);
     lastScene_ = std::exchange(other.lastScene_, nullptr);
@@ -222,6 +226,53 @@ glm::mat4 ShadowPass::ComputeDirectionalLightMatrix(const core::AABB& sceneBound
     return lightProj * lightView;
 }
 
+glm::mat4 ShadowPass::ComputeFocusedLightMatrix(const glm::vec3& focusCenter, float focusRadius,
+                                                const core::AABB& sceneBounds, const glm::vec3& lightDir) noexcept {
+    if (focusRadius <= 1.0f) {
+        return ComputeDirectionalLightMatrix(sceneBounds, lightDir);
+    }
+    const float dirLen{glm::length(lightDir)};
+    const glm::vec3 d{(dirLen > 1e-4f) ? (lightDir / dirLen) : glm::normalize(glm::vec3{0.35f, 1.0f, 0.25f})};
+    glm::vec3 up{0.0f, 1.0f, 0.0f};
+    if (std::abs(glm::dot(d, up)) > 0.99f) {
+        up = glm::vec3{0.0f, 0.0f, 1.0f};
+    }
+
+    // Fixed orientation lightView anchored at origin -> texel-snap focus center in XY to prevent shimmer
+    const glm::mat4 lightView{glm::lookAtRH(d * 100.0f, glm::vec3{0.0f}, up)};
+    const glm::vec3 focusLight{lightView * glm::vec4{focusCenter, 1.0f}};
+    const float texelWorld{(focusRadius * 2.0f) / static_cast<float>(kShadowMapSize)};
+    const float snapX{std::floor(focusLight.x / texelWorld) * texelWorld};
+    const float snapY{std::floor(focusLight.y / texelWorld) * texelWorld};
+
+    float minZ{1e30f};
+    float maxZ{-1e30f};
+    if (sceneBounds.IsValid()) {
+        const std::array<glm::vec3, 8> corners{{sceneBounds.minBound,
+                                                {sceneBounds.maxBound.x, sceneBounds.minBound.y, sceneBounds.minBound.z},
+                                                {sceneBounds.minBound.x, sceneBounds.maxBound.y, sceneBounds.minBound.z},
+                                                {sceneBounds.maxBound.x, sceneBounds.maxBound.y, sceneBounds.minBound.z},
+                                                {sceneBounds.minBound.x, sceneBounds.minBound.y, sceneBounds.maxBound.z},
+                                                {sceneBounds.maxBound.x, sceneBounds.minBound.y, sceneBounds.maxBound.z},
+                                                {sceneBounds.minBound.x, sceneBounds.maxBound.y, sceneBounds.maxBound.z},
+                                                sceneBounds.maxBound}};
+        for (const auto& c : corners) {
+            const float lz{(lightView * glm::vec4{c, 1.0f}).z};
+            minZ = std::min(minZ, lz);
+            maxZ = std::max(maxZ, lz);
+        }
+    } else {
+        minZ = focusLight.z - focusRadius * 2.0f;
+        maxZ = focusLight.z + focusRadius * 2.0f;
+    }
+
+    const float zNear{std::max(-maxZ - 20.0f, 0.1f)};
+    const float zFar{std::max(zNear + 10.0f, -minZ + 30.0f)};
+    const glm::mat4 lightProj{
+        glm::orthoRH_ZO(snapX - focusRadius, snapX + focusRadius, snapY - focusRadius, snapY + focusRadius, zNear, zFar)};
+    return lightProj * lightView;
+}
+
 void ShadowPass::Clear(rhi::CommandEncoder& encoder) {
     if (!shadowTextureView_ || cleared_) {
         return;
@@ -251,10 +302,16 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
 
     const float dirLen{glm::length(lightDir)};
     const glm::vec3 safeDir{(dirLen > 1e-4f) ? (lightDir / dirLen) : glm::normalize(glm::vec3{0.35f, 1.0f, 0.25f})};
-    lightViewProj_ = ComputeDirectionalLightMatrix(scene.sceneAABB, safeDir);
+    lightViewProj_ = (focusRadius_ > 1.0f)
+                         ? ComputeFocusedLightMatrix(focusCenter_, focusRadius_, scene.sceneAABB, safeDir)
+                         : ComputeDirectionalLightMatrix(scene.sceneAABB, safeDir);
 
-    if (!dirty_ && (!scene.animationPlaying || scene.activeAnimationIndex < 0) && lastScene_ == &scene &&
-        lastTransformVersion_ == scene.transformVersion_ && glm::distance(lastLightDir_, safeDir) < 1e-4f) {
+    const bool focusChanged{(focusRadius_ > 1.0f) &&
+                            (std::abs(focusRadius_ - lastFocusRadius_) > 0.05f ||
+                             glm::distance(focusCenter_, lastFocusCenter_) > 0.25f)};
+    if (!dirty_ && !focusChanged && (!scene.animationPlaying || scene.activeAnimationIndex < 0) &&
+        lastScene_ == &scene && lastTransformVersion_ == scene.transformVersion_ &&
+        glm::distance(lastLightDir_, safeDir) < 1e-4f) {
         return;
     }
 
@@ -267,16 +324,35 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
     const bool isAnimating{scene.animationPlaying && scene.activeAnimationIndex >= 0};
 
     auto pushPrimitiveDraw = [&](const scene::SceneNode& node, const scene::MeshPrimitive& prim,
-                                 const glm::mat4& worldMat) {
-        if (!prim.gpuVertexBuffer || !prim.gpuBindGroup) {
+                                 const glm::mat4& worldMat, const core::AABB* knownWorldBox = nullptr) {
+        if (!node.castsShadow || !prim.gpuVertexBuffer || !prim.gpuBindGroup) {
             return;
+        }
+        uint8_t shadowLod{1u};
+        if (focusRadius_ > 1.0f) {
+            const core::AABB wb{knownWorldBox ? *knownWorldBox
+                                              : (!node.instanceTransforms.empty() ? node.worldAABB
+                                                                                  : prim.boundingBox.Transformed(worldMat))};
+            if (wb.IsValid()) {
+                const float rad{glm::length(wb.Extents())};
+                const float distFocus{glm::distance(focusCenter_, wb.Center())};
+                if (distFocus > focusRadius_ + rad + 10.0f) {
+                    return;
+                }
+                if (distFocus > focusRadius_ * 0.52f) {
+                    shadowLod = 2u;
+                }
+            }
         }
         if (!node.instanceTransforms.empty() && !hasInstanced) {
             nodeInstanceStartScratch_.clear();
             hasInstanced = true;
         }
-        const InstanceSlice slice{
-            CollectNodeInstanceTransforms(&node, instanceTransformsScratch_, &nodeInstanceStartScratch_)};
+        const InstanceSlice slice{CollectVisibleInstanceTransforms(&node, lightFrustum, instanceTransformsScratch_,
+                                                                   &nodeInstanceStartScratch_)};
+        if (!node.instanceTransforms.empty() && slice.count == 0u) {
+            return;
+        }
 
         PreparedDrawBindings prepared{};
         PopulatePerDrawMorphAndSkin(device_, prim, &node, worldMat, lightViewProj_, lightViewProj_, 0u, 0.0f,
@@ -289,6 +365,7 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
             .dynamicOffset = dynOffset,
             .instanceStart = slice.start,
             .instanceCount = slice.count,
+            .lodLevel = shadowLod,
         });
     };
 
@@ -300,25 +377,28 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
         perDrawScratch_.reserve(visibleItemsScratch_.size());
 
         for (const auto& vis : visibleItemsScratch_) {
-            if (!vis.node) {
+            if (!vis.node || !vis.node->castsShadow) {
                 continue;
             }
             auto prims{vis.node->GetPrimitives()};
             if (vis.primitiveIndex >= prims.size()) {
                 continue;
             }
-            pushPrimitiveDraw(*vis.node, prims[vis.primitiveIndex], vis.node->worldTransform);
+            pushPrimitiveDraw(*vis.node, prims[vis.primitiveIndex], vis.node->worldTransform, &vis.aabb);
         }
     } else {
         scene::TraverseSceneTransforms(
             scene.rootNodes, [&](const scene::SceneNode& node, const glm::mat4& worldMat, uint32_t) {
+                if (!node.castsShadow) {
+                    return;
+                }
                 for (const auto& prim : node.GetPrimitives()) {
                     const core::AABB worldBox =
                         !node.instanceTransforms.empty() ? node.worldAABB : prim.boundingBox.Transformed(worldMat);
                     if (worldBox.IsValid() && !lightFrustum.IntersectsAABB(worldBox)) {
                         continue;
                     }
-                    pushPrimitiveDraw(node, prim, worldMat);
+                    pushPrimitiveDraw(node, prim, worldMat, &worldBox);
                 }
             });
     }
@@ -380,7 +460,7 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
             }
 
             if (prim->gpuIndexBuffer && !prim->indices.empty()) {
-                const auto slice{prim->GetLodSlice(1u)};
+                const auto slice{prim->GetLodSlice(draw.lodLevel)};
                 if (prim->gpuIndexBuffer.Get() != boundIb) {
                     pass.SetIndexBuffer(prim->gpuIndexBuffer.Get(), prim->indexFormat, 0, prim->gpuIndexBufferSize);
                     boundIb = prim->gpuIndexBuffer.Get();
@@ -399,6 +479,8 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
     lastScene_ = &scene;
     lastTransformVersion_ = scene.transformVersion_;
     lastLightDir_ = safeDir;
+    lastFocusCenter_ = focusCenter_;
+    lastFocusRadius_ = focusRadius_;
 }
 
 core::Result<void> ShadowPass::CreatePipeline(bool validateScope) {

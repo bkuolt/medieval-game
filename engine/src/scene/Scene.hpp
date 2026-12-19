@@ -272,6 +272,11 @@ public:
     /// Shared mesh resource if instantiated from glTF meshes
     std::shared_ptr<Mesh> mesh{nullptr};
 
+    /// Spatial & Shadow hints for static vs dynamic partitioning and distance culling
+    bool isDynamic{false};
+    bool castsShadow{true};
+    float maxRenderDistance{0.0f};
+
     /// Fallback primitives for standalone / procedural geometry
     std::vector<MeshPrimitive> primitives{};
 

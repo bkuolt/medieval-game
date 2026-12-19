@@ -318,6 +318,10 @@ public:
     }
     void ToggleShadows() noexcept { SetShadowsEnabled(!shadowsEnabled_); }
     [[nodiscard]] bool IsShadowsEnabled() const noexcept { return shadowsEnabled_; }
+    void SetShadowFocusRegion(const glm::vec3& center, float radius) noexcept {
+        shadowPass_.SetFocusRegion(center, radius);
+    }
+    void ClearShadowFocusRegion() noexcept { shadowPass_.ClearFocusRegion(); }
 
     void SetReflectionsEnabled(bool enabled) noexcept { reflectionsEnabled_ = enabled; }
     void ToggleReflections() noexcept { reflectionsEnabled_ = !reflectionsEnabled_; }
@@ -510,6 +514,9 @@ public:
     }
     [[nodiscard]] uint32_t GetOpaqueCopyWidth() const noexcept { return opaqueCopyWidth_; }
     [[nodiscard]] uint32_t GetOpaqueCopyHeight() const noexcept { return opaqueCopyHeight_; }
+    [[nodiscard]] bool HasTransparentItems() const noexcept {
+        return transparentStartIndex_ < renderItemsScratch_.size();
+    }
 
     [[nodiscard]] static bool IsMaterialTransparentOrTransmissive(const scene::Material& mat) noexcept;
     [[nodiscard]] static rhi::BlendState GetTransparentBlendState() noexcept;
@@ -813,7 +820,7 @@ private:
     std::vector<DrawDispatchItem> drawCallsScratch_{};
     std::vector<PerDrawUniforms> mainPerDrawScratch_{};
     std::vector<glm::mat4> frameInstanceTransformsScratch_{};
-    std::unordered_map<const scene::SceneNode*, uint32_t> nodeInstanceStartScratch_{};
+    std::unordered_map<const scene::SceneNode*, InstanceSlice> nodeInstanceStartScratch_{};
 
     // True HDR IBL Resources (RGBA16Float Cubemap + Compute GGX Prefilter + Compute BRDF LUT + SceneLightingUniforms)
     TextureHandle envCubemapTexture_{};

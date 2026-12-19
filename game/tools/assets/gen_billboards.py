@@ -85,6 +85,12 @@ def build_crossed_billboard(name: str, tex_name: str, out_filename: str, w: floa
     bm.free()
     mesh.materials.append(mat)
 
+    # Point all vertex normals straight up (+Z in Blender -> +Y in glTF) so crossed cards
+    # receive uniform sunlit shading with zero dark seams between planes.
+    up_normals = [(0.0, 0.0, 1.0)] * len(mesh.vertices)
+    if hasattr(mesh, "normals_split_custom_set_from_vertices"):
+        mesh.normals_split_custom_set_from_vertices(up_normals)
+
     obj = bpy.data.objects.new(name, mesh)
     kit.link_obj(obj)
 
@@ -94,5 +100,5 @@ def build_crossed_billboard(name: str, tex_name: str, out_filename: str, w: floa
 
 
 if __name__ == "__main__":
-    build_crossed_billboard("GrassBillboardClump", "billboard_grass_tuft.png", "grass_billboard_clump.glb", w=0.85, h=0.55)
-    build_crossed_billboard("FlowerBillboardClump", "billboard_wildflower.png", "flower_billboard_clump.glb", w=0.95, h=0.65)
+    build_crossed_billboard("GrassBillboardClump", "billboard_grass_tuft.png", "grass_billboard_clump.glb", w=0.52, h=0.32)
+    build_crossed_billboard("FlowerBillboardClump", "billboard_wildflower.png", "flower_billboard_clump.glb", w=0.58, h=0.38)

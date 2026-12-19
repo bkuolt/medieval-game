@@ -71,6 +71,7 @@ core::Result<void> EngineCore::Initialize(const EngineCoreConfig& config) {
     gpu::ContextConfig cfg{};
     cfg.width = width;
     cfg.height = height;
+    cfg.sampleCount = std::max(1u, config.sampleCount);
     cfg.backend = config.backend;
     cfg.enableValidation = config.enableValidation;
     cfg.nativeWindowHandle = nativeWindow_;
@@ -150,7 +151,7 @@ void EngineCore::UpdateSimulation(float deltaTime) {
     if (activeScene_) {
         activeScene_->UpdateAnimation(safeDt);
         if (quadtree_ && activeScene_->transformVersion_ != lastQuadtreeTransformVersion_) {
-            quadtree_->Refit();
+            quadtree_->Refit(true);
             cachedQuadtreeNodeCount_ = quadtree_->GetNodeCount();
             lastQuadtreeTransformVersion_ = activeScene_->transformVersion_;
         }
@@ -220,12 +221,20 @@ void EngineCore::Render() {
         .zFar = camera_.GetFarPlane(),
     };
 
-    // 0. Desktop RayTracing Pre-Pass (G-Buffer + RT Shadows + RTAO) or Directional Shadow Map Pre-Pass
+    // 0. Compute GPU Frustum Culling + RT Pre-Pass or Directional Shadow Map Pre-Pass
     if (activeScene_) {
+        if (pipelineManager_.GetGpuCuller().IsInitialized() &&
+            pipelineManager_.GetGpuCuller().GetPrimitiveCount() > 0) {
+            pipelineManager_.GetGpuCuller().Dispatch(gpuContext_.GetCommandEncoder(),
+                                                     core::Frustum::FromViewProjection(vp));
+        }
         pipelineManager_.EnsureOpaqueCopyTexture(gpuContext_.GetWidth(), gpuContext_.GetHeight());
         pipelineManager_.RenderRayTracingPrePass(gpuContext_.GetCommandEncoder(), *activeScene_, frameView, sunDir,
                                                  quadtree_.get());
         if (!pipelineManager_.IsRtShadowsActive()) {
+            if (shadowFocusRadius_ > 1.0f) {
+                pipelineManager_.SetShadowFocusRegion(camera_.GetTarget(), shadowFocusRadius_);
+            }
             pipelineManager_.RenderShadowPass(gpuContext_.GetCommandEncoder(), *activeScene_, sunDir, quadtree_.get());
         }
     }
@@ -251,11 +260,14 @@ void EngineCore::Render() {
     skybox_.Render(hdrPass, vp, camPos, sunDir, pipelineManager_.GetSolarElevationFactor(),
                    static_cast<uint32_t>(pipelineManager_.GetWeatherMode()), pipelineManager_.GetWeatherIntensity());
 
-    // 3. Snapshot Opaque + Skybox HDR Resolve -> OpaqueColorCopyTexture, generate roughness-aware frosted mips,
-    //    and render Transparent/Transmissive Pass
-    gpuContext_.SnapshotOpaqueToCopy(hdrPass, pipelineManager_.GetOpaqueColorCopyTexture(),
-                                     pipelineManager_.GetOpaqueCopyWidth(), pipelineManager_.GetOpaqueCopyHeight());
-    pipelineManager_.GenerateOpaqueCopyMips(gpuContext_.GetCommandEncoder());
+    // 3. Snapshot Opaque + Skybox HDR Resolve -> OpaqueColorCopyTexture only if transparent/transmissive items need it
+    if (activeScene_ && pipelineManager_.HasTransparentItems()) {
+        gpuContext_.SnapshotOpaqueToCopy(hdrPass, pipelineManager_.GetOpaqueColorCopyTexture(),
+                                         pipelineManager_.GetOpaqueCopyWidth(), pipelineManager_.GetOpaqueCopyHeight());
+        pipelineManager_.GenerateOpaqueCopyMips(gpuContext_.GetCommandEncoder());
+    } else {
+        hdrPass.End();
+    }
     rhi::RenderPassEncoder transparentPass{gpuContext_.OpenTransparentPass()};
     if (!transparentPass) {
         gpuContext_.AbortFrame();
@@ -365,6 +377,9 @@ void EngineCore::RebuildSpatialIndex() {
     quadtree_->InsertNodes(activeScene_->rootNodes);
     cachedQuadtreeNodeCount_ = quadtree_->GetNodeCount();
     lastQuadtreeTransformVersion_ = activeScene_->transformVersion_;
+    if (pipelineManager_.IsInitialized()) {
+        pipelineManager_.GetGpuCuller().UploadSceneBounds(*activeScene_);
+    }
 }
 
 void EngineCore::PollShaderHotReload(float deltaTime) {

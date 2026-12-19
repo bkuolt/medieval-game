@@ -141,7 +141,14 @@ fn vs_main(in : VertexInput) -> VertexOutput {
     }
 
     let modelMat = resolveWorldModel(in, drawUbo.model);
-    let world = modelMat * vec4<f32>(localPos, 1.0);
+    var world = modelMat * vec4<f32>(localPos, 1.0);
+    if ((matUbo.materialFlags & 67108864u) != 0u && localPos.y > 0.18) {
+        let windTime = sceneLighting.weatherParams.w;
+        let windAmp = (0.032 + 0.065 * sceneLighting.weatherParams.z) * clamp((localPos.y - 0.18) * 0.28, 0.0, 1.0);
+        let phase = windTime * 1.85 + world.x * 0.42 + world.z * 0.37;
+        world.x = world.x + sin(phase) * windAmp;
+        world.z = world.z + cos(phase * 0.83) * windAmp * 0.7;
+    }
     out.worldPos = world.xyz;
     out.clipPos = drawUbo.viewProj * world;
 
@@ -820,6 +827,10 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
             sunL, V, N, anisoT, anisoB, anisoStrength, sunRadiance, F0, diffuseColor, roughness, metallic,
             transFactor, ccFactor, ccRoughness, sheenColor, sheenRoughness, sssFactor, sssTint
         ) * (shadowFactor * pomShadow);
+        if ((matUbo.materialFlags & 67108864u) != 0u) {
+            let foliageBacklight = pow(clamp(dot(-V, sunL), 0.0, 1.0), 3.0) * 0.22 + 0.08;
+            directLighting = directLighting + diffuseColor * sunRadiance * foliageBacklight * (0.35 + 0.65 * shadowFactor);
+        }
     }
 
     if (weatherMode == 2.0 && weatherIntensity > 0.001 && geomN.y > 0.2) {
@@ -983,6 +994,12 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     }
 
     let camPosW = sceneLighting.cameraPos.xyz;
+    // Soft valley horizon haze (>54m) matching stylized diorama render depth
+    let horizonDist = length(in.worldPos - camPosW);
+    let horizonFog = clamp((1.0 - exp(-max(horizonDist - 54.0, 0.0) * 0.0085)) * smoothstep(28.0, -2.0, in.worldPos.y), 0.0, 0.56);
+    let hazeBase = select(vec3<f32>(0.76, 0.81, 0.74), vec3<f32>(0.48, 0.54, 0.62), weatherMode == 1.0);
+    finalColor = mix(finalColor, hazeBase * max(diurnalAmbientScale, vec3<f32>(0.35)), horizonFog);
+
     if (weatherMode == 1.0 && weatherIntensity > 0.001) {
         finalColor = finalColor + calculateRainStreaks(in.worldPos, camPosW, weatherTime, windStrength, weatherIntensity);
     } else if (weatherMode == 2.0 && weatherIntensity > 0.001) {
