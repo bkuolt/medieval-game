@@ -9,7 +9,7 @@ Native browser WebGPU 3D scene viewer and glTF 2.0 Physically Based Rendering (P
 [![WebGPU](https://img.shields.io/badge/Pipeline-WebGPU_WGSL_PBR-0d9488?style=flat)](../../engine/web/js/renderer.js)
 [![Web Tests](https://img.shields.io/badge/Web_Unit_Tests-85_Passing-16a34a?style=flat)](../../engine/tests/test_web_unit.js)
 
-*(Hinweis: Im lokalen `medieval-game`-Repository sind `ToyCar.glb`, `RobotExpressive.glb`, `Soldier.glb` und `assets/fonts/` gebündelt; `Sponza.glb` wird nicht mitkopiert und ist optional.)*
+*(Note: The local `medieval-game` repository bundles `ToyCar.glb`, `RobotExpressive.glb`, `Soldier.glb`, and `assets/fonts/`; `Sponza.glb` is not copied in and is optional.)*
 
 ---
 
@@ -29,7 +29,7 @@ Native browser WebGPU 3D scene viewer and glTF 2.0 Physically Based Rendering (P
 ## Architectural Overview
 
 > [!NOTE]
-> The browser viewer runs an independent JavaScript/WebGPU renderer (`web/js/renderer.js` + `web/js/shaders.js`), while `bgl_engine.wasm` (`src/wasm/wasm_bridge.cpp`) handles state/camera synchronization and glTF header scanning. Toggles like Shadow `[M]`, SSAO `[G]`, Bloom `[Z]`, and Reflections `[R]` in the browser use fast analytic/heightmap approximations rather than the native desktop multi-pass pipelines. Full C++/WASM unification is tracked in [ADR 0003 in `ENGINE.md`](ENGINE.md#adr-0003--wasm--native-webgpu-unification-via-emdawnwebgpu).
+> The browser viewer runs an independent JavaScript/WebGPU renderer (`web/js/renderer.js` + `web/js/shaders.js`), while `bgl_engine.wasm` (`src/wasm/wasm_bridge.cpp`) handles state/camera synchronization and glTF header scanning. Toggles like Shadow `[M]`, SSAO `[G]`, Bloom `[Z]`, and Reflections `[R]` in the browser use fast analytic/heightmap approximations rather than the native desktop multi-pass pipelines. Full C++/WASM unification is tracked in ADR 0003 in [`ENGINE.md`](ENGINE.md).
 
 The web viewer client is architected as an event-driven, modular runtime without third-party web frameworks, keeping bundle overhead low and startup responsive.
 

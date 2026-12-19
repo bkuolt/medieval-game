@@ -19,13 +19,19 @@
 
 namespace medieval::render {
 
+/**
+ * @brief Cached rest-pose TRS transform for a cloned skeleton node inside an animated actor.
+ */
 struct RestNodePose {
-    int targetNodeIndex{-1};
-    glm::vec3 translation{0.0f};
-    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
-    glm::vec3 scale{1.0f};
+    int targetNodeIndex{-1};                    ///< Index inside the actor's cloned scene-node list.
+    glm::vec3 translation{0.0f};                ///< Rest-pose local translation.
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f}; ///< Rest-pose local rotation quaternion.
+    glm::vec3 scale{1.0f};                      ///< Rest-pose local scale.
 };
 
+/**
+ * @brief Per-entity animation playback state, crossfade history, and socket-attached prop references.
+ */
 struct AnimatedActorVisual {
     InstantiatedPrefab prefab{};
     std::string sourcePrefabId{};
@@ -47,24 +53,36 @@ struct AnimatedActorVisual {
     std::shared_ptr<bgl::scene::SceneNode> wheelbarrowWheelNode{};
 };
 
+/**
+ * @class VillagerAnim
+ * @brief Drives independent skeletal clips with 0.18 s crossfades, animation LOD, socket props,
+ *        and staged building growth / rotating sub-parts (`SailWheel`, `WaterWheel`, `CraneArm`).
+ */
 class VillagerAnim {
 public:
+    /** @brief Registers a villager prefab instance and attaches carry/tool/umbrella socket props. */
     void RegisterVillager(uint32_t entityId, std::string_view prefabId, InstantiatedPrefab prefab,
                           PrefabRegistry& registry, bgl::scene::Scene& scene);
+    /** @brief Registers an ambient village animal prefab instance for independent clip evaluation. */
     void RegisterAnimal(uint32_t entityId, std::string_view prefabId, InstantiatedPrefab prefab,
                         const PrefabRegistry* registry = nullptr);
+    /** @brief Removes an actor's animation state by entity ID. */
     void UnregisterActor(uint32_t entityId);
 
+    /** @brief Updates a villager's world transform, clip crossfade, socket visibility, and animation LOD. */
     void UpdateVillager(uint32_t entityId, const sim::VillagerEntity& simVillager, float dt,
                         const PrefabRegistry& registry, bgl::scene::Scene& scene, bool isRaining = false,
                         const glm::vec3* camPos = nullptr, const bgl::core::Frustum* frustum = nullptr);
+    /** @brief Updates an animal's world transform, clip playback, and animation LOD. */
     void UpdateAnimal(uint32_t entityId, const sim::AnimalEntity& simAnimal, float dt, const PrefabRegistry& registry,
                       bgl::scene::Scene& scene, const glm::vec3* camPos = nullptr,
                       const bgl::core::Frustum* frustum = nullptr);
 
+    /** @brief Animates rotating building wheels/cranes, crop growth scaling, and construction scaffolding. */
     static void UpdateBuildingVisual(const std::shared_ptr<bgl::scene::SceneNode>& root, const sim::BuildingEntity& b,
                                      float dt);
 
+    /** @brief Clears all registered actor animation states. */
     void Clear() noexcept;
 
 private:

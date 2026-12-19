@@ -19,6 +19,7 @@
 
 namespace bgl::gpu::detail {
 
+/** @brief Converts an IEEE-754 float32 value to binary16 (`fp16`) bit representation, clamping finite overflow. */
 [[nodiscard]] inline uint16_t FloatToHalfBits(float val) noexcept {
     if (std::isnan(val))
         return 0x7E00u;
@@ -42,6 +43,7 @@ namespace bgl::gpu::detail {
     return static_cast<uint16_t>(sign | (static_cast<uint32_t>(exp) << 10u) | (mant >> 13u));
 }
 
+/** @brief Packs a span of linear `RGBA32Float` texels into `RGBA16Float` half-precision values. */
 [[nodiscard]] inline std::vector<uint16_t> PackRgba32FloatToRgba16Float(std::span<const float> rgba32f) {
     std::vector<uint16_t> out(rgba32f.size());
     for (size_t i{0}; i < rgba32f.size(); ++i) {
@@ -50,6 +52,7 @@ namespace bgl::gpu::detail {
     return out;
 }
 
+/** @brief Maps a cubemap face index `[0..5]` (`+X,-X,+Y,-Y,+Z,-Z`) and NDC UV `[-1, 1]` to a unit direction. */
 [[nodiscard]] inline glm::vec3 CubeFaceDirection(uint32_t faceIndex, float u, float v) noexcept {
     glm::vec3 dir{0.0f};
     switch (faceIndex) {
@@ -75,6 +78,7 @@ namespace bgl::gpu::detail {
     return glm::normalize(dir);
 }
 
+/** @brief Collects a sorted, deduplicated list of all mesh primitives referenced by `scene`. */
 inline void CollectUniquePrimitives(scene::Scene& scene, std::vector<scene::MeshPrimitive*>& outPrims) {
     outPrims.clear();
     for (auto& mesh : scene.meshes) {
@@ -93,6 +97,8 @@ inline void CollectUniquePrimitives(scene::Scene& scene, std::vector<scene::Mesh
     outPrims.erase(std::unique(outPrims.begin(), outPrims.end()), outPrims.end());
 }
 
+/** @brief Packs CPU @ref scene::Material fields, UV transforms, and feature/foliage flags into @ref MaterialUniforms.
+ */
 inline void FillMaterialUniforms(const scene::Material* mat, MaterialUniforms& out) noexcept {
     out = MaterialUniforms{};
     if (!mat) {

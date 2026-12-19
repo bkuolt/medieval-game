@@ -16,39 +16,46 @@
 
 namespace bgl::gpu::detail {
 
-inline constexpr uint32_t kPostUniformSlotStride{256u};
-inline constexpr uint32_t kMaxBloomUniformSlots{12u};
+inline constexpr uint32_t kPostUniformSlotStride{256u}; ///< Dynamic uniform ring slot stride in bytes.
+inline constexpr uint32_t kMaxBloomUniformSlots{12u};   ///< Maximum bloom downsample/upsample slots per frame.
 
+/** @brief Uniform parameters for `depth_linearize.wgsl`. */
 struct alignas(16) DepthLinearizeUniformData {
-    glm::mat4 invProj{1.0f};
-    glm::vec4 params{0.05f, 500.0f, 1280.0f, 720.0f};
+    glm::mat4 invProj{1.0f};                          ///< Inverse camera projection matrix.
+    glm::vec4 params{0.05f, 500.0f, 1280.0f, 720.0f}; ///< Near plane, far plane, width, height.
 };
 
+/** @brief Uniform parameters for `gtao.wgsl` and `gtao_blur.wgsl`. */
 struct alignas(16) GtaoUniformData {
-    glm::mat4 invProj{1.0f};
-    glm::vec4 params{0.02f, 0.75f, 0.005f, 2.0f};
-    glm::vec4 texelInfo{1280.0f, 720.0f, 640.0f, 360.0f};
+    glm::mat4 invProj{1.0f};                              ///< Inverse camera projection matrix.
+    glm::vec4 params{0.02f, 0.75f, 0.005f, 2.0f};         ///< Radius, intensity, bias, falloff.
+    glm::vec4 texelInfo{1280.0f, 720.0f, 640.0f, 360.0f}; ///< Full-res and half-res dimensions.
 };
 
+/** @brief Uniform parameters for `bloom.wgsl` downsample/upsample passes. */
 struct alignas(16) BloomUniformData {
-    glm::vec4 params0{0.0f};
-    glm::vec4 params1{0.0f};
+    glm::vec4 params0{0.0f}; ///< Threshold, soft knee, scatter, and pass flags.
+    glm::vec4 params1{0.0f}; ///< Inverse texel dimensions and filter radius.
 };
 
+/** @brief Uniform parameters for `auto_exposure.wgsl`. */
 struct alignas(16) AutoExposureUniformData {
-    glm::vec4 params{0.016f, 2.5f, 0.25f, 4.0f};
-    glm::vec4 keyParams{0.24f, 0.0f, 1.0f, 0.0f};
+    glm::vec4 params{0.016f, 2.5f, 0.25f, 4.0f};  ///< Delta time, adaptation speed, min EV, max EV.
+    glm::vec4 keyParams{0.24f, 0.0f, 1.0f, 0.0f}; ///< Target key luminance and enable flags.
 };
 
+/** @brief Uniform parameters for `fxaa.wgsl`. */
 struct alignas(16) FxaaUniformData {
-    glm::vec4 invScreenSize{1.0f / 1280.0f, 1.0f / 720.0f, 0.75f, 0.125f};
-    glm::vec4 flags{0.0f, 0.0312f, 1.0f, 0.0f};
+    glm::vec4 invScreenSize{1.0f / 1280.0f, 1.0f / 720.0f, 0.75f, 0.125f}; ///< Inv viewport XY, subpix, edgeThreshold.
+    glm::vec4 flags{0.0f, 0.0312f, 1.0f, 0.0f};                            ///< sRGB flag, edgeThresholdMin, enabled.
 };
 
+/** @brief Returns `true` when `fmt` performs hardware linear-to-sRGB encoding on write. */
 [[nodiscard]] inline bool IsSrgbSwapchainFormat(rhi::Format fmt) noexcept {
     return fmt == rhi::Format::BGRA8UnormSrgb || fmt == rhi::Format::RGBA8UnormSrgb;
 }
 
+/** @brief Builds the 3-entry bind group (`uniform`, `sampler`, `sourceView`) for a single bloom pass. */
 [[nodiscard]] inline BindGroupHandle CreateBloomPassBindGroup(rhi::Device* device, rhi::BindGroupLayoutHandle bgl,
                                                               rhi::BufferHandle uniformBuffer,
                                                               rhi::SamplerHandle linearSampler,
@@ -67,6 +74,7 @@ struct alignas(16) FxaaUniformData {
     return {};
 }
 
+/** @brief Records a fullscreen-triangle render pass (`Draw(3, 1, 0, 0)`) with optional dynamic offset. */
 inline void DrawFullscreenPass(rhi::CommandEncoder& encoder, rhi::TextureViewHandle targetView,
                                rhi::RenderPipelineHandle pipeline, rhi::BindGroupHandle bindGroup,
                                std::string_view label, bool loadExisting = false, const uint32_t* dynOffset = nullptr) {

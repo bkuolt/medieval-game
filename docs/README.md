@@ -1,14 +1,23 @@
-# Dokumentation — Medieval Game („Dorf & Stein“) & `bgl`-Engine
+# Documentation — Medieval Game ("Dorf & Stein") & `bgl` Engine
 
-> [← Zurück zur Projekt-README](../README.md) · [Aktuelles Engine-/Grafik-Audit (`flaws.md`)](../flaws.md)
+> [← Back to Project README](../README.md) · [Engine & Graphics Audit (`flaws.md`)](../flaws.md)
 
-Die gesamte Dokumentation ist bewusst kompakt auf **8 Dateien** konsolidiert:
+The repository documentation is intentionally consolidated into **8 Markdown files**:
 
-| Dokument | Inhalt |
+| Document | Contents |
 | :--- | :--- |
-| [`flaws.md`](../flaws.md) | Ausführliches Engine- & Grafik-Audit (RHI, Pipeline, Shader, RT, Core) inkl. Verbesserungen & Roadmap |
-| [`game/GAME.md`](game/GAME.md) | Spiel-Architektur (`sim/` vs `render/`), Asset-/Blender-Pipeline & Prototypen-Historie (`v0.1`–`v0.4`) |
-| [`engine/ENGINE.md`](engine/ENGINE.md) | `bgl`-Engine-Handbuch: Architektur, Getting Started, API-Cheatsheet, WGSL-Contracts, ADRs & offene Roadmap |
-| [`engine/WEB_BUILD.md`](engine/WEB_BUILD.md) | Emscripten / WebGPU (`emdawnwebgpu`) Browser-Build |
-| [`engine/CHANGELOG.md`](engine/CHANGELOG.md) | Release-Historie der `bgl`-Engine |
-| [`engine/AGENT_INSTRUCTIONS.md`](engine/AGENT_INSTRUCTIONS.md) | Entwicklungs- & Layering-Regeln für automatisierte Agents |
+| [`README.md`](../README.md) | Project overview, feature summary, build/test instructions, and controls |
+| [`docs/README.md`](README.md) | Documentation index (this file) |
+| [`flaws.md`](../flaws.md) | Comprehensive engine & graphics audit (RHI, pipeline, shaders, RT, core) with recommendations & roadmap |
+| [`game/GAME.md`](game/GAME.md) | Game architecture (`sim/` vs `render/`), Blender asset pipeline & prototype history (`v0.1`–`v0.4`) |
+| [`engine/ENGINE.md`](engine/ENGINE.md) | `bgl` Engine handbook: architecture, getting started, API cheatsheet, WGSL contracts, ADRs & roadmap |
+| [`engine/WEB_BUILD.md`](engine/WEB_BUILD.md) | Browser WebGPU & Emscripten / WASM (`emdawnwebgpu`) runtime guide |
+| [`engine/CHANGELOG.md`](engine/CHANGELOG.md) | Release history of the `bgl` Engine |
+| [`engine/AGENT_INSTRUCTIONS.md`](engine/AGENT_INSTRUCTIONS.md) | Engineering, coding-standard & module-layering directives for contributors and automated agents |
+
+To build the unified HTML API documentation (covering both `engine/` and `game/` plus all Markdown guides above) via Doxygen + Graphviz:
+
+```bash
+task docs
+# Output: build/docs/html/index.html
+```

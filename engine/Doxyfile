@@ -1,9 +1,9 @@
 # Doxyfile for bgl Engine
 # Generate locally with: doxygen Doxyfile  (output: build/docs/html/index.html)
 
-PROJECT_NAME           = "bgl Engine"
-PROJECT_NUMBER         = "1.6.0"
-PROJECT_BRIEF          = "Modular C++23 Vulkan 1.3 / WebGPU RHI & glTF 2.0/2.1 3D Graphics Engine"
+PROJECT_NAME           = "Medieval Game & bgl Engine"
+PROJECT_NUMBER         = "0.4.0 / bgl 1.6.0"
+PROJECT_BRIEF          = "C++23 Medieval Settlement Game powered by the Vulkan 1.3 / WebGPU bgl Engine"
 
 OUTPUT_DIRECTORY       = ../build/docs
 HTML_OUTPUT            = html
@@ -23,7 +23,9 @@ INPUT                  = ../README.md \
                          include \
                          src \
                          tools/asset_inspector \
-                         samples
+                         samples \
+                         ../game/src \
+                         ../game/tests
 FILE_PATTERNS          = *.hpp *.cpp *.dox *.md
 RECURSIVE              = YES
 EXCLUDE                = src/ui/font/UiEmbeddedFont.cpp \
@@ -32,7 +34,8 @@ EXCLUDE                = src/ui/font/UiEmbeddedFont.cpp \
                          third_party \
                          build \
                          build-native
-IMAGE_PATH             = assets
+IMAGE_PATH             = assets \
+                         ../game/pics
 
 USE_MDFILE_AS_MAINPAGE = ../README.md
 MARKDOWN_SUPPORT       = YES
@@ -65,8 +68,9 @@ SHOW_USED_FILES        = YES
 SHOW_FILES             = YES
 SHOW_NAMESPACES        = YES
 
-STRIP_FROM_PATH        = .
-STRIP_FROM_INC_PATH    = src
+STRIP_FROM_PATH        = ..
+STRIP_FROM_INC_PATH    = src \
+                         ../game/src
 FULL_PATH_NAMES        = YES
 
 FILTER_PATTERNS        = *.md="python3 scripts/doxygen_md_filter.py"

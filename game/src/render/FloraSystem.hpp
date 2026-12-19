@@ -18,23 +18,39 @@
 
 namespace medieval::render {
 
+/**
+ * @class FloraSystem
+ * @brief Populates GPU-instanced biome forests, rocks, and props, clears flora under buildings,
+ *        and drives billboard atmospheric particles (smoke, dust, spray, mist, fireflies, rain).
+ */
 class FloraSystem {
 public:
+    /** @brief Generates instanced valley trees, bushes, boulders, flowers, and ore veins respecting roads and water. */
     void PopulateValley(PrefabRegistry& prefabs, bgl::scene::Scene& scene, sim::TerrainWorld& terrain,
                         const sim::NavGrid& navGrid);
 
+    /** @brief Removes instanced flora within `radiusMeters` of `centerXZ` when placing buildings or roads. */
     void ClearRadius(const glm::vec2& centerXZ, float radiusMeters, PrefabRegistry& prefabs, bgl::scene::Scene& scene,
                      const sim::TerrainWorld& terrain);
 
+    /** @brief Loads particle billboard textures into `sprites`. */
     void InitializeParticles(bgl::gpu::SpriteRenderer& sprites);
+    /** @brief Emits rising chimney smoke puffs keyed per building emitter. */
     void EmitSmokeBurst(const glm::vec3& worldPos, float dt, uint32_t emitterKey = 0);
+    /** @brief Emits a short burst of construction/demolition dust at `worldPos`. */
     void EmitDustBurst(const glm::vec3& worldPos);
+    /** @brief Emits fine water spray droplets near the mill wheel or stream cascade. */
     void EmitWaterSpray(const glm::vec3& worldPos, float dt);
+    /** @brief Emits soft drifting morning mist patches over low terrain and water. */
     void EmitMorningMist(const glm::vec3& worldPos, float dt);
+    /** @brief Emits glowing HDR evening fireflies drifting around `centerPos`. */
     void EmitFireflies(const glm::vec3& centerPos, float dt);
+    /** @brief Emits falling rain streaks around the camera focus point. */
     void EmitRainDrops(const glm::vec3& focusPos, float dt);
+    /** @brief Integrates active particles and submits visible billboards to `sprites`. */
     void UpdateAndSubmitParticles(bgl::gpu::SpriteRenderer& sprites, float dt);
 
+    /** @brief Releases instanced node references and cached particle textures. */
     void Shutdown() noexcept;
 
 private:

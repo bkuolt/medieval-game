@@ -15,33 +15,38 @@
 
 namespace medieval::sim {
 
+/** @brief Initial building placement entry parsed from `world_01.json`. */
 struct WorldBuildingSpawn {
-    std::string typeId{};
-    int gridX{0};
-    int gridZ{0};
-    float rotYDeg{0.0f};
+    std::string typeId{}; ///< Building definition key.
+    int gridX{0};         ///< Grid center X coordinate.
+    int gridZ{0};         ///< Grid center Z coordinate.
+    float rotYDeg{0.0f};  ///< Rotation around Y axis in degrees.
 };
 
+/** @brief Initial road segment connecting two grid coordinates. */
 struct WorldRoadSpawn {
-    glm::ivec2 from{0, 0};
-    glm::ivec2 to{0, 0};
-    bool cobble{false};
+    glm::ivec2 from{0, 0}; ///< Segment start grid cell.
+    glm::ivec2 to{0, 0};   ///< Segment end grid cell.
+    bool cobble{false};    ///< `true` for cobblestone, `false` for dirt road.
 };
 
+/** @brief Decorative prop placement entry parsed from `world_01.json`. */
 struct WorldPropSpawn {
-    std::string typeId{};
-    float x{0.0f};
-    float z{0.0f};
-    float rotYDeg{0.0f};
+    std::string typeId{}; ///< Prop prefab identifier.
+    float x{0.0f};        ///< World X coordinate (meters).
+    float z{0.0f};        ///< World Z coordinate (meters).
+    float rotYDeg{0.0f};  ///< Rotation around Y axis in degrees.
 };
 
+/** @brief Warm lantern or hearth point light spawn descriptor. */
 struct WorldPointLightSpawn {
-    glm::vec3 pos{0.0f};
-    glm::vec3 color{1.0f};
-    float radius{8.0f};
-    float intensity{4.0f};
+    glm::vec3 pos{0.0f};   ///< World-space position (meters).
+    glm::vec3 color{1.0f}; ///< Linear RGB light color.
+    float radius{8.0f};    ///< Attenuation radius (meters).
+    float intensity{4.0f}; ///< Luminous intensity multiplier.
 };
 
+/** @brief Complete initial settlement configuration parsed from JSON. */
 struct WorldInitData {
     std::string worldId{"world_01"};
     uint32_t seed{42019};
@@ -58,11 +63,17 @@ struct WorldInitData {
     std::vector<WorldPointLightSpawn> pointLights{};
 };
 
+/**
+ * @class WorldLoader
+ * @brief Parses JSON building definitions and initial world layouts into strongly typed structs.
+ */
 class WorldLoader {
 public:
+    /** @brief Parses a map of building definitions indexed by `typeId`. */
     static bgl::core::Result<std::unordered_map<std::string, BuildingDef>>
     ParseBuildingsJson(std::string_view jsonText);
 
+    /** @brief Parses an initial scenario layout (`world_01.json`). */
     static bgl::core::Result<WorldInitData> ParseWorldJson(std::string_view jsonText);
 };
 

@@ -1,81 +1,90 @@
-# Medieval Game („Dorf & Stein“)
+# Medieval Game ("Dorf & Stein")
 
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-blue?style=flat)](https://en.cppreference.com/w/cpp/23)
 [![Version](https://img.shields.io/badge/Prototype-v0.4-amber?style=flat)](docs/game/GAME.md)
+[![Engine](https://img.shields.io/badge/bgl--engine-v1.6.0-0ea5e9?style=flat)](docs/engine/ENGINE.md)
 [![Backend](https://img.shields.io/badge/Backend-Vulkan%201.3%20%7C%20WebGPU-0284c7?style=flat)](https://gpuweb.github.io/gpuweb/)
 
-3D-Mittelalter-Aufbau- und Siedlungsspiel auf Basis der integrierten **`bgl`-Engine (`engine/`)** (`C++23`, **Vulkan 1.3** / **WebGPU**, `SDL2`, `FastGltfLoader`, Retained SDF-UI `bgl::ui` und `miniaudio` 3D-Audio).
+A 3D medieval village-building and settlement simulation game powered by the embedded **`bgl` Engine (`engine/`)** (`C++23`, **Vulkan 1.3** / **WebGPU**, `SDL2`, `FastGltfLoader`, retained analytical SDF UI `bgl::ui`, and `miniaudio` 3D spatial audio).
+
+*(The in-game UI title remains German: "Dorf & Stein".)*
 
 ---
 
 ## Features (`v0.4`)
 
-- **Lebendiges Dorf-Diorama:** `256×256 m` Tal mit 3-Zonen-Relief (Dorfplatz, NO-Obstterrasse, Südrücken, NW-Steinbruch), Bachlauf, Mühlteich, Gebirgsbach und dynamischen Trampelpfaden.
-- **Wirtschaft & 5 Speisen:** Produktionsketten für Holz, Stein, Erz/Kohle/Werkzeug, Weizen/Mehl/Brot sowie **5 essbare Ressourcen** (`Brot`, `Äpfel`, `Gemüse`, `Käse`, `Fisch`), Nahrungsvielfalt-Moralbonus und auslösbares **Dorffest**.
-- **Grafik & Animation:** Flimmerfreie Camera-Focused Shadows (9-Tap-Tent-PCF), `AgX`-Tonemapping + HDR-Bloom, Fresnel-/Cubemap-Wasser mit Beer-Lambert-Absorption, Triplanar-Klippen, GPU-instanzierte Flora mit Wind & Per-Instance-Tint, `0.18s` Crossfade-Skelettanimationen und wachsende Baustellen.
-- **Icon-HUD & Telemetrie:** Kompaktes Pergament-&-Eiche-HUD (`1024×1024` Icon-Atlas), Live-FPS-Anzeige und `[F3]`-Telemetrie.
-- **Steuerung:** Maus/Tastatur sowie nativer **PS5 DualSense**-Support inkl. Haptik, Nahzoom bis `4.2 m` und `[F]`/`L3`-Schulterkamera.
+- **Living Village Diorama:** `256×256 m` valley with 3-zone terrain relief (central village green, northeast orchard terrace, southern ridge, northwest quarry), winding river, millpond, mountain stream, and dynamic worn-in desire paths.
+- **Economy & 5 Foods:** Production chains for timber/planks, stone/ashlar, ore/charcoal/tools, and wheat/flour/bread alongside **5 edible foods** (`Bread`, `Apples`, `Vegetables`, `Cheese`, `Fish`), a food-variety morale bonus, and a triggerable **Village Feast**.
+- **Graphics & Animation:** Flicker-free camera-focused shadows (9-tap tent PCF), `AgX` tonemapping + HDR bloom, Fresnel/cubemap water with Beer-Lambert absorption, triplanar cliffs, GPU-instanced flora with wind and per-instance tinting, `0.18 s` crossfade skeletal animations, and staged growing construction sites.
+- **Icon HUD & Telemetry:** Compact parchment-and-oak HUD (`1024×1024` icon atlas), live FPS counter, recipe inspector, and `[F3]` telemetry overlay.
+- **Controls:** Full mouse/keyboard support plus native **PS5 DualSense** integration with haptics, close zoom down to `4.2 m`, and an `[F]` / `L3` over-the-shoulder villager camera.
 
 ---
 
-## Repository-Struktur
+## Repository Layout
 
 ```text
 medieval-game/
-├── README.md                  # Projekt-Einstieg (diese Datei)
-├── docs/                      # Gesamte Dokumentation (Engine & Game)
-│   ├── README.md              # Dokumentations-Index
-│   ├── game/                  # Spiel-Architektur, Assets, Prototypen-Log & v0.4-Spec
-│   └── engine/                # Engine-Architektur, Cheatsheet, Shader-Verträge, ADRs & Web-Build
-├── engine/                    # Gekapselte bgl-Engine (core, rhi, scene, gpu, ui, audio, web, tests)
-├── game/                      # Spiel-Code (src/sim, src/render), Assets, Blender-Tools & Konzeptbilder
-├── CMakeLists.txt             # Root-CMake (engine + game)
-├── CMakePresets.json          # Native Presets (default, debug, asan, sanitizers, clang)
-├── conanfile.py / conan.lock  # Conan-2.x-Abhängigkeiten
-└── Taskfile.yml               # Task-Kurzbefehle (build, test, check-layering, validate-assets)
+├── README.md                  # Project overview & quickstart (this file)
+├── flaws.md                   # Engine & graphics audit (RHI, pipeline, shaders, RT, core)
+├── docs/                      # Consolidated documentation (Engine & Game)
+│   ├── README.md              # Documentation index
+│   ├── game/                  # Game architecture, Blender asset pipeline & prototype history
+│   └── engine/                # bgl-engine handbook, API cheatsheet, WGSL contracts, ADRs & Web build
+├── engine/                    # Self-contained bgl Engine (core, rhi, scene, gpu, ui, audio, web, tests)
+├── game/                      # Game source (src/sim, src/render), assets, Blender tools & concept art
+├── CMakeLists.txt             # Root CMake project (engine + game)
+├── CMakePresets.json          # Native presets (default, debug, asan, sanitizers, clang)
+├── conanfile.py / conan.lock  # Pinned Conan 2.x dependencies
+└── Taskfile.yml               # Task runner shortcuts (build, test, docs, check-layering, validate-assets)
 ```
 
 ---
 
-## Build, Start & Tests
+## Build, Run & Verification
 
-### Voraussetzungen
-- `CMake` (≥ 3.28), `Ninja`, `Conan` 2.x, C++23-Compiler (`GCC` / `Clang`)
-- Optional für Asset-/Shader-Checks: `Node.js`, `Python 3`, `Blender 5.x`
+### Prerequisites
+- `CMake` (≥ 3.28), `Ninja`, `Conan` 2.x, and a C++23 compiler (`GCC` / `Clang`)
+- Optional for asset, shader, and documentation workflows: `Node.js`, `Python 3`, `Blender 5.x`, `Doxygen` + `Graphviz`
 
-### Kompilieren & Starten (Native Release)
+### Configure, Build & Launch (Native Release)
 
 ```bash
-# 1. Abhängigkeiten installieren & CMake konfigurieren
+# 1. Install dependencies from the lockfile and configure CMake
 conan install . -s build_type=Release --build=missing --lockfile=conan.lock
 cmake -B build/Release -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE=build/Release/generators/conan_toolchain.cmake -DBGL_BUILD_TESTING=ON
 
-# 2. Bauen (oder: task build)
+# 2. Build (or simply run: task build)
 cmake --build build/Release -j$(nproc)
 
-# 3. Spiel starten
+# 3. Launch the game
 ./build/Release/medieval_game
 ```
 
-### Tests & Validierung
+### Tests, Validation & API Docs
 
 ```bash
-# Unit-Tests, Layering-Check & Shader-Sync-Check
+# Unit tests, layering enforcement & WGSL shader sync check
 ctest --test-dir build/Release --output-on-failure -E BrowserE2ETest
 
-# Alle .glb-Modelle validieren
+# Validate all generated .glb assets
 node game/tools/validate_glb.mjs game/assets/models/*/*.glb
+
+# Generate unified Doxygen + Graphviz HTML docs (build/docs/html/index.html)
+task docs
 ```
 
-### Steuerung (Kurzübersicht)
-- **Kamera:** `WASD` / Pfeiltasten (Bewegen), `Q`/`E` oder `RMB`/`MMB` (Drehen/Neigen), Mausrad (Zoom `4.2 m – 56 m`), `[F]` (Siedler-Schulterkamera)
-- **Bauen & Werkzeuge:** `[B]` (Baumenü), `[R]` (Drehen), `[X]` (Abriss), `LMB` (Auswählen/Platzieren), `RMB` / `ESC` (Abbrechen)
-- **System:** `Leertaste` (Pause), `[F3]` (Telemetrie), `[F5]` / `[F9]` (Speichern/Laden), `[H]` (Foto-Modus)
-- **PS5 DualSense:** Linker Stick (Bewegen), Rechter Stick (Orbit), `L2`/`R2` (Zoom), `Kreuz` (Klick + Haptik), `Kreis` (Zurück), `Viereck` (Drehen), `Dreieck` (Baumenü), `L3` (Schulterkamera), `D-Pad Hoch/Runter` (Spieltempo), `Options` (Pause)
+Useful `Taskfile.yml` shortcuts: `task build`, `task test`, `task test-web`, `task check-layering`, `task check-shaders`, `task validate-assets`, `task format`, `task lint`, `task docs`, `task ci-quick`, `task ci`.
+
+### Controls (Quick Reference)
+- **Camera:** `WASD` / Arrow keys (pan), `Q`/`E` or `RMB`/`MMB` drag (orbit/tilt), scroll wheel (zoom `4.2 m – 56 m`), `[F]` (over-the-shoulder villager camera)
+- **Building & Tools:** `[B]` (build menu), `[R]` (rotate), `[X]` (demolish), `LMB` (select/place), `RMB` / `ESC` (cancel)
+- **System:** `Space` (pause), `[F3]` (telemetry), `[F5]` / `[F9]` (save/load), `[H]` (photo mode)
+- **PS5 DualSense:** Left stick (pan), right stick (orbit), `L2`/`R2` (zoom), `Cross` (confirm + haptics), `Circle` (back), `Square` (rotate), `Triangle` (build menu), `L3` (shoulder camera), `D-Pad Up/Down` (game speed), `Options` (pause)
 
 ---
 
-## Dokumentation
+## Documentation
 
-Alle weiterführenden Dokumente befinden sich gesammelt unter [`docs/`](docs/README.md).
+All further documentation is consolidated under [`docs/`](docs/README.md).

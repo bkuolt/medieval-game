@@ -17,30 +17,40 @@ struct SDL_Cursor;
 
 namespace bgl {
 
+/**
+ * @brief Internal Pimpl state for @ref bgl::Engine, inheriting windowing/RHI/render loop from @ref engine::EngineCore.
+ */
 struct Engine::Impl final : engine::EngineCore {
     friend class Engine;
-    EngineConfig config_{};
-    RenderSettings settings_{};
-    RenderSettings applied_{};
-    bool settingsApplied_{false};
-    ui::UiContext gui_{};
-    std::shared_ptr<gui::detail::GuiAnchor> guiAnchor_{};
-    ui::UiInputState guiInput_{};
-    std::function<void(uint32_t, uint32_t)> resizeCb_{};
-    std::function<void(std::string_view)> dropCb_{};
-    bool guiWantsMouse_{false};
-    bool clipboardWired_{false};
-    ui::UiCursor lastCursor_{ui::UiCursor::Arrow};
-    std::array<SDL_Cursor*, 4> systemCursors_{};
+    EngineConfig config_{};                               ///< Startup configuration supplied by @ref App::Configure.
+    RenderSettings settings_{};                           ///< User-facing mutable render settings.
+    RenderSettings applied_{};                            ///< Last settings snapshot pushed to GPU subsystems.
+    bool settingsApplied_{false};                         ///< Tracks whether @ref applied_ has been initialized.
+    ui::UiContext gui_{};                                 ///< Retained analytical SDF UI context.
+    std::shared_ptr<gui::detail::GuiAnchor> guiAnchor_{}; ///< Shared anchor for @ref bgl::gui facade calls.
+    ui::UiInputState guiInput_{};                         ///< Per-frame pointer/keyboard state fed into @ref gui_.
+    std::function<void(uint32_t, uint32_t)> resizeCb_{};  ///< Optional user resize callback.
+    std::function<void(std::string_view)> dropCb_{};      ///< Optional user file-drop callback.
+    bool guiWantsMouse_{false};                           ///< `true` when the retained UI consumes pointer input.
+    bool clipboardWired_{false};                          ///< Tracks SDL clipboard callback registration.
+    ui::UiCursor lastCursor_{ui::UiCursor::Arrow};        ///< Cached cursor shape to avoid redundant OS calls.
+    std::array<SDL_Cursor*, 4> systemCursors_{};          ///< Owned SDL system cursor handles.
 
+    /** @brief Diffs @ref settings_ against @ref applied_ and propagates changes to renderer subsystems. */
     void ApplySettings();
+    /** @brief Pumps SDL2 events, updates input/GUI state, and returns `false` on quit. */
     bool PollEvents();
+    /** @brief Advances animation, default camera controls, and GUI simulation for one frame. */
     void Update(float deltaTime);
+    /** @brief Executes one full render frame (shadow, opaque, transparent, post-process, UI). */
     void RenderFrame();
+    /** @brief Releases cursors, UI resources, and underlying @ref EngineCore state. */
     void Shutdown() override;
 
 protected:
+    /** @brief Prepares retained UI layout and vertex buffers prior to the swapchain pass. */
     void OnPrepareOverlay() override;
+    /** @brief Records retained UI draw commands into `swapchainPass`. */
     void OnRenderOverlay(rhi::RenderPassEncoder& swapchainPass) override;
 };
 

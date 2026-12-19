@@ -1,6 +1,6 @@
 /**
  * @file MedievalApp.hpp
- * @brief Native SDL2 application shell for the medieval settlement game v0.2 built on EngineCore.
+ * @brief Native SDL2 application shell for the medieval settlement game ("Dorf & Stein") built on EngineCore.
  */
 #ifndef MEDIEVAL_GAME_MEDIEVALAPP_HPP
 #define MEDIEVAL_GAME_MEDIEVALAPP_HPP
@@ -27,31 +27,54 @@
 
 namespace medieval {
 
+/**
+ * @brief Startup configuration for @ref MedievalApp.
+ */
 struct MedievalAppConfig {
-    uint32_t width{1280};
-    uint32_t height{720};
-    bgl::core::BackendType backend{bgl::core::BackendType::WebGpu};
-    bool headless{false};
-    bool enableValidation{false};
-    bool instantBuild{false};
-    uint64_t maxFrames{0};
-    std::string screenshotPath{};
+    uint32_t width{1280};                                           ///< Initial viewport width in pixels.
+    uint32_t height{720};                                           ///< Initial viewport height in pixels.
+    bgl::core::BackendType backend{bgl::core::BackendType::WebGpu}; ///< Graphics backend (Vulkan or WebGPU).
+    bool headless{false};                                           ///< Run without creating a visible OS window.
+    bool enableValidation{false};                                   ///< Enable backend GPU validation layers.
+    bool instantBuild{false};                                       ///< Complete newly placed buildings immediately.
+    uint64_t maxFrames{0};                                          ///< Auto-exit after N frames when > 0.
+    std::string screenshotPath{};                                   ///< Optional PNG capture destination on exit.
 };
 
+/**
+ * @class MedievalApp
+ * @brief Hosts the simulation (@ref sim::SettlementWorld), rendering passes, HUD, and input loop.
+ */
 class MedievalApp final : public bgl::engine::EngineCore {
 public:
     MedievalApp();
     ~MedievalApp() override;
 
+    /**
+     * @brief Initializes windowing, RHI context, prefabs, world state, terrain/water passes, audio, and HUD.
+     */
     bgl::core::Result<void> Initialize(const MedievalAppConfig& config);
+
+    /**
+     * @brief Runs the main frame loop until window close or @ref MedievalAppConfig::maxFrames is reached.
+     * @return Process exit code (`0` on clean exit).
+     */
     int Run();
+
+    /**
+     * @brief Releases game-side GPU passes, audio, HUD, and engine resources.
+     */
     void Shutdown() override;
 
 protected:
+    /** @brief Draws the frustum-culled terrain chunks into the opaque HDR pass. */
     void OnRenderOpaque(bgl::rhi::RenderPassEncoder& hdrPass, const bgl::gpu::FrameView& frameView) override;
+    /** @brief Draws water, selection rings, and road previews into the transparent HDR pass. */
     void OnRenderTransparent(bgl::rhi::RenderPassEncoder& transparentPass,
                              const bgl::gpu::FrameView& frameView) override;
+    /** @brief Updates and lays out the retained SDF HUD before swapchain submission. */
     void OnPrepareOverlay() override;
+    /** @brief Renders the retained SDF HUD onto the swapchain pass. */
     void OnRenderOverlay(bgl::rhi::RenderPassEncoder& swapchainPass) override;
 
 private:
