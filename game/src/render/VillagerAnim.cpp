@@ -56,6 +56,7 @@ void VillagerAnim::RegisterVillager(uint32_t entityId, std::string_view prefabId
                 roots.erase(std::remove(roots.begin(), roots.end(), propInst->rootNode), roots.end());
                 propInst->rootNode->translation = glm::vec3{0.0f, -0.18f, 0.12f};
                 propInst->rootNode->scale = glm::vec3{0.0f};
+                propInst->rootNode->UpdateLocalTransform();
                 actor.socketCarryNode->children.push_back(propInst->rootNode);
                 actor.carryPropNodes.emplace(propId, propInst->rootNode);
             }
@@ -67,6 +68,7 @@ void VillagerAnim::RegisterVillager(uint32_t entityId, std::string_view prefabId
             auto& roots{scene.rootNodes};
             roots.erase(std::remove(roots.begin(), roots.end(), hInst->rootNode), roots.end());
             hInst->rootNode->scale = glm::vec3{0.0f};
+            hInst->rootNode->UpdateLocalTransform();
             actor.socketHandRNode->children.push_back(hInst->rootNode);
             actor.hammerNode = hInst->rootNode;
         }
@@ -134,6 +136,7 @@ void VillagerAnim::EvaluateClipOnClonedNodes(AnimatedActorVisual& actor, std::st
             sampler.Sample(t, 3, ch.path, val);
             node->scale = {val[0], val[1], val[2]};
         }
+        node->UpdateLocalTransform();
     }
 }
 
@@ -149,6 +152,7 @@ void VillagerAnim::UpdateVillager(uint32_t entityId, const sim::VillagerEntity& 
     auto& root{actor.prefab.rootNode};
     root->translation = simVillager.position;
     root->rotation = glm::angleAxis(simVillager.yawRad, glm::vec3{0.0f, 1.0f, 0.0f});
+    root->UpdateLocalTransform();
 
     const std::string_view clip{ClipForVillagerState(simVillager.state, simVillager.carryingVisual)};
     EvaluateClipOnClonedNodes(actor, clip, registry, scene);
@@ -156,10 +160,12 @@ void VillagerAnim::UpdateVillager(uint32_t entityId, const sim::VillagerEntity& 
     for (auto& [propId, propNode] : actor.carryPropNodes) {
         const bool show{simVillager.carryingVisual && propId == simVillager.carryPropId};
         propNode->scale = show ? glm::vec3{1.0f} : glm::vec3{0.0f};
+        propNode->UpdateLocalTransform();
     }
     if (actor.hammerNode) {
         const bool showHammer{simVillager.state == sim::VillagerState::PickUp && simVillager.isBuildDelivery};
         actor.hammerNode->scale = showHammer ? glm::vec3{1.0f} : glm::vec3{0.0f};
+        actor.hammerNode->UpdateLocalTransform();
     }
 
     root->UpdateTransforms(glm::mat4{1.0f});
@@ -175,6 +181,7 @@ void VillagerAnim::UpdateAnimal(uint32_t entityId, const sim::AnimalEntity& simA
     actor.animTime += dt;
     actor.prefab.rootNode->translation = simAnimal.position;
     actor.prefab.rootNode->rotation = glm::angleAxis(simAnimal.yawRad, glm::vec3{0.0f, 1.0f, 0.0f});
+    actor.prefab.rootNode->UpdateLocalTransform();
     EvaluateClipOnClonedNodes(actor, ClipForAnimal(simAnimal), registry, scene);
     actor.prefab.rootNode->UpdateTransforms(glm::mat4{1.0f});
 }
@@ -200,6 +207,7 @@ void VillagerAnim::UpdateBuildingVisual(const std::shared_ptr<bgl::scene::SceneN
         scaleY *= (0.45f + 0.55f * growth);
     }
     root->scale = {scaleXZ, scaleY, scaleXZ};
+    root->UpdateLocalTransform();
 
     if (b.phase == sim::BuildingPhase::Active && !b.paused && !b.rotatingNodeName.empty()) {
         if (auto part{PrefabRegistry::FindNodeByName(root, b.rotatingNodeName)}) {
@@ -211,6 +219,7 @@ void VillagerAnim::UpdateBuildingVisual(const std::shared_ptr<bgl::scene::SceneN
                 part->rotation = glm::angleAxis(std::sin(dt * 0.6f) * 0.35f, glm::vec3{0.0f, 1.0f, 0.0f}) *
                                  part->rotation;
             }
+            part->UpdateLocalTransform();
         }
     }
 

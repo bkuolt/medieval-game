@@ -77,7 +77,6 @@ bgl::core::Result<void> MedievalApp::Initialize(const MedievalAppConfig& config)
     showBoundingBoxes_ = false;
 
     prefabs_ = std::make_unique<render::PrefabRegistry>(assetManager_);
-    PreloadAllPrefabs();
     SetupInitialWorld();
 
     if (auto tRes{terrainPass_.Initialize(gpuContext_.GetDevicePtr(), pipelineManager_.GetSceneGlobalsBindGroupLayout(),
@@ -203,9 +202,8 @@ void MedievalApp::SetupInitialWorld() {
         BGL_LOG_ERROR("Failed to initialize world_01: {}", res.error());
     }
     world_.instantBuild = appConfig_.instantBuild;
-    if (appConfig_.headless) {
-        world_.screen = sim::GameScreen::Playing;
-    }
+    // Start directly in the live, interactive settlement view
+    world_.screen = sim::GameScreen::Playing;
     RebuildSceneFromWorld();
 }
 
@@ -286,6 +284,7 @@ void MedievalApp::SpawnDecoVisual(const sim::DecoPropEntity& p) {
             auto lNode{std::make_shared<bgl::scene::SceneNode>()};
             lNode->name = "lantern_light_node";
             lNode->translation = {0.0f, 2.0f, -0.48f};
+            lNode->UpdateLocalTransform();
             lNode->lightIndex = lightIdx;
             inst->rootNode->children.push_back(lNode);
         }
@@ -530,6 +529,7 @@ void MedievalApp::HandleToolInteraction(const sim::RtsInputState& in) {
         ghostNode_->translation = {wc.x, world_.GetTerrain().HeightAt(wc.x, wc.y), wc.y};
         ghostNode_->rotation = glm::angleAxis(glm::radians(world_.buildRotDeg), glm::vec3{0.0f, 1.0f, 0.0f});
         ghostNode_->scale = glm::vec3{1.0f};
+        ghostNode_->UpdateLocalTransform();
         ghostNode_->UpdateTransforms(glm::mat4{1.0f});
     }
 

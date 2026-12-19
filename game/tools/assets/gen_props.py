@@ -104,7 +104,7 @@ def build_fence_segment(out_path: str):
     pal = kit.create_palette()
     mats = [pal["oak_dark"], pal["wood_warm"]]
     bm = bmesh.new()
-    kit.add_wooden_fence_run(bm, (-1.0, 0.0, 0.0), (1.0, 0.0, 0.0), posts=3, height=0.92, mat_idx=1)
+    kit.add_wooden_fence_run(bm, (-1.0, 0.0, 0.0), (1.0, 0.0, 0.0), mat_post=0, mat_rail=1, height=0.92, post_spacing=1.0)
     kit.bmesh_to_object(bm, "FenceSegment", mats)
     kit.finalize_and_export(out_path, include_animations=False)
 

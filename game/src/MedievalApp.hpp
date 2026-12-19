@@ -29,7 +29,7 @@ namespace medieval {
 struct MedievalAppConfig {
     uint32_t width{1280};
     uint32_t height{720};
-    bgl::core::BackendType backend{bgl::core::BackendType::Auto};
+    bgl::core::BackendType backend{bgl::core::BackendType::WebGpu};
     bool headless{false};
     bool enableValidation{false};
     bool instantBuild{false};

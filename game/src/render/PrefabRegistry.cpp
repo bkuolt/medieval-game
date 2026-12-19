@@ -218,6 +218,7 @@ bgl::core::Result<InstantiatedPrefab> PrefabRegistry::InstantiatePrefab(std::str
         }
     }
 
+    wrapperRoot->UpdateLocalTransform();
     wrapperRoot->UpdateTransforms(glm::mat4{1.0f});
     targetScene.rootNodes.push_back(wrapperRoot);
     result.rootNode = wrapperRoot;
