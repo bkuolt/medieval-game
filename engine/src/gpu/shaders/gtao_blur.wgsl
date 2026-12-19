@@ -41,8 +41,8 @@ fn fs_gtao_blur(in : VsOut) -> @location(0) vec4<f32> {
     var sumW : f32 = 0.0;
     let sharpScale = 1.0 / max(centerZ * 0.08, 0.04);
 
-    for (var dy = -2; dy <= 2; dy = dy + 1) {
-        for (var dx = -2; dx <= 2; dx = dx + 1) {
+    for (var dy = -1; dy <= 1; dy = dy + 1) {
+        for (var dx = -1; dx <= 1; dx = dx + 1) {
             let tapAoCoord = clamp(centerAoCoord + vec2<i32>(dx, dy), vec2<i32>(0), aoDims - vec2<i32>(1));
             let tapFullCoord = clamp(tapAoCoord * 2, vec2<i32>(0), fullDims - vec2<i32>(1));
             let tapAo = textureLoad(rawGtaoTex, tapAoCoord, 0).r;

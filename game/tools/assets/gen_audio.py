@@ -80,7 +80,17 @@ def main():
     s = np.convolve(noise, np.ones(8) / 8.0, mode="same")
     save_wav("rain_loop.wav", s)
 
-    print(f"Generated 10 WAV SFX in {OUT_DIR}")
+    # 11. feast_bell.wav (joyful village feast chime)
+    t = np.linspace(0, 1.1, int(SR * 1.1), endpoint=False)
+    s = (
+        0.5 * np.sin(2 * np.pi * 523.25 * t)
+        + 0.4 * np.sin(2 * np.pi * 659.25 * t)
+        + 0.35 * np.sin(2 * np.pi * 783.99 * t)
+        + 0.25 * np.sin(2 * np.pi * 1046.5 * t)
+    ) * np.exp(-3.2 * t) * 0.45
+    save_wav("feast_bell.wav", s)
+
+    print(f"Generated 11 WAV SFX in {OUT_DIR}")
 
 
 if __name__ == "__main__":

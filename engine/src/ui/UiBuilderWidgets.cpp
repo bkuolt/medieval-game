@@ -195,13 +195,33 @@ void UiContext::EmitLabelNode(const UiNode& node, bool dimmed) {
         EmitHoverHighlight(vertices_, indices_, UiRect{r.x - 3.0f, r.y, r.w + 6.0f, r.h}, hoverMix * 0.85f,
                            style_.widgetRadius);
     }
+    const bool hasIcon{l.iconUvRect.z > l.iconUvRect.x && l.iconUvRect.w > l.iconUvRect.y && l.iconSize > 0.0f};
+    float textX{r.x};
+    if (hasIcon) {
+        const float iy{r.y + (r.h - l.iconSize) * 0.5f};
+        const glm::vec4 iconTint{1.0f, 1.0f, 1.0f, dimmed ? 0.55f : l.color.a};
+        EmitQuad(vertices_, indices_, r.x, iy, l.iconSize, l.iconSize, {l.iconUvRect.x, l.iconUvRect.y},
+                 {l.iconUvRect.z, l.iconUvRect.w}, iconTint, 6.0f);
+        textX += l.iconSize + 5.0f;
+    }
     const glm::vec4 effCol{
         (hoverMix > 0.01f)
             ? glm::mix(l.color, glm::vec4{style_.textPrimary.r, style_.textPrimary.g, style_.textPrimary.b, l.color.a},
                        hoverMix * 0.35f)
             : l.color};
-    EmitCachedText(vertices_, indices_, l.textCache, r.x, r.y + 2.0f, effCol, dimmed, l.style.outlineColor,
+    EmitCachedText(vertices_, indices_, l.textCache, textX, r.y + 2.0f, effCol, dimmed, l.style.outlineColor,
                    l.style.outlineWidth);
+}
+
+void UiContext::EmitImageNode(const UiNode& node, bool dimmed) {
+    const auto& img{std::get<ImageData>(node.payload)};
+    const UiRect& r{node.rect};
+    glm::vec4 tint{img.tint};
+    if (dimmed) {
+        tint.a *= 0.5f;
+    }
+    EmitQuad(vertices_, indices_, r.x, r.y, r.w, r.h, {img.uvRect.x, img.uvRect.y}, {img.uvRect.z, img.uvRect.w}, tint,
+             6.0f);
 }
 
 void UiContext::EmitSeparatorNode(const UiNode& node) {
@@ -234,7 +254,19 @@ void UiContext::EmitButtonNode(const UiNode& node, bool dimmed) {
         EmitRect(vertices_, indices_, r.x + 3.0f, r.y + 1.5f, std::max(0.0f, r.w - 6.0f), 1.0f,
                  glm::vec4{1.0f, 1.0f, 1.0f, 0.14f * hoverMix});
     }
-    EmitCachedText(vertices_, indices_, b.labelCache, r.x + 8.0f, r.y + 4.0f, textCol, dimmed);
+    const bool hasIcon{b.iconUvRect.z > b.iconUvRect.x && b.iconUvRect.w > b.iconUvRect.y && b.iconSize > 0.0f};
+    float textX{r.x + 8.0f};
+    if (hasIcon) {
+        const float iy{r.y + (r.h - b.iconSize) * 0.5f};
+        const float ix{b.label.empty() ? (r.x + (r.w - b.iconSize) * 0.5f) : (r.x + 7.0f)};
+        const glm::vec4 iconTint{1.0f, 1.0f, 1.0f, dimmed ? 0.55f : 1.0f};
+        EmitQuad(vertices_, indices_, ix, iy, b.iconSize, b.iconSize, {b.iconUvRect.x, b.iconUvRect.y},
+                 {b.iconUvRect.z, b.iconUvRect.w}, iconTint, 6.0f);
+        textX = ix + b.iconSize + 5.0f;
+    }
+    if (!b.label.empty()) {
+        EmitCachedText(vertices_, indices_, b.labelCache, textX, r.y + 4.0f, textCol, dimmed);
+    }
 }
 
 void UiContext::EmitCheckboxNode(const UiNode& node, bool dimmed) {

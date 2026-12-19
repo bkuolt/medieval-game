@@ -1,6 +1,7 @@
 /**
  * @file FloraSystem.cpp
- * @brief Implementation of 3-layer GPU-instanced biome forests, river rocks, tree clearing, and weather/water particles.
+ * @brief Implementation of 3-layer GPU-instanced biome forests, river rocks, tree clearing, and weather/water
+ * particles.
  */
 #include "render/FloraSystem.hpp"
 #include "core/Log.hpp"
@@ -46,8 +47,24 @@ void CollectMeshNodes(const std::shared_ptr<bgl::scene::SceneNode>& node,
 void SyncGroupTransforms(const std::shared_ptr<bgl::scene::SceneNode>& rootNode,
                          const std::vector<std::shared_ptr<bgl::scene::SceneNode>>& meshNodes,
                          const std::vector<glm::mat4>& transforms) {
+    std::vector<glm::vec4> customData{};
+    customData.reserve(transforms.size());
+    for (const glm::mat4& m : transforms) {
+        const float px{m[3][0]};
+        const float pz{m[3][2]};
+        const float s1{std::sin(px * 12.9898f + pz * 78.233f) * 43758.5453f};
+        const float s2{std::sin(px * 39.346f - pz * 11.135f) * 24634.6345f};
+        const float h1{s1 - std::floor(s1)};
+        const float h2{s2 - std::floor(s2)};
+        const float warm{0.88f + h1 * 0.24f};
+        const float green{0.90f + h2 * 0.20f};
+        const float blue{0.86f + (1.0f - h1) * 0.18f};
+        const float phase{h1 * 6.283185f};
+        customData.emplace_back(warm, green, blue, phase);
+    }
     for (const auto& mn : meshNodes) {
         mn->instanceTransforms = transforms;
+        mn->instanceCustomData = customData;
     }
     if (rootNode) {
         rootNode->UpdateTransforms(glm::mat4{1.0f});
@@ -237,8 +254,8 @@ void FloraSystem::PopulateValley(PrefabRegistry& prefabs, bgl::scene::Scene& sce
         if (i % 2 == 1) {
             const float fx{wx + randF(-2.5f, 2.5f)};
             const float fz{wz + randF(-2.5f, 2.5f)};
-            AddGroupInstance("forest_fern", {fx, terrain.HeightAt(fx, fz), fz}, randF(0.0f, 6.28f),
-                             randF(0.82f, 1.22f), prefabs, scene);
+            AddGroupInstance("forest_fern", {fx, terrain.HeightAt(fx, fz), fz}, randF(0.0f, 6.28f), randF(0.82f, 1.22f),
+                             prefabs, scene);
         }
     }
 
@@ -319,7 +336,8 @@ void FloraSystem::PopulateValley(PrefabRegistry& prefabs, bgl::scene::Scene& sce
             const float fa{randF(0.0f, 6.283f)};
             const float fx{wx + std::cos(fa) * 1.45f};
             const float fz{wz + std::sin(fa) * 1.45f};
-            AddGroupInstance("forest_fern", {fx, terrain.HeightAt(fx, fz), fz}, fa, randF(0.85f, 1.15f), prefabs, scene);
+            AddGroupInstance("forest_fern", {fx, terrain.HeightAt(fx, fz), fz}, fa, randF(0.85f, 1.15f), prefabs,
+                             scene);
         }
         AddGroupInstance("grass_billboard_clump", {wx - 1.2f, terrain.HeightAt(wx - 1.2f, wz + 0.8f), wz + 0.8f},
                          randF(0.0f, 6.28f), 1.0f, prefabs, scene);
@@ -344,7 +362,8 @@ void FloraSystem::ClearRadius(const glm::vec2& centerXZ, float radiusMeters, Pre
             continue;
         }
         const bool isTree{(grp.prefabId == "oak_tree" || grp.prefabId == "oak_tree_tall" ||
-                           grp.prefabId == "pine_tree" || grp.prefabId == "birch_tree" || grp.prefabId == "apple_tree")};
+                           grp.prefabId == "pine_tree" || grp.prefabId == "birch_tree" ||
+                           grp.prefabId == "apple_tree")};
         bool changed{false};
         for (size_t i{0}; i < grp.positions.size();) {
             const glm::vec2 d{grp.positions[i].x - centerXZ.x, grp.positions[i].z - centerXZ.y};
@@ -387,14 +406,17 @@ void FloraSystem::InitializeParticles(bgl::gpu::SpriteRenderer& /*sprites*/) {
     smokeTex_ = LoadSpritePng("game/assets/textures/particle_smoke.png");
     dustTex_ = LoadSpritePng("game/assets/textures/particle_dust.png");
     rainTex_ = LoadSpritePng("game/assets/textures/particle_rain_drop.png");
+    glowTex_ = bgl::core::SpriteTexture::CreateRadialGlow(32, glm::vec4{1.0f, 1.0f, 1.0f, 1.0f}, false);
+    particles_.reserve(384);
 }
 
-void FloraSystem::EmitSmokeBurst(const glm::vec3& worldPos, float dt) {
-    smokeEmitAccum_ += dt;
-    if (smokeEmitAccum_ < 0.28f || particles_.size() > 260) {
+void FloraSystem::EmitSmokeBurst(const glm::vec3& worldPos, float dt, uint32_t emitterKey) {
+    float& accum{emitterKey != 0 ? smokeAccumByKey_[emitterKey] : smokeEmitAccum_};
+    accum += dt;
+    if (accum < 0.32f || particles_.size() > 260) {
         return;
     }
-    smokeEmitAccum_ = 0.0f;
+    accum = 0.0f;
     particles_.push_back(Particle{
         .pos = worldPos,
         .vel = {0.22f, 0.95f, -0.14f},
@@ -459,6 +481,30 @@ void FloraSystem::EmitMorningMist(const glm::vec3& worldPos, float dt) {
     });
 }
 
+void FloraSystem::EmitFireflies(const glm::vec3& centerPos, float dt) {
+    fireflyEmitAccum_ += dt;
+    if (fireflyEmitAccum_ < 0.22f || particles_.size() > 340) {
+        return;
+    }
+    fireflyEmitAccum_ = 0.0f;
+    static uint32_t fSeq{37};
+    fSeq = fSeq * 1664525u + 1013904223u;
+    const float rx{(static_cast<float>((fSeq >> 8) & 0xFFu) / 255.0f - 0.5f) * 26.0f};
+    fSeq = fSeq * 1664525u + 1013904223u;
+    const float rz{(static_cast<float>((fSeq >> 8) & 0xFFu) / 255.0f - 0.5f) * 22.0f};
+    fSeq = fSeq * 1664525u + 1013904223u;
+    const float ry{0.6f + static_cast<float>((fSeq >> 8) & 0xFFu) / 255.0f * 1.9f};
+    particles_.push_back(Particle{
+        .pos = centerPos + glm::vec3{rx, ry, rz},
+        .vel = {std::sin(rx) * 0.28f, 0.14f, std::cos(rz) * 0.28f},
+        .age = 0.0f,
+        .life = 2.8f,
+        .startSize = 0.16f,
+        .endSize = 0.26f,
+        .kind = ParticleKind::Firefly,
+    });
+}
+
 void FloraSystem::EmitRainDrops(const glm::vec3& focusPos, float dt) {
     rainEmitAccum_ += dt;
     if (rainEmitAccum_ < 0.03f || particles_.size() > 360) {
@@ -519,6 +565,14 @@ void FloraSystem::UpdateAndSubmitParticles(bgl::gpu::SpriteRenderer& sprites, fl
             bb.color = {0.86f, 0.91f, 0.95f, std::sin(t * 3.14159f) * 0.18f};
             bb.texture = smokeTex_;
             break;
+        case ParticleKind::Firefly: {
+            const float pulse{std::sin(t * 3.14159f)};
+            bb.size = {size, size};
+            bb.color = {3.2f * pulse, 2.8f * pulse, 0.75f * pulse, pulse * 0.95f};
+            bb.blend = bgl::core::SpriteBlendMode::Additive;
+            bb.texture = glowTex_;
+            break;
+        }
         case ParticleKind::Rain:
             bb.size = {size * 0.18f, size};
             bb.color = {0.82f, 0.90f, 1.0f, 0.55f};

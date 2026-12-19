@@ -229,6 +229,7 @@ protected:
     bool sdlInitialized_{false};
     bool loggedFirstFrame_{false};
     bool showBoundingBoxes_{true};
+    bool showSelectionBoundingBox_{true};
     bool showQuadtreeBounds_{false};
     bool wireframeMode_{false};
 

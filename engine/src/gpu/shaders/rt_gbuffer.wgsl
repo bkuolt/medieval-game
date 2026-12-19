@@ -2,8 +2,8 @@
 
 struct SceneLightingMinUniforms {
     shIrradiance : array<vec4<f32>, 9>,
-    lights : array<vec4<f32>, 48>,
-    spotAngles : array<vec4<f32>, 16>,
+    lights : array<vec4<f32>, 96>,
+    spotAngles : array<vec4<f32>, 32>,
     clusterMasks : array<vec4<u32>, 256>,
     gridParams : vec4<f32>,
     envParams : vec4<f32>,

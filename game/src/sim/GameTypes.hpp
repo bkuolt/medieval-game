@@ -29,6 +29,9 @@ enum class ItemKind : uint8_t {
     Flour,
     Bread,
     Apples,
+    Vegetables,
+    Cheese,
+    Fish,
     Count
 };
 constexpr size_t kItemCount = static_cast<size_t>(ItemKind::Count);
@@ -212,6 +215,12 @@ struct AudioEvent {
     bool loop{false};
 };
 
+struct ProductionPopupEvent {
+    glm::vec3 worldPos{0.0f};
+    ItemKind item{ItemKind::Bread};
+    uint32_t amount{1};
+};
+
 struct UiSnapshot {
     GameScreen screen{GameScreen::Title};
     uint8_t gameSpeed{1};
@@ -224,6 +233,11 @@ struct UiSnapshot {
     uint32_t popIdle{0};
     uint32_t popCap{0};
     float happiness01{0.80f};
+    uint32_t foodVarietyCount{0};
+    bool feastActive{false};
+    float feastTimerSec{0.0f};
+    float feastCooldownSec{0.0f};
+    uint64_t uiStateVersion{0};
     ResourceCounts resources{};
 
     BuildToolKind tool{BuildToolKind::Select};

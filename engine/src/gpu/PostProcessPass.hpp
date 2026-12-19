@@ -124,6 +124,10 @@ public:
     [[nodiscard]] float GetBloomIntensity() const noexcept { return bloomIntensity_; }
     void SetBloomThreshold(float threshold) noexcept { bloomThreshold_ = std::clamp(threshold, 0.1f, 8.0f); }
     [[nodiscard]] float GetBloomThreshold() const noexcept { return bloomThreshold_; }
+    void SetBloomSoftKnee(float knee) noexcept { bloomSoftKnee_ = std::clamp(knee, 0.05f, 1.0f); }
+    [[nodiscard]] float GetBloomSoftKnee() const noexcept { return bloomSoftKnee_; }
+    void SetBloomScatter(float scatter) noexcept { bloomScatter_ = std::clamp(scatter, 0.4f, 2.5f); }
+    [[nodiscard]] float GetBloomScatter() const noexcept { return bloomScatter_; }
 
     void SetDoFEnabled(bool enable) noexcept { enableDof_ = enable; }
     [[nodiscard]] bool IsDoFEnabled() const noexcept { return enableDof_; }
@@ -296,6 +300,8 @@ private:
     bool enableBloom_{true};
     float bloomIntensity_{0.65f};
     float bloomThreshold_{1.05f};
+    float bloomSoftKnee_{0.55f};
+    float bloomScatter_{1.25f};
     bool enableDof_{false};
     float dofFocusDistance_{6.0f};
     float dofFocusRange_{4.5f};

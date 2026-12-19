@@ -61,7 +61,7 @@ struct alignas(16) PerDrawUniforms {
     uint32_t morphTargetCount{0};  // 228
     uint32_t vertexCount{0};       // 232
     uint32_t drawFlags{0};         // 236 (global feature toggles + skin/morph + LOD + DebugView)
-    glm::vec4 drawParams{0.0f};    // 240..255 (x = lodTransition)
+    glm::vec4 drawParams{0.0f};    // 240..255 (x = lodTransition, y = parallaxScale, z = windStrength, w = windTimeSec)
 };
 static_assert(sizeof(PerDrawUniforms) == 256, "PerDrawUniforms must be exactly 256 bytes (dynamic UBO stride)");
 static_assert(alignof(PerDrawUniforms) == 16, "PerDrawUniforms must be 16-byte aligned");
@@ -112,8 +112,8 @@ static_assert(sizeof(GpuPunctualLight) == 48, "GpuPunctualLight must be 48 bytes
 
 struct alignas(16) SceneLightingUniforms {
     std::array<glm::vec4, 9> shIrradiance{};
-    std::array<GpuPunctualLight, 16> lights{};
-    std::array<glm::vec4, 16> spotAngles{};
+    std::array<GpuPunctualLight, 32> lights{};
+    std::array<glm::vec4, 32> spotAngles{};
     std::array<glm::uvec4, 256> clusterMasks{};
     glm::vec4 gridParams{1280.0f, 720.0f, 0.1f, 500.0f};
     glm::vec4 envParams{0.0f, 0.0f, 1.0f, 1.0f};
@@ -123,7 +123,7 @@ struct alignas(16) SceneLightingUniforms {
     glm::vec4 lightDir{0.35f, 1.0f, 0.25f, 0.866f};
     glm::vec4 renderParams{7.0f, 0.0015f, 1.0f, 0.0f}; // x = envMipCount, y = shadowBias, z = aoIntensity
 };
-static_assert(sizeof(SceneLightingUniforms) == 5424, "SceneLightingUniforms must be 5424 bytes");
+static_assert(sizeof(SceneLightingUniforms) == 6448, "SceneLightingUniforms must be 6448 bytes");
 static_assert(alignof(SceneLightingUniforms) == 16, "SceneLightingUniforms must be 16-byte aligned");
 
 struct alignas(16) PrefilterComputeParams {

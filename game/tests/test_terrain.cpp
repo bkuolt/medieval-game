@@ -52,6 +52,12 @@ TEST(TerrainWorldTest, SculptAndLandscapeSaveLoadRoundTrip) {
     TerrainWorld loaded{};
     ASSERT_TRUE(loaded.DeserializeLandscapeJson(json).has_value());
     EXPECT_NEAR(loaded.HeightAt(20.0f, 20.0f), terrain.HeightAt(20.0f, 20.0f), 0.01f);
+
+    // Road ramp carving & desire heat accumulation
+    terrain.CarveRoadRamp(128, 128, 128 + 20, 128 + 20, 2.2f);
+    terrain.AccumulateDesireHeat(2.0f, 2.0f, 0.8f);
+    terrain.FlushDesireWearToSplat();
+    EXPECT_TRUE(terrain.IsSplatmapDirty());
 }
 
 } // namespace

@@ -205,39 +205,70 @@ void PipelineManager::UpdateSceneLightingUniforms(scene::Scene& scene, const Fra
     uint32_t lightCount{0};
     bool hasExplicitDirectional{false};
 
-    scene::TraverseSceneTransforms(
-        scene.rootNodes,
-        [&](const scene::SceneNode& node, const glm::mat4& worldMat, uint32_t) -> bool {
-            if (lightCount >= 16u) {
-                return false;
-            }
-            if (node.lightIndex >= 0 && static_cast<size_t>(node.lightIndex) < scene.lights.size()) {
-                const auto& srcLight = scene.lights[static_cast<size_t>(node.lightIndex)];
-                auto& dstLight = sl.lights[lightCount];
+    struct CollectedLight {
+        GpuPunctualLight light{};
+        glm::vec4 spotAngles{};
+        float distSq{0.0f};
+        bool isDirectional{false};
+    };
+    std::vector<CollectedLight> candidates{};
+    candidates.reserve(64);
+    const core::Frustum viewFrustum{core::Frustum::FromViewProjection(view.viewProj)};
 
-                const glm::vec3 worldPos{worldMat[3]};
-                // In glTF KHR_lights_punctual, directional and spot lights shine along the node's local -Z axis
-                const glm::vec3 rawDir{glm::vec3{worldMat * glm::vec4{0.0f, 0.0f, -1.0f, 0.0f}}};
-                const glm::vec3 lightToTargetDir{glm::length(rawDir) > 1e-5f ? glm::normalize(rawDir)
-                                                                             : glm::vec3{0.0f, -1.0f, 0.0f}};
+    for (const auto& nodePtr : scene.allNodes) {
+        if (!nodePtr || nodePtr->lightIndex < 0 || static_cast<size_t>(nodePtr->lightIndex) >= scene.lights.size()) {
+            continue;
+        }
+        const auto& srcLight{scene.lights[static_cast<size_t>(nodePtr->lightIndex)]};
+        const glm::mat4& worldMat{nodePtr->worldTransform};
+        const glm::vec3 worldPos{worldMat[3]};
+        const glm::vec3 rawDir{glm::vec3{worldMat * glm::vec4{0.0f, 0.0f, -1.0f, 0.0f}}};
+        const glm::vec3 lightToTargetDir{glm::length(rawDir) > 1e-5f ? glm::normalize(rawDir)
+                                                                     : glm::vec3{0.0f, -1.0f, 0.0f}};
 
-                if (srcLight.type == scene::LightType::Directional) {
-                    dstLight.posOrDir = glm::vec4{-lightToTargetDir, 0.0f};
-                    hasExplicitDirectional = true;
-                } else {
-                    dstLight.posOrDir = glm::vec4{worldPos, (srcLight.type == scene::LightType::Point) ? 1.0f : 2.0f};
-                }
-                PackSpotLightCone(srcLight, lightToTargetDir, dstLight, sl.spotAngles[lightCount]);
-                ++lightCount;
+        if (srcLight.type != scene::LightType::Directional) {
+            if (srcLight.intensity <= 0.001f || srcLight.range <= 0.01f) {
+                continue;
             }
-            return lightCount < 16u;
-        },
-        257u);
+            const core::AABB lightBox{worldPos - glm::vec3{srcLight.range}, worldPos + glm::vec3{srcLight.range}};
+            if (!viewFrustum.IntersectsAABB(lightBox)) {
+                continue;
+            }
+        }
+
+        CollectedLight entry{};
+        if (srcLight.type == scene::LightType::Directional) {
+            entry.light.posOrDir = glm::vec4{-lightToTargetDir, 0.0f};
+            entry.isDirectional = true;
+            hasExplicitDirectional = true;
+        } else {
+            entry.light.posOrDir = glm::vec4{worldPos, (srcLight.type == scene::LightType::Point) ? 1.0f : 2.0f};
+            const glm::vec3 d{worldPos - view.cameraPos};
+            entry.distSq = glm::dot(d, d);
+        }
+        PackSpotLightCone(srcLight, lightToTargetDir, entry.light, entry.spotAngles);
+        candidates.push_back(entry);
+    }
+
+    if (candidates.size() > 32u) {
+        std::partial_sort(candidates.begin(), candidates.begin() + 32, candidates.end(),
+                          [](const CollectedLight& a, const CollectedLight& b) {
+                              if (a.isDirectional != b.isDirectional)
+                                  return a.isDirectional;
+                              return a.distSq < b.distSq;
+                          });
+        candidates.resize(32u);
+    }
+    for (const auto& c : candidates) {
+        sl.lights[lightCount] = c.light;
+        sl.spotAngles[lightCount] = c.spotAngles;
+        ++lightCount;
+    }
 
     // Fallback for unattached scene.lights if none are referenced by nodes
     if (lightCount == 0 && !scene.lights.empty()) {
         for (const auto& srcLight : scene.lights) {
-            if (lightCount >= 16u) {
+            if (lightCount >= 32u) {
                 break;
             }
             auto& dstLight = sl.lights[lightCount];
@@ -279,7 +310,7 @@ void PipelineManager::RenderShadowPass(rhi::CommandEncoder& encoder, scene::Scen
         shadowPass_.Clear(encoder);
         return;
     }
-    shadowPass_.Render(encoder, scene, currentLightDir_, spatialIndex, skinFrameId_);
+    shadowPass_.Render(encoder, scene, currentLightDir_, spatialIndex, skinFrameId_, windStrength_, weatherTimeSec_);
     currentLightViewProj_ = shadowPass_.GetLightViewProjMatrix();
 }
 
@@ -567,7 +598,8 @@ void PipelineManager::EncodeDrawRange(rhi::RenderPassEncoder& pass, scene::Scene
 
     for (size_t idx = startIdx; idx < endIdx; ++idx) {
         const auto& item = renderItemsScratch_[idx];
-        if (!item.node || (!item.node->instanceTransforms.empty() && item.instanceCount == 0u)) {
+        if (!item.node || item.node->IsZeroScale() ||
+            (!item.node->instanceTransforms.empty() && item.instanceCount == 0u)) {
             continue;
         }
         auto prims = item.node->GetPrimitives();

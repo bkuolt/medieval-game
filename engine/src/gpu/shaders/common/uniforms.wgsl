@@ -60,8 +60,22 @@ struct VertexInput {
 };
 
 fn resolveWorldModel(in : VertexInput, drawModel : mat4x4<f32>) -> mat4x4<f32> {
-    let instModel = mat4x4<f32>(in.instCol0, in.instCol1, in.instCol2, in.instCol3);
+    let instModel = mat4x4<f32>(
+        vec4<f32>(in.instCol0.xyz, 0.0),
+        vec4<f32>(in.instCol1.xyz, 0.0),
+        vec4<f32>(in.instCol2.xyz, 0.0),
+        vec4<f32>(in.instCol3.xyz, 1.0)
+    );
     return drawModel * instModel;
+}
+
+fn extractInstanceTint(in : VertexInput) -> vec3<f32> {
+    let raw = vec3<f32>(in.instCol0.w, in.instCol1.w, in.instCol2.w);
+    return select(vec3<f32>(1.0), raw, dot(raw, raw) > 0.01);
+}
+
+fn extractInstancePhase(in : VertexInput) -> f32 {
+    return in.instCol3.w - 1.0;
 }
 
 fn transformUv(uv : vec2<f32>, scaleOffset : vec4<f32>, rot : f32) -> vec2<f32> {

@@ -37,6 +37,8 @@ core::Result<void> EngineCore::Initialize(const EngineCoreConfig& config) {
 
 #if defined(BGL_PLATFORM_NATIVE)
     if (!config.headless) {
+        SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5, "1");
+        SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE, "1");
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) < 0) {
             return std::unexpected(std::string{"Failed to initialize SDL2: "} + SDL_GetError());
         }
@@ -221,9 +223,10 @@ void EngineCore::Render() {
         .zFar = camera_.GetFarPlane(),
     };
 
-    // 0. Compute GPU Frustum Culling + RT Pre-Pass or Directional Shadow Map Pre-Pass
+    // 0. Compute GPU Frustum Culling (only when enabled) + RT Pre-Pass or Directional Shadow Map Pre-Pass
     if (activeScene_) {
-        if (pipelineManager_.GetGpuCuller().IsInitialized() &&
+        constexpr bool kEnableGpuCullerDispatch{false};
+        if (kEnableGpuCullerDispatch && pipelineManager_.GetGpuCuller().IsInitialized() &&
             pipelineManager_.GetGpuCuller().GetPrimitiveCount() > 0) {
             pipelineManager_.GetGpuCuller().Dispatch(gpuContext_.GetCommandEncoder(),
                                                      core::Frustum::FromViewProjection(vp));
@@ -260,18 +263,23 @@ void EngineCore::Render() {
     skybox_.Render(hdrPass, vp, camPos, sunDir, pipelineManager_.GetSolarElevationFactor(),
                    static_cast<uint32_t>(pipelineManager_.GetWeatherMode()), pipelineManager_.GetWeatherIntensity());
 
-    // 3. Snapshot Opaque + Skybox HDR Resolve -> OpaqueColorCopyTexture only if transparent/transmissive items need it
-    if (activeScene_ && pipelineManager_.HasTransparentItems()) {
+    // 3. Snapshot Opaque + Skybox HDR Resolve -> OpaqueColorCopyTexture only if transparent/transmissive items or game
+    //    effects (e.g. water refraction) need it; otherwise keep a single HDR render pass without resolve+load
+    //    overhead.
+    rhi::RenderPassEncoder transparentPass{};
+    const bool needsSnapshot{activeScene_ &&
+                             (pipelineManager_.HasTransparentItems() || pipelineManager_.IsOpaqueSnapshotEnabled())};
+    if (needsSnapshot) {
         gpuContext_.SnapshotOpaqueToCopy(hdrPass, pipelineManager_.GetOpaqueColorCopyTexture(),
                                          pipelineManager_.GetOpaqueCopyWidth(), pipelineManager_.GetOpaqueCopyHeight());
         pipelineManager_.GenerateOpaqueCopyMips(gpuContext_.GetCommandEncoder());
+        transparentPass = gpuContext_.OpenTransparentPass();
+        if (!transparentPass) {
+            gpuContext_.AbortFrame();
+            return;
+        }
     } else {
-        hdrPass.End();
-    }
-    rhi::RenderPassEncoder transparentPass{gpuContext_.OpenTransparentPass()};
-    if (!transparentPass) {
-        gpuContext_.AbortFrame();
-        return;
+        transparentPass = std::move(hdrPass);
     }
 
     if (activeScene_) {
@@ -284,10 +292,11 @@ void EngineCore::Render() {
         if (showQuadtreeBounds_ && quadtree_) {
             pipelineManager_.BatchQuadtreeBounds(*quadtree_);
         }
-        if (selectedNode_ && selectedNode_->worldAABB.minBound.x <= selectedNode_->worldAABB.maxBound.x) {
+        if (showSelectionBoundingBox_ && selectedNode_ &&
+            selectedNode_->worldAABB.minBound.x <= selectedNode_->worldAABB.maxBound.x) {
             pipelineManager_.AppendAABBLines(selectedNode_->worldAABB, glm::vec4{1.0f, 0.72f, 0.05f, 1.0f});
         }
-        if (showBoundingBoxes_ || (showQuadtreeBounds_ && quadtree_) || selectedNode_) {
+        if (showBoundingBoxes_ || (showQuadtreeBounds_ && quadtree_) || (showSelectionBoundingBox_ && selectedNode_)) {
             pipelineManager_.FlushAABBLines(transparentPass, vp);
         }
     }

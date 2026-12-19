@@ -35,8 +35,8 @@ bool HasOutputCapacity(const std::array<uint32_t, kItemCount>& storage,
 void Economy::Step(float simDt, std::vector<BuildingEntity>& buildings,
                    const std::unordered_map<std::string, BuildingDef>& defs, ResourceCounts& globalResources,
                    float happiness01, bool hasToolsBonus, std::vector<uint32_t>& outCompletedBuildingIds,
-                   std::vector<AudioEvent>& outAudio, uint32_t& outBreadProducedTotal,
-                   uint32_t& outToolsProducedTotal) {
+                   std::vector<AudioEvent>& outAudio, std::vector<ProductionPopupEvent>& outPopups,
+                   uint32_t& outBreadProducedTotal, uint32_t& outToolsProducedTotal) {
     const float speedMult{std::clamp(0.65f + happiness01 * 0.60f, 0.65f, 1.25f) * (hasToolsBonus ? 1.25f : 1.0f)};
 
     for (auto& b : buildings) {
@@ -106,6 +106,13 @@ void Economy::Step(float simDt, std::vector<BuildingEntity>& buildings,
                     globalResources.totals[i] -= def.recipe.inputs[i];
                 }
                 globalResources.totals[i] += def.recipe.outputs[i];
+                if (def.recipe.outputs[i] > 0) {
+                    outPopups.push_back(ProductionPopupEvent{
+                        .worldPos = b.worldAabb.Center() + glm::vec3{0.0f, 2.2f, 0.0f},
+                        .item = static_cast<ItemKind>(i),
+                        .amount = def.recipe.outputs[i],
+                    });
+                }
             }
             outBreadProducedTotal += def.recipe.outputs[static_cast<size_t>(ItemKind::Bread)];
             outToolsProducedTotal += def.recipe.outputs[static_cast<size_t>(ItemKind::Tools)];
@@ -123,14 +130,26 @@ void Economy::Step(float simDt, std::vector<BuildingEntity>& buildings,
     }
 }
 
+uint32_t Economy::CountFoodVarieties(const ResourceCounts& resources) noexcept {
+    uint32_t count{0};
+    for (ItemKind k : {ItemKind::Bread, ItemKind::Apples, ItemKind::Vegetables, ItemKind::Cheese, ItemKind::Fish}) {
+        if (resources.Get(k) > 0) {
+            ++count;
+        }
+    }
+    return count;
+}
+
 float Economy::ComputeHappiness(const std::vector<BuildingEntity>& buildings,
                                 const std::unordered_map<std::string, BuildingDef>& defs,
                                 const ResourceCounts& resources) noexcept {
     float foodScore{0.0f};
     if (resources.Get(ItemKind::Bread) > 0)
-        foodScore += 0.35f;
-    if (resources.Get(ItemKind::Apples) > 0)
         foodScore += 0.25f;
+    if (resources.Get(ItemKind::Apples) > 0)
+        foodScore += 0.15f;
+    const uint32_t varieties{CountFoodVarieties(resources)};
+    foodScore += static_cast<float>(varieties) * 0.04f; // up to +20% for all 5 foods
 
     float auraBonus{0.0f};
     uint32_t housingCount{0};

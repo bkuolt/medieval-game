@@ -136,8 +136,26 @@ UiWidget UiWidget::AddLabel(const LabelDesc& desc) {
     data.text = desc.text;
     data.color = desc.color;
     data.style = desc.style;
+    data.iconUvRect = desc.iconUvRect;
+    data.iconSize = desc.iconSize;
     const UiId child{ctx_->AllocateNode(UiNodeKind::Label, std::move(data), id_)};
     if (UiNode * n{ctx_->GetNode(child)}) {
+        n->visible = desc.visible;
+    }
+    return ctx_->Wrap(child);
+}
+
+UiWidget UiWidget::AddImage(const ImageDesc& desc) {
+    if (!IsValid()) {
+        return {};
+    }
+    ImageData data{};
+    data.uvRect = desc.uvRect;
+    data.size = desc.size;
+    data.tint = desc.tint;
+    const UiId child{ctx_->AllocateNode(UiNodeKind::Image, std::move(data), id_)};
+    if (UiNode * n{ctx_->GetNode(child)}) {
+        n->tooltip = desc.tooltip;
         n->visible = desc.visible;
     }
     return ctx_->Wrap(child);
@@ -158,6 +176,8 @@ UiWidget UiWidget::AddButton(const ButtonDesc& desc) {
     ButtonData data{};
     data.label = desc.label;
     data.onClick = desc.onClick;
+    data.iconUvRect = desc.iconUvRect;
+    data.iconSize = desc.iconSize;
     const UiId child{ctx_->AllocateNode(UiNodeKind::Button, std::move(data), id_)};
     if (UiNode * n{ctx_->GetNode(child)}) {
         n->tooltip = desc.tooltip;

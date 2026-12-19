@@ -138,7 +138,7 @@
       "local_aabb_half": [2.0, 0.7, 2.0]
     },
     "vegetable_patch": {
-      "display_name": "Gemüse- & Obstbeet",
+      "display_name": "Gemüsebeet",
       "category": "food",
       "model": "vegetable_patch",
       "footprint": [4, 4],
@@ -149,10 +149,62 @@
       "workers_required": 1,
       "recipe": {
         "inputs": {},
-        "outputs": { "apples": 2 },
+        "outputs": { "vegetables": 2 },
         "duration_sec": 8.0
       },
       "local_aabb_half": [2.0, 0.5, 2.0]
+    },
+    "orchard": {
+      "display_name": "Obstgarten",
+      "category": "food",
+      "model": "orchard",
+      "footprint": [5, 5],
+      "entry_offset": [0, -3],
+      "selection_radius": 4.2,
+      "build_cost": { "logs": 4 },
+      "build_duration_sec": 3.5,
+      "workers_required": 1,
+      "recipe": {
+        "inputs": {},
+        "outputs": { "apples": 2 },
+        "duration_sec": 9.0
+      },
+      "local_aabb_half": [2.5, 2.2, 2.5]
+    },
+    "sheep_pasture": {
+      "display_name": "Schafweide",
+      "category": "food",
+      "model": "sheep_pasture",
+      "footprint": [5, 5],
+      "entry_offset": [0, -3],
+      "selection_radius": 4.2,
+      "build_cost": { "logs": 4, "planks": 2 },
+      "build_duration_sec": 4.0,
+      "workers_required": 1,
+      "recipe": {
+        "inputs": {},
+        "outputs": { "cheese": 2 },
+        "duration_sec": 10.0
+      },
+      "local_aabb_half": [2.5, 1.4, 2.5]
+    },
+    "fishery": {
+      "display_name": "Fischerei",
+      "category": "food",
+      "model": "fishery",
+      "footprint": [4, 4],
+      "entry_offset": [0, -3],
+      "selection_radius": 3.6,
+      "build_cost": { "logs": 4, "planks": 2 },
+      "build_duration_sec": 3.5,
+      "workers_required": 1,
+      "water_adjacent": true,
+      "recipe": {
+        "inputs": {},
+        "outputs": { "fish": 2 },
+        "duration_sec": 8.5
+      },
+      "local_aabb_half": [2.0, 1.8, 2.0]
     },
     "windmill": {
       "display_name": "Windmühle",

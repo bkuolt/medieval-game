@@ -5,6 +5,7 @@
 #ifndef MEDIEVAL_GAME_MEDIEVALAPP_HPP
 #define MEDIEVAL_GAME_MEDIEVALAPP_HPP
 
+#include "core/Gamepad.hpp"
 #include "engine/EngineCore.hpp"
 #include "render/AudioAdapter.hpp"
 #include "render/FloraSystem.hpp"
@@ -94,7 +95,10 @@ private:
     std::string ghostReason_{};
     glm::ivec2 hoverGrid_{128, 128};
     std::optional<glm::ivec2> roadDragStart_{};
+    std::optional<glm::ivec2> lastRoadPreviewStart_{};
+    std::optional<glm::ivec2> lastRoadPreviewEnd_{};
     std::vector<glm::ivec2> roadPreviewPath_{};
+    float desireFlushAccum_{0.0f};
 
     // RTS camera state (smoothed with unscaled dt)
     glm::vec2 targetXZ_{0.0f, 0.0f};
@@ -110,6 +114,8 @@ private:
     float rainWetness_{0.0f};
     float fpsSmooth_{60.0f};
     uint64_t frameCount_{0};
+    bgl::core::Gamepad gamepad_{};
+    bgl::core::GamepadState prevPadState_{};
 };
 
 } // namespace medieval

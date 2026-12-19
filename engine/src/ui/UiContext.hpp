@@ -115,6 +115,7 @@ public:
     UiWidget AddScrollArea(const ScrollAreaDesc& desc);
     UiWidget AddLabel(std::string_view text, const glm::vec4& color = glm::vec4{0.93f, 0.95f, 0.98f, 1.0f});
     UiWidget AddLabel(const LabelDesc& desc);
+    UiWidget AddImage(const ImageDesc& desc);
     UiWidget AddSeparator();
     UiWidget AddButton(const ButtonDesc& desc);
     UiWidget AddButton(std::string_view label, std::function<void()> onClick = {});
@@ -165,6 +166,9 @@ public:
 
     /** @brief Attaches a blurred HDR scene mip view for frosted glassmorphic window/panel backgrounds. */
     void SetBackdropTextureView(rhi::TextureViewHandle view) noexcept;
+
+    /** @brief Uploads an RGBA8 icon atlas texture for Image widgets and icon-decorated buttons/labels. */
+    void SetIconAtlasPixels(std::span<const uint8_t> rgba8, uint32_t width, uint32_t height);
 
     /** @brief Releases RHI pipeline, buffers, and all loaded font atlas resources. */
     void Shutdown() noexcept;
@@ -451,6 +455,7 @@ private:
     void EmitGroupNode(const UiNode& node, float glow, bool dimmed);
     void EmitScrollAreaNode(const UiNode& node);
     void EmitLabelNode(const UiNode& node, bool dimmed);
+    void EmitImageNode(const UiNode& node, bool dimmed);
     void EmitSeparatorNode(const UiNode& node);
     void EmitButtonNode(const UiNode& node, bool dimmed);
     void EmitCheckboxNode(const UiNode& node, bool dimmed);
@@ -534,6 +539,11 @@ private:
     rhi::UniqueTexture fallbackBackdropTexture_{};
     rhi::UniqueTextureView fallbackBackdropView_{};
     rhi::TextureViewHandle currentBackdropView_{};
+    rhi::UniqueSampler iconSampler_{};
+    rhi::UniqueTexture iconTexture_{};
+    rhi::UniqueTextureView iconView_{};
+    rhi::UniqueTexture fallbackIconTexture_{};
+    rhi::UniqueTextureView fallbackIconView_{};
     rhi::UniqueBuffer vertexBuffer_{};
     rhi::UniqueBuffer indexBuffer_{};
     size_t vertexCapacity_{0};

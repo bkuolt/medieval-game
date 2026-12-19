@@ -28,6 +28,9 @@ constexpr std::array<ItemMeta, kItemCount> kItemTable{{
     {ItemKind::Flour, "flour", "Mehl", "flour_sack"},
     {ItemKind::Bread, "bread", "Brot", "bread_basket"},
     {ItemKind::Apples, "apples", "Äpfel", "crate_goods"},
+    {ItemKind::Vegetables, "vegetables", "Gemüse", "crate_goods"},
+    {ItemKind::Cheese, "cheese", "Käse", "crate_goods"},
+    {ItemKind::Fish, "fish", "Fisch", "crate_goods"},
 }};
 
 } // namespace

@@ -25,9 +25,34 @@ std::string_view ClipForVillagerState(const sim::VillagerEntity& v) noexcept {
     default:
         if (!v.path.empty())
             return "Walk";
-        if (v.workingAtSlot)
+        if (v.workingAtSlot) {
+            if (v.carryPropId == "axe_tool")
+                return "AxeChop";
+            if (v.role == sim::VillagerRole::Farmer)
+                return "SowHarvest";
             return "Work";
-        return "Idle";
+        }
+        return (v.id % 5u == 0u) ? "Sit" : ((v.id % 3u == 0u) ? "Talk" : "Idle");
+    }
+}
+
+void CacheRestPoses(AnimatedActorVisual& actor, const PrefabRegistry* registry, const bgl::scene::Scene& scene) {
+    if (registry) {
+        actor.cachedEntry = registry->FindPrefab(actor.sourcePrefabId);
+    }
+    actor.restPoses.clear();
+    actor.restPoses.reserve(actor.prefab.sourceToTargetNodeIndex.size());
+    for (const auto& [srcIdx, dstIdx] : actor.prefab.sourceToTargetNodeIndex) {
+        if (dstIdx >= 0 && static_cast<size_t>(dstIdx) < scene.allNodes.size() &&
+            scene.allNodes[static_cast<size_t>(dstIdx)]) {
+            const auto& n{scene.allNodes[static_cast<size_t>(dstIdx)]};
+            actor.restPoses.push_back(RestNodePose{
+                .targetNodeIndex = dstIdx,
+                .translation = n->translation,
+                .rotation = n->rotation,
+                .scale = n->scale,
+            });
+        }
     }
 }
 
@@ -60,7 +85,7 @@ void VillagerAnim::RegisterVillager(uint32_t entityId, std::string_view prefabId
     actor.socketHandLNode = PrefabRegistry::FindNodeByName(actor.prefab.rootNode, "socket_hand_l");
 
     auto reparentZero{[&scene](const std::shared_ptr<bgl::scene::SceneNode>& parent,
-                              const std::shared_ptr<bgl::scene::SceneNode>& child, const glm::vec3& offset) {
+                               const std::shared_ptr<bgl::scene::SceneNode>& child, const glm::vec3& offset) {
         auto& roots{scene.rootNodes};
         roots.erase(std::remove(roots.begin(), roots.end(), child), roots.end());
         child->translation = offset;
@@ -103,10 +128,12 @@ void VillagerAnim::RegisterVillager(uint32_t entityId, std::string_view prefabId
         }
     }
 
+    CacheRestPoses(actor, &registry, scene);
     actors_.emplace(entityId, std::move(actor));
 }
 
-void VillagerAnim::RegisterAnimal(uint32_t entityId, std::string_view prefabId, InstantiatedPrefab prefab) {
+void VillagerAnim::RegisterAnimal(uint32_t entityId, std::string_view prefabId, InstantiatedPrefab prefab,
+                                  const PrefabRegistry* registry) {
     AnimatedActorVisual actor{};
     actor.sourcePrefabId = std::string{prefabId};
     actor.prefab = std::move(prefab);
@@ -115,6 +142,9 @@ void VillagerAnim::RegisterAnimal(uint32_t entityId, std::string_view prefabId, 
     if (actor.prefab.rootNode) {
         actor.prefab.rootNode->isDynamic = true;
     }
+    if (registry) {
+        actor.cachedEntry = registry->FindPrefab(prefabId);
+    }
     actors_.emplace(entityId, std::move(actor));
 }
 
@@ -122,9 +152,9 @@ void VillagerAnim::UnregisterActor(uint32_t entityId) {
     actors_.erase(entityId);
 }
 
-void VillagerAnim::EvaluateClipOnClonedNodes(AnimatedActorVisual& actor, std::string_view clipName,
-                                             const PrefabRegistry& registry, bgl::scene::Scene& scene) {
-    const PrefabEntry* entry{registry.FindPrefab(actor.sourcePrefabId)};
+void VillagerAnim::SampleClipIntoSceneNodes(const AnimatedActorVisual& actor, std::string_view clipName, float timeSec,
+                                            const PrefabRegistry& registry, bgl::scene::Scene& scene) {
+    const PrefabEntry* entry{actor.cachedEntry ? actor.cachedEntry : registry.FindPrefab(actor.sourcePrefabId)};
     if (!entry || !entry->sourceScene || entry->sourceScene->animations.empty()) {
         return;
     }
@@ -140,7 +170,7 @@ void VillagerAnim::EvaluateClipOnClonedNodes(AnimatedActorVisual& actor, std::st
         return;
     }
 
-    const float t{std::fmod(actor.animTime, clip->duration)};
+    const float t{std::fmod(std::max(0.0f, timeSec), clip->duration)};
     for (const auto& ch : clip->channels) {
         if (ch.samplerIndex >= clip->samplers.size()) {
             continue;
@@ -173,6 +203,65 @@ void VillagerAnim::EvaluateClipOnClonedNodes(AnimatedActorVisual& actor, std::st
     }
 }
 
+void VillagerAnim::EvaluateClipOnClonedNodes(AnimatedActorVisual& actor, std::string_view clipName,
+                                             const PrefabRegistry& registry, bgl::scene::Scene& scene) {
+    constexpr float kBlendDuration{0.18f};
+    if (actor.activeClipName != clipName) {
+        if (!actor.activeClipName.empty()) {
+            actor.prevClipName = actor.activeClipName;
+            actor.prevAnimTime = actor.animTime;
+            actor.blendTime = 0.0f;
+        } else {
+            actor.blendTime = kBlendDuration;
+        }
+        actor.activeClipName = std::string{clipName};
+    }
+
+    auto resetToRest = [&]() {
+        for (const auto& rp : actor.restPoses) {
+            auto& node{scene.allNodes[static_cast<size_t>(rp.targetNodeIndex)]};
+            node->translation = rp.translation;
+            node->rotation = rp.rotation;
+            node->scale = rp.scale;
+            node->UpdateLocalTransform();
+        }
+    };
+
+    if (actor.blendTime < kBlendDuration && !actor.prevClipName.empty() && !actor.restPoses.empty()) {
+        resetToRest();
+        SampleClipIntoSceneNodes(actor, actor.prevClipName, actor.prevAnimTime, registry, scene);
+        scratchPrevPose_.resize(actor.restPoses.size());
+        for (size_t i{0}; i < actor.restPoses.size(); ++i) {
+            const int dstIdx{actor.restPoses[i].targetNodeIndex};
+            const auto& node{scene.allNodes[static_cast<size_t>(dstIdx)]};
+            scratchPrevPose_[i] = {dstIdx, node->translation, node->rotation, node->scale};
+        }
+
+        resetToRest();
+        SampleClipIntoSceneNodes(actor, actor.activeClipName, actor.animTime, registry, scene);
+
+        const float w{std::clamp(actor.blendTime / kBlendDuration, 0.0f, 1.0f)};
+        for (const auto& prev : scratchPrevPose_) {
+            auto& node{scene.allNodes[static_cast<size_t>(prev.targetNodeIndex)]};
+            node->translation = glm::mix(prev.translation, node->translation, w);
+            // Shortest-arc slerp
+            glm::quat targetQ{node->rotation};
+            if (glm::dot(prev.rotation, targetQ) < 0.0f) {
+                targetQ = -targetQ;
+            }
+            node->rotation = glm::normalize(glm::slerp(prev.rotation, targetQ, w));
+            node->scale = glm::mix(prev.scale, node->scale, w);
+            node->UpdateLocalTransform();
+        }
+        return;
+    }
+
+    if (!actor.restPoses.empty()) {
+        resetToRest();
+    }
+    SampleClipIntoSceneNodes(actor, actor.activeClipName, actor.animTime, registry, scene);
+}
+
 void VillagerAnim::UpdateVillager(uint32_t entityId, const sim::VillagerEntity& simVillager, float dt,
                                   const PrefabRegistry& registry, bgl::scene::Scene& scene, bool isRaining,
                                   const glm::vec3* camPos, const bgl::core::Frustum* frustum) {
@@ -182,6 +271,8 @@ void VillagerAnim::UpdateVillager(uint32_t entityId, const sim::VillagerEntity& 
     }
     AnimatedActorVisual& actor{it->second};
     actor.animTime += dt;
+    actor.prevAnimTime += dt;
+    actor.blendTime += dt;
     actor.animEvalAccum += dt;
 
     auto& root{actor.prefab.rootNode};
@@ -265,6 +356,8 @@ void VillagerAnim::UpdateAnimal(uint32_t entityId, const sim::AnimalEntity& simA
     }
     AnimatedActorVisual& actor{it->second};
     actor.animTime += dt;
+    actor.prevAnimTime += dt;
+    actor.blendTime += dt;
     actor.animEvalAccum += dt;
     actor.prefab.rootNode->translation = simAnimal.position;
     actor.prefab.rootNode->rotation = glm::angleAxis(simAnimal.yawRad, glm::vec3{0.0f, 1.0f, 0.0f});
@@ -304,6 +397,28 @@ void VillagerAnim::UpdateBuildingVisual(const std::shared_ptr<bgl::scene::SceneN
     if (!root) {
         return;
     }
+    // Growing multi-stage construction progress
+    if (b.phase == sim::BuildingPhase::Constructing) {
+        const float prog{std::clamp(b.progressSec / std::max(0.01f, b.durationSec), 0.0f, 1.0f)};
+        if (auto meshNode{PrefabRegistry::FindNodeByName(root, "BuildingMesh")}) {
+            meshNode->scale = {1.0f, std::lerp(0.15f, 1.0f, prog), 1.0f};
+            meshNode->UpdateLocalTransform();
+        }
+        if (auto scaffold{PrefabRegistry::FindNodeByName(root, "ConstructionScaffold")}) {
+            scaffold->scale = glm::vec3{1.0f};
+            scaffold->UpdateLocalTransform();
+        }
+    } else {
+        if (auto meshNode{PrefabRegistry::FindNodeByName(root, "BuildingMesh")}) {
+            meshNode->scale = glm::vec3{1.0f};
+            meshNode->UpdateLocalTransform();
+        }
+        if (auto scaffold{PrefabRegistry::FindNodeByName(root, "ConstructionScaffold")}) {
+            scaffold->scale = glm::vec3{0.0f};
+            scaffold->UpdateLocalTransform();
+        }
+    }
+
     // Scale-bounce reveal after construction completion
     float scaleXZ{1.0f};
     float scaleY{1.0f};

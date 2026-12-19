@@ -53,7 +53,7 @@ void PostProcessPass::UploadTonemapUniforms(const glm::mat4& viewProj, const glm
         .lensFlareEnabled = enableLensFlare_ ? 1u : 0u,
         .sunScreenPos = glm::vec4{sunUV.x, sunUV.y, sunVisibility, aspect},
         .flareParams = glm::vec4{lensFlareIntensity_, 0.38f, 1.0f, 0.0f},
-        .bloomParams = glm::vec4{bloomIntensity_, bloomThreshold_, 0.85f, enableBloom_ ? 1.0f : 0.0f},
+        .bloomParams = glm::vec4{bloomIntensity_, bloomThreshold_, bloomScatter_, enableBloom_ ? 1.0f : 0.0f},
         .ssaoParams = glm::vec4{externalAoView_ ? 1.0f : ssaoIntensity_, ssaoRadius_, 0.005f,
                                 (enableSsao_ || static_cast<bool>(externalAoView_)) ? 1.0f : 0.0f},
     };
@@ -118,7 +118,9 @@ void PostProcessPass::EnsureTonemapBindGroup(rhi::TextureViewHandle hdrResolveVi
 
 void PostProcessPass::PrepareDepthAndGtaoPasses(rhi::CommandEncoder& encoder, rhi::TextureViewHandle depthReadView,
                                                 uint32_t sampleCount) {
-    if (!device_ || !device_->IsValid() || !depthReadView || !linearDepthView_ || !depthLinUniformBuffer_) {
+    const bool needsLinearDepth{(enableSsao_ && !externalAoView_) || enableDof_};
+    if (!needsLinearDepth || !device_ || !device_->IsValid() || !depthReadView || !linearDepthView_ ||
+        !depthLinUniformBuffer_) {
         return;
     }
 
@@ -214,8 +216,8 @@ void PostProcessPass::PrepareBloomAndBackdropPasses(rhi::CommandEncoder& encoder
         const BloomUniformData data{
             .params0 =
                 glm::vec4{1.0f / static_cast<float>(std::max(1u, srcW)), 1.0f / static_cast<float>(std::max(1u, srcH)),
-                          activeThresh, std::max(0.1f, activeThresh * 0.5f)},
-            .params1 = glm::vec4{(m == 0 && enableBloom_) ? 1.0f : 0.0f, 1.0f, 1.0f, 0.0f},
+                          activeThresh, std::max(0.05f, activeThresh * bloomSoftKnee_)},
+            .params1 = glm::vec4{(m == 0 && enableBloom_) ? 1.0f : 0.0f, bloomScatter_, 1.0f, 0.0f},
         };
         std::memcpy(slotBytes.data() + slotIdx * kPostUniformSlotStride, &data, sizeof(data));
         srcW = std::max(1u, srcW / 2u);
@@ -229,7 +231,7 @@ void PostProcessPass::PrepareBloomAndBackdropPasses(rhi::CommandEncoder& encoder
             const uint32_t upH{std::max(1u, targetHeight_ >> (static_cast<uint32_t>(m) + 2u))};
             const BloomUniformData data{
                 .params0 = glm::vec4{1.0f / static_cast<float>(upW), 1.0f / static_cast<float>(upH), 0.0f, 0.0f},
-                .params1 = glm::vec4{0.0f, 1.0f, 1.0f, 0.0f},
+                .params1 = glm::vec4{0.0f, bloomScatter_, 1.0f, 0.0f},
             };
             std::memcpy(slotBytes.data() + slotIdx * kPostUniformSlotStride, &data, sizeof(data));
             ++slotIdx;
@@ -259,7 +261,7 @@ void PostProcessPass::PrepareBloomAndBackdropPasses(rhi::CommandEncoder& encoder
 
 void PostProcessPass::PrepareAutoExposurePass(rhi::CommandEncoder& encoder, rhi::TextureViewHandle hdrResolveView,
                                               float deltaTime) {
-    if (!device_ || !device_->IsValid() || !autoExpPipeline_ || !hdrResolveView) {
+    if (!enableAutoExposure_ || !device_ || !device_->IsValid() || !autoExpPipeline_ || !hdrResolveView) {
         return;
     }
 

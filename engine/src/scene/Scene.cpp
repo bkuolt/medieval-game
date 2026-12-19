@@ -141,28 +141,45 @@ namespace {
 
 constexpr size_t kMaxSceneHierarchyDepth{256u};
 
-void UpdateTransformsImpl(SceneNode& node, const glm::mat4& parentTransform,
-                          std::unordered_set<const SceneNode*>& visited, size_t depth) {
-    if (depth > kMaxSceneHierarchyDepth || !visited.insert(&node).second) {
+void UpdateTransformsImpl(SceneNode& node, const glm::mat4& parentTransform, size_t depth) {
+    if (depth > kMaxSceneHierarchyDepth) {
         return;
     }
     node.worldTransform = parentTransform * node.localTransform;
     node.worldAABB = core::AABB{};
-    for (const auto& prim : node.GetPrimitives()) {
-        if (prim.boundingBox.IsValid()) {
-            if (node.instanceTransforms.empty()) {
-                node.worldAABB.Expand(prim.boundingBox.Transformed(node.worldTransform));
-            } else {
-                for (const glm::mat4& instMat : node.instanceTransforms) {
-                    node.worldAABB.Expand(prim.boundingBox.Transformed(node.worldTransform * instMat));
+    if (!node.IsZeroScale()) {
+        if (node.instanceTransforms.empty()) {
+            node.cachedWorldInstanceAABBs.clear();
+            for (const auto& prim : node.GetPrimitives()) {
+                if (prim.boundingBox.IsValid()) {
+                    node.worldAABB.Expand(prim.boundingBox.Transformed(node.worldTransform));
+                }
+            }
+        } else {
+            core::AABB localBox{};
+            for (const auto& prim : node.GetPrimitives()) {
+                if (prim.boundingBox.IsValid()) {
+                    localBox.Expand(prim.boundingBox);
+                }
+            }
+            node.cachedWorldInstanceAABBs.resize(node.instanceTransforms.size());
+            for (size_t i{0}; i < node.instanceTransforms.size(); ++i) {
+                const core::AABB wBox{localBox.IsValid()
+                                          ? localBox.Transformed(node.worldTransform * node.instanceTransforms[i])
+                                          : core::AABB{}};
+                node.cachedWorldInstanceAABBs[i] = wBox;
+                if (wBox.IsValid()) {
+                    node.worldAABB.Expand(wBox);
                 }
             }
         }
     }
     for (auto& child : node.children) {
         if (child) {
-            UpdateTransformsImpl(*child, node.worldTransform, visited, depth + 1u);
-            node.worldAABB.Expand(child->worldAABB);
+            UpdateTransformsImpl(*child, node.worldTransform, depth + 1u);
+            if (!child->IsZeroScale()) {
+                node.worldAABB.Expand(child->worldAABB);
+            }
         }
     }
 }
@@ -170,8 +187,7 @@ void UpdateTransformsImpl(SceneNode& node, const glm::mat4& parentTransform,
 } // namespace
 
 void SceneNode::UpdateTransforms(const glm::mat4& parentTransform) {
-    std::unordered_set<const SceneNode*> visited{};
-    UpdateTransformsImpl(*this, parentTransform, visited, 0u);
+    UpdateTransformsImpl(*this, parentTransform, 0u);
 }
 
 Scene::~Scene() {
@@ -190,10 +206,9 @@ Scene::~Scene() {
 
 void Scene::Update() {
     sceneAABB = core::AABB{};
-    std::unordered_set<const SceneNode*> visited{};
     for (auto& node : rootNodes) {
         if (node) {
-            UpdateTransformsImpl(*node, glm::mat4{1.0f}, visited, 0u);
+            UpdateTransformsImpl(*node, glm::mat4{1.0f}, 0u);
             sceneAABB.Expand(node->worldAABB);
         }
     }

@@ -31,9 +31,13 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
     }
     shader_ = std::move(*shaderRes);
 
-    const std::array<bgl::rhi::BindGroupLayoutEntry, 1> entries{{
+    const std::array<bgl::rhi::BindGroupLayoutEntry, 3> entries{{
         bgl::rhi::BindGroupLayoutEntry::UniformBuffer(0, bgl::rhi::ShaderStage::VertexFragment, false,
                                                       sizeof(WaterUniforms)),
+        bgl::rhi::BindGroupLayoutEntry::Texture(1, bgl::rhi::ShaderStage::Fragment, bgl::rhi::TextureSampleType::Float,
+                                                bgl::rhi::TextureViewDimension::ViewCube),
+        bgl::rhi::BindGroupLayoutEntry::Sampler(2, bgl::rhi::ShaderStage::Fragment,
+                                                bgl::rhi::SamplerBindingType::Filtering),
     }};
     auto bglRes{device_->CreateBindGroupLayout({.label = "WaterBgl", .entries = entries})};
     if (!bglRes) {
@@ -103,14 +107,10 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
     }
     uniformBuffer_ = std::move(*uboRes);
 
-    const std::array<bgl::rhi::BindGroupEntry, 1> bgEntries{{
-        bgl::rhi::BindGroupEntry::Buffer(0, uniformBuffer_.Get(), 0, sizeof(WaterUniforms)),
-    }};
-    auto bgRes{device_->CreateBindGroup({.label = "WaterBg", .layout = bgl_.Get(), .entries = bgEntries})};
-    if (!bgRes) {
-        return std::unexpected(bgRes.error());
+    // BindGroup is created once SetEnvironmentCubemap() supplies the cubemap view & sampler.
+    if (envView_ && envSampler_) {
+        SetEnvironmentCubemap(envView_, envSampler_);
     }
-    bindGroup_ = std::move(*bgRes);
 
     // Build creek strip following RiverCenterZ(x) across X in [-128, 128]
     constexpr int kSegsX{144};
@@ -128,11 +128,13 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
             const float wx{-128.0f + u * 256.0f};
             const float wz{sim::RiverCenterZ(wx) + offsetZ};
             const float bedDepth{std::max(0.0f, sim::TerrainWorld::kWaterLevel - terrain.HeightAt(wx, wz))};
+            const float dzdx{sim::RiverCenterZ(wx + 0.5f) - sim::RiverCenterZ(wx - 0.5f)};
+            const glm::vec2 flow{glm::normalize(glm::vec2{1.0f, dzdx})};
 
             bgl::core::Vertex vert{};
             vert.position = {wx, sim::TerrainWorld::kWaterLevel, wz};
             vert.normal = {0.0f, 1.0f, 0.0f};
-            vert.tangent = {bedDepth, 0.0f, 0.0f, 1.0f};
+            vert.tangent = {bedDepth, flow.x, flow.y, 0.0f};
             vert.uv = {u, v};
             verts.push_back(vert);
         }
@@ -169,7 +171,7 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
             bgl::core::Vertex vert{};
             vert.position = {wx, sim::TerrainWorld::kWaterLevel, wz};
             vert.normal = {0.0f, 1.0f, 0.0f};
-            vert.tangent = {bedDepth, 0.0f, 0.0f, 1.0f};
+            vert.tangent = {bedDepth, 0.15f, 0.05f, 0.0f};
             vert.uv = {u, v};
             verts.push_back(vert);
         }
@@ -206,10 +208,15 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
             const float centerH{terrain.HeightAt(wx, sim::TributaryCenterZ(wx))};
             const float waterY{std::max(sim::TerrainWorld::kWaterLevel, centerH + 0.28f)};
             const float bedDepth{std::max(0.0f, (waterY - terrain.HeightAt(wx, wz)) * edgeFactor)};
+            const float dzdx{sim::TributaryCenterZ(wx + 0.5f) - sim::TributaryCenterZ(wx - 0.5f)};
+            const glm::vec2 flow{glm::normalize(glm::vec2{1.0f, dzdx})};
+            const float slope{terrain.HeightAt(wx - 0.5f, sim::TributaryCenterZ(wx - 0.5f)) -
+                              terrain.HeightAt(wx + 0.5f, sim::TributaryCenterZ(wx + 0.5f))};
+            const float cascade{std::clamp(slope * 1.4f, 0.0f, 1.0f)};
             bgl::core::Vertex vert{};
             vert.position = {wx, waterY, wz};
             vert.normal = {0.0f, 1.0f, 0.0f};
-            vert.tangent = {bedDepth, 0.0f, 0.0f, 1.0f};
+            vert.tangent = {bedDepth, flow.x, flow.y, cascade};
             vert.uv = {u, v};
             verts.push_back(vert);
         }
@@ -258,9 +265,25 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
     return {};
 }
 
+void WaterPass::SetEnvironmentCubemap(bgl::rhi::TextureViewHandle envView, bgl::rhi::SamplerHandle sampler) {
+    envView_ = envView;
+    envSampler_ = sampler;
+    if (!device_ || !device_->IsValid() || !bgl_ || !uniformBuffer_ || !envView_ || !envSampler_) {
+        return;
+    }
+    const std::array<bgl::rhi::BindGroupEntry, 3> bgEntries{{
+        bgl::rhi::BindGroupEntry::Buffer(0, uniformBuffer_.Get(), 0, sizeof(WaterUniforms)),
+        bgl::rhi::BindGroupEntry::TextureView(1, envView_),
+        bgl::rhi::BindGroupEntry::Sampler(2, envSampler_),
+    }};
+    if (auto bgRes{device_->CreateBindGroup({.label = "WaterBg", .layout = bgl_.Get(), .entries = bgEntries})}; bgRes) {
+        bindGroup_ = std::move(*bgRes);
+    }
+}
+
 void WaterPass::Render(bgl::rhi::RenderPassEncoder& pass, const bgl::gpu::FrameView& frameView, const glm::vec3& sunDir,
                        float rainIntensity, float timeSec) {
-    if (!pipeline_ || indexCount_ == 0) {
+    if (!pipeline_ || !bindGroup_ || indexCount_ == 0) {
         return;
     }
     if (bounds_.IsValid() && !bgl::core::Frustum::FromViewProjection(frameView.viewProj).IntersectsAABB(bounds_)) {
@@ -271,6 +294,7 @@ void WaterPass::Render(bgl::rhi::RenderPassEncoder& pass, const bgl::gpu::FrameV
         .viewProj = frameView.viewProj,
         .waterParams = {timeSec, sim::TerrainWorld::kWaterLevel, rainIntensity, 0.0f},
         .sunDir = {sunDir.x, sunDir.y, sunDir.z, 0.0f},
+        .cameraPos = {frameView.cameraPos.x, frameView.cameraPos.y, frameView.cameraPos.z, 0.0f},
     };
     device_->WriteBufferValue(uniformBuffer_.Get(), ubo);
 

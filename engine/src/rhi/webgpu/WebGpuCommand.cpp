@@ -196,8 +196,11 @@ void WebGpuBackend::ReplayRenderPass(WGPUCommandEncoder enc, const cmd::RenderPa
             return;
         }
         depthAtt.view = dv->Get();
-        depthAtt.depthLoadOp = (d.depthLoadOp == LoadOp::Load) ? WGPULoadOp_Load : WGPULoadOp_Clear;
-        depthAtt.depthStoreOp = (d.depthStoreOp == StoreOp::Discard) ? WGPUStoreOp_Discard : WGPUStoreOp_Store;
+        depthAtt.depthLoadOp = d.depthReadOnly ? WGPULoadOp_Undefined
+                                               : ((d.depthLoadOp == LoadOp::Load) ? WGPULoadOp_Load : WGPULoadOp_Clear);
+        depthAtt.depthStoreOp = d.depthReadOnly
+                                    ? WGPUStoreOp_Undefined
+                                    : ((d.depthStoreOp == StoreOp::Discard) ? WGPUStoreOp_Discard : WGPUStoreOp_Store);
         depthAtt.depthClearValue = d.depthClearValue;
         depthAtt.depthReadOnly = d.depthReadOnly ? WGPU_TRUE : WGPU_FALSE;
     }

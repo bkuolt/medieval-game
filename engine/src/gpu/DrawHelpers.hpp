@@ -323,7 +323,7 @@ template <typename CacheMap>
 CollectVisibleInstanceTransforms(const scene::SceneNode* node, const core::Frustum& frustum,
                                  std::vector<glm::mat4>& outTransforms, CacheMap* nodeCache,
                                  const glm::vec3* cameraPos = nullptr) {
-    if (!node || node->instanceTransforms.empty()) {
+    if (!node || node->instanceTransforms.empty() || node->IsZeroScale()) {
         return {};
     }
     if (nodeCache) {
@@ -332,20 +332,26 @@ CollectVisibleInstanceTransforms(const scene::SceneNode* node, const core::Frust
         }
     }
 
+    const bool hasCachedBoxes{node->cachedWorldInstanceAABBs.size() == node->instanceTransforms.size()};
+    const bool hasCustom{node->instanceCustomData.size() == node->instanceTransforms.size()};
     core::AABB localBox{};
-    for (const auto& prim : node->GetPrimitives()) {
-        if (prim.boundingBox.IsValid()) {
-            localBox.Expand(prim.boundingBox);
+    if (!hasCachedBoxes) {
+        for (const auto& prim : node->GetPrimitives()) {
+            if (prim.boundingBox.IsValid()) {
+                localBox.Expand(prim.boundingBox);
+            }
         }
     }
-    const bool canCull{localBox.IsValid()};
+    const bool canCull{hasCachedBoxes || localBox.IsValid()};
     const float maxDist{node->maxRenderDistance};
-    const float localRad{canCull ? glm::length(localBox.Extents()) : 0.0f};
+    const float localRad{(!hasCachedBoxes && localBox.IsValid()) ? glm::length(localBox.Extents()) : 2.5f};
 
     const uint32_t start{static_cast<uint32_t>(1u + outTransforms.size())};
-    for (const glm::mat4& instMat : node->instanceTransforms) {
+    for (size_t i{0}; i < node->instanceTransforms.size(); ++i) {
+        const glm::mat4& instMat{node->instanceTransforms[i]};
         if (canCull) {
-            const core::AABB worldBox{localBox.Transformed(node->worldTransform * instMat)};
+            const core::AABB worldBox{hasCachedBoxes ? node->cachedWorldInstanceAABBs[i]
+                                                     : localBox.Transformed(node->worldTransform * instMat)};
             if (cameraPos && maxDist > 0.0f) {
                 const glm::vec3 d{worldBox.Center() - *cameraPos};
                 const float cutoff{maxDist + localRad};
@@ -357,7 +363,17 @@ CollectVisibleInstanceTransforms(const scene::SceneNode* node, const core::Frust
                 continue;
             }
         }
-        outTransforms.push_back(instMat);
+        if (hasCustom) {
+            glm::mat4 packed{instMat};
+            const glm::vec4 c{node->instanceCustomData[i]};
+            packed[0][3] = c.r;
+            packed[1][3] = c.g;
+            packed[2][3] = c.b;
+            packed[3][3] = 1.0f + c.a;
+            outTransforms.push_back(packed);
+        } else {
+            outTransforms.push_back(instMat);
+        }
     }
     const uint32_t visibleCount{static_cast<uint32_t>(outTransforms.size()) + 1u - start};
     const InstanceSlice slice{(visibleCount > 0u) ? start : 0u, visibleCount};

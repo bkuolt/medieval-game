@@ -15,7 +15,10 @@
     "wheat": 12,
     "flour": 8,
     "bread": 14,
-    "apples": 12
+    "apples": 10,
+    "vegetables": 8,
+    "cheese": 6,
+    "fish": 6
   },
   "sun": { "azimuth_deg": 42.0, "elevation_deg": 40.0 },
   "buildings": [
@@ -40,6 +43,9 @@
     { "type": "stonemason", "grid_x": -26, "grid_z": -24, "rot_y_deg": 90 },
     { "type": "blacksmith", "grid_x": -21, "grid_z": -5, "rot_y_deg": 90 },
     { "type": "quarry", "grid_x": -44, "grid_z": -36, "rot_y_deg": 0 },
+    { "type": "orchard", "grid_x": 38, "grid_z": -24, "rot_y_deg": 0 },
+    { "type": "sheep_pasture", "grid_x": -30, "grid_z": -10, "rot_y_deg": 15 },
+    { "type": "fishery", "grid_x": -22, "grid_z": 15, "rot_y_deg": 180 },
     { "type": "cottage_thatch", "grid_x": 0, "grid_z": 29, "rot_y_deg": 180 },
     { "type": "wheat_field", "grid_x": -9, "grid_z": 29, "rot_y_deg": 0 }
   ],

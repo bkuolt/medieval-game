@@ -779,12 +779,12 @@ TEST(RenderingFeaturesTest, UniformBufferAlignmentAndStd140Rules) {
     EXPECT_EQ(sizeof(gpu::MaterialUniforms), 256u);
     EXPECT_EQ(alignof(gpu::MaterialUniforms), 16u);
 
-    EXPECT_EQ(sizeof(gpu::SceneLightingUniforms), 5424u);
+    EXPECT_EQ(sizeof(gpu::SceneLightingUniforms), 6448u);
     EXPECT_EQ(alignof(gpu::SceneLightingUniforms), 16u);
-    EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, weatherParams), 5360u);
-    EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, cameraPos), 5376u);
-    EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, lightDir), 5392u);
-    EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, renderParams), 5408u);
+    EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, weatherParams), 6384u);
+    EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, cameraPos), 6400u);
+    EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, lightDir), 6416u);
+    EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, renderParams), 6432u);
 
     EXPECT_EQ(sizeof(gpu::TonemapUniforms), 80u);
     EXPECT_EQ(alignof(gpu::TonemapUniforms), 16u);

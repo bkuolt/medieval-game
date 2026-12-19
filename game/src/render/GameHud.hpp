@@ -1,6 +1,6 @@
 /**
  * @file GameHud.hpp
- * @brief Retained-mode SDF HUD built once on bgl::ui::UiContext and updated per frame from UiSnapshot.
+ * @brief Retained-mode Parchment & Oak SDF HUD with icon atlas and throttled updates.
  */
 #ifndef MEDIEVAL_RENDER_GAMEHUD_HPP
 #define MEDIEVAL_RENDER_GAMEHUD_HPP
@@ -31,6 +31,7 @@ struct HudCallbacks {
     std::function<void(uint32_t)> onDemolishBuilding;
     std::function<void()> onToggleFollowVillager;
     std::function<void(uint32_t)> onFocusBuilding;
+    std::function<void()> onTriggerFeast;
 };
 
 class GameHud {
@@ -57,15 +58,23 @@ private:
     bool photoMode_{false};
     size_t activeTab_{0};
     uint32_t selectedEntityId_{0};
+    uint64_t lastUiStateVersion_{UINT64_MAX};
+    float fpsEma_{60.0f};
+    float frameMsEma_{16.6f};
+    float fpsTextAccum_{0.25f};
     std::vector<float> frameMsHistory_{};
 
     // Retained handles
     bgl::ui::UiWidget titlePanel_{};
     bgl::ui::UiWidget topPanel_{};
-    bgl::ui::UiWidget resLabel1_{};
-    bgl::ui::UiWidget resLabel2_{};
+    std::array<bgl::ui::UiWidget, sim::kItemCount> resItemLabels_{};
     bgl::ui::UiWidget popLabel_{};
+    bgl::ui::UiWidget moralLabel_{};
+    bgl::ui::UiWidget feastBtn_{};
     bgl::ui::UiWidget questLabel_{};
+
+    bgl::ui::UiWidget fpsPanel_{};
+    bgl::ui::UiWidget fpsBtn_{};
 
     bgl::ui::UiWidget ctrlPanel_{};
     bgl::ui::UiWidget weatherBtn_{};

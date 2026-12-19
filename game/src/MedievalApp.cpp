@@ -85,15 +85,21 @@ bgl::core::Result<void> MedievalApp::Initialize(const MedievalAppConfig& config)
     pipelineManager_.SetAutoLodEnabled(true);
     pipelineManager_.SetLodBias(1.35f);
     SetShadowFocusRadius(42.0f);
-    pipelineManager_.GetPostProcessPass().SetBloomEnabled(true);
-    pipelineManager_.GetPostProcessPass().SetBloomThreshold(0.95f);
-    pipelineManager_.GetPostProcessPass().SetBloomIntensity(0.42f);
-    pipelineManager_.GetPostProcessPass().SetSsrEnabled(false);
-    pipelineManager_.GetPostProcessPass().SetGodRaysEnabled(false);
-    pipelineManager_.GetPostProcessPass().SetLensFlareEnabled(false);
-    SetSunAzimuthElevation(glm::radians(42.0f), glm::radians(40.0f));
+    auto& pp{pipelineManager_.GetPostProcessPass()};
+    pp.SetToneMapOperator(bgl::gpu::ToneMapOperator::AgX);
+    pp.SetExposure(1.06f);
+    pp.SetBloomEnabled(true);
+    pp.SetBloomThreshold(0.68f);
+    pp.SetBloomSoftKnee(0.55f);
+    pp.SetBloomScatter(1.25f);
+    pp.SetBloomIntensity(0.75f);
+    pp.SetSsrEnabled(false);
+    pp.SetGodRaysEnabled(false);
+    pp.SetLensFlareEnabled(false);
+    SetSunAzimuthElevation(glm::radians(44.0f), glm::radians(34.0f));
     SetTimeOfDay(13.5f);
     showBoundingBoxes_ = false;
+    showSelectionBoundingBox_ = false;
 
     prefabs_ = std::make_unique<render::PrefabRegistry>(assetManager_);
     SetupInitialWorld();
@@ -106,6 +112,9 @@ bgl::core::Result<void> MedievalApp::Initialize(const MedievalAppConfig& config)
     if (auto wRes{waterPass_.Initialize(gpuContext_.GetDevicePtr(), gpuContext_.GetSampleCount(), world_.GetTerrain())};
         !wRes) {
         BGL_LOG_WARN("WaterPass disabled: {}", wRes.error());
+    } else {
+        waterPass_.SetEnvironmentCubemap(pipelineManager_.GetEnvironmentCubemapView(),
+                                         pipelineManager_.GetDefaultSampler());
     }
     if (auto oRes{overlay3D_.Initialize(gpuContext_.GetDevicePtr(), gpuContext_.GetSampleCount())}; !oRes) {
         BGL_LOG_WARN("Overlay3D disabled: {}", oRes.error());
@@ -124,6 +133,7 @@ bgl::core::Result<void> MedievalApp::Initialize(const MedievalAppConfig& config)
         world_.timeOfDay = h;
         SetTimeOfDay(h);
     };
+    cb.onTriggerFeast = [this] { (void)world_.TriggerFeast(); };
     cb.onSave = [this] { SaveWorldToDisk(); };
     cb.onLoad = [this] { LoadWorldFromDisk(); };
     cb.onToggleInstantBuild = [this] { world_.instantBuild = !world_.instantBuild; };
@@ -181,6 +191,9 @@ void MedievalApp::PreloadAllPrefabs() {
         {"village_well", "game/assets/models/gebaeude/village_well.glb"},
         {"wooden_bridge", "game/assets/models/gebaeude/wooden_bridge.glb"},
         {"stone_bridge", "game/assets/models/gebaeude/stone_bridge.glb"},
+        {"orchard", "game/assets/models/gebaeude/orchard.glb"},
+        {"sheep_pasture", "game/assets/models/gebaeude/sheep_pasture.glb"},
+        {"fishery", "game/assets/models/gebaeude/fishery.glb"},
         // Crops
         {"wheat_field", "game/assets/models/natur/wheat_field.glb"},
         {"vegetable_patch", "game/assets/models/natur/vegetable_patch.glb"},
@@ -200,6 +213,10 @@ void MedievalApp::PreloadAllPrefabs() {
         {"log_bundle", "game/assets/models/props/log_bundle.glb"},
         {"hammer_tool", "game/assets/models/props/hammer_tool.glb"},
         {"bread_basket", "game/assets/models/props/bread_basket.glb"},
+        {"apple_basket", "game/assets/models/props/apple_basket.glb"},
+        {"cheese_wheel_tray", "game/assets/models/props/cheese_wheel_tray.glb"},
+        {"fish_crate", "game/assets/models/props/fish_crate.glb"},
+        {"pumpkin_crate", "game/assets/models/props/pumpkin_crate.glb"},
         {"axe_tool", "game/assets/models/props/axe_tool.glb"},
         {"scythe_tool", "game/assets/models/props/scythe_tool.glb"},
         {"umbrella_prop", "game/assets/models/props/umbrella_prop.glb"},
@@ -261,10 +278,11 @@ void MedievalApp::RebuildSceneFromWorld() {
     flora_.PopulateValley(*prefabs_, *activeScene_, world_.GetTerrain(), world_.GetNavGrid());
 
     // Pre-register carry props & construction site so PrepareScene uploads all textures upfront
-    for (const char* id : {"construction_site", "crate_goods", "wheelbarrow", "flour_sack", "log_bundle", "hammer_tool",
-                           "bread_basket", "axe_tool", "scythe_tool", "umbrella_prop", "hay_bale", "laundry_line",
-                           "flower_bed_box", "cottage_tile", "manor_house", "stone_bridge", "quarry", "blacksmith",
-                           "charcoal_kiln", "warehouse", "tavern", "market_stall"}) {
+    for (const char* id :
+         {"construction_site", "crate_goods",  "wheelbarrow", "flour_sack",    "log_bundle", "hammer_tool",
+          "bread_basket",      "axe_tool",     "scythe_tool", "umbrella_prop", "hay_bale",   "laundry_line",
+          "flower_bed_box",    "cottage_tile", "manor_house", "stone_bridge",  "quarry",     "blacksmith",
+          "charcoal_kiln",     "warehouse",    "tavern",      "market_stall"}) {
         (void)prefabs_->RegisterInScene(id, *activeScene_);
     }
 
@@ -310,9 +328,9 @@ void MedievalApp::SpawnBuildingVisual(const sim::BuildingEntity& b) {
         if (b.phase == sim::BuildingPhase::Active &&
             (b.typeId == "woodcutter_shed" || b.typeId == "bakery" || b.typeId == "windmill" ||
              b.typeId == "stonemason" || b.typeId == "warehouse")) {
-            const char* stockProp{(b.typeId == "woodcutter_shed")                                 ? "log_bundle"
-                                  : (b.typeId == "bakery" || b.typeId == "windmill")              ? "flour_sack"
-                                                                                                  : "crate_goods"};
+            const char* stockProp{(b.typeId == "woodcutter_shed")                    ? "log_bundle"
+                                  : (b.typeId == "bakery" || b.typeId == "windmill") ? "flour_sack"
+                                                                                     : "crate_goods"};
             if (auto st{prefabs_->InstantiatePrefab(stockProp, *activeScene_, glm::vec3{0.0f}, 0.0f, 0.0f)};
                 st && st->rootNode) {
                 auto& roots{activeScene_->rootNodes};
@@ -398,7 +416,8 @@ void MedievalApp::SyncSceneVisuals(float dt) {
             SpawnBuildingVisual(b);
             sceneTopologyChanged = true;
         } else {
-            const bool buildingAnimates{b.bounceTimer > 0.0f || !b.rotatingNodeName.empty() ||
+            const bool buildingAnimates{b.phase == sim::BuildingPhase::Constructing || b.bounceTimer > 0.0f ||
+                                        !b.rotatingNodeName.empty() ||
                                         (b.phase == sim::BuildingPhase::Active &&
                                          (b.typeId == "wheat_field" || b.typeId == "vegetable_patch"))};
             if (buildingAnimates) {
@@ -431,7 +450,7 @@ void MedievalApp::SyncSceneVisuals(float dt) {
                                        : (a.kind == sim::AnimalKind::Pig)   ? "pig"
                                                                             : "sheep"};
             if (auto inst{prefabs_->InstantiatePrefab(pId, *activeScene_, a.position, a.yawRad, 1.0f, pId)}; inst) {
-                actorAnims_.RegisterAnimal(a.id, pId, std::move(*inst));
+                actorAnims_.RegisterAnimal(a.id, pId, std::move(*inst), &*prefabs_);
                 syncedAnimals_[a.id] = true;
                 sceneTopologyChanged = true;
             }
@@ -451,7 +470,7 @@ void MedievalApp::SyncSceneVisuals(float dt) {
                 b.typeId == "blacksmith" || b.typeId == "charcoal_kiln") {
                 if (auto it{buildingNodes_.find(b.id)}; it != buildingNodes_.end()) {
                     if (auto anchor{render::PrefabRegistry::FindNodeByName(it->second, "SmokeAnchor")}) {
-                        flora_.EmitSmokeBurst(glm::vec3{anchor->worldTransform[3]}, scaledDt);
+                        flora_.EmitSmokeBurst(glm::vec3{anchor->worldTransform[3]}, scaledDt, b.id);
                     }
                 }
             }
@@ -465,8 +484,44 @@ void MedievalApp::SyncSceneVisuals(float dt) {
             const float wy{sim::TerrainWorld::kWaterLevel + 0.4f};
             flora_.EmitMorningMist({-4.0f, wy, sim::RiverCenterZ(-4.0f)}, scaledDt);
         }
+        if (world_.timeOfDay >= 17.5f || world_.timeOfDay <= 5.5f) {
+            const float wy{sim::TerrainWorld::kWaterLevel + 0.5f};
+            flora_.EmitFireflies({-2.0f, wy, sim::RiverCenterZ(-2.0f)}, dt);
+        }
         if (world_.weather == sim::WeatherKind::Rain) {
             flora_.EmitRainDrops(camera_.GetTarget(), dt);
+        }
+        for (const auto& v : world_.GetVillagers()) {
+            if (v.state == sim::VillagerState::WalkToPickup || v.state == sim::VillagerState::WalkToDropoff) {
+                world_.GetTerrain().AccumulateDesireHeat(v.position.x, v.position.z, scaledDt * 0.045f);
+            }
+        }
+        for (const auto& pop : world_.ConsumeProductionPopups()) {
+            flora_.EmitFireflies(pop.worldPos, 0.25f);
+        }
+        if (world_.IsFeastActive()) {
+            flora_.EmitFireflies({0.0f, world_.GetTerrain().HeightAt(0.0f, 0.0f) + 1.5f, 0.0f}, dt * 3.0f);
+        }
+        desireFlushAccum_ += dt;
+        if (desireFlushAccum_ >= 4.0f) {
+            desireFlushAccum_ = 0.0f;
+            world_.GetTerrain().FlushDesireWearToSplat();
+        }
+    }
+
+    // Dynamic evening lantern scaling (disable point lights during bright daytime)
+    {
+        float eveningFactor{0.0f};
+        if (world_.timeOfDay >= 17.0f) {
+            eveningFactor = std::clamp((world_.timeOfDay - 17.0f) / 2.0f, 0.0f, 1.0f);
+        } else if (world_.timeOfDay <= 7.0f) {
+            eveningFactor = std::clamp((7.0f - world_.timeOfDay) / 2.0f, 0.0f, 1.0f);
+        }
+        for (auto& pl : activeScene_->lights) {
+            if (pl.name == "lantern_light") {
+                pl.intensity = 4.5f * eveningFactor;
+                pl.range = eveningFactor > 0.01f ? 10.0f : 0.001f;
+            }
         }
     }
 
@@ -489,11 +544,6 @@ void MedievalApp::HandleToolInteraction(const sim::RtsInputState& in) {
         return;
     }
 
-    const float w{std::max(1.0f, static_cast<float>(gpuContext_.GetWidth()))};
-    const float h{std::max(1.0f, static_cast<float>(gpuContext_.GetHeight()))};
-    const bgl::core::Ray ray{camera_.ScreenPointToRay(in.mouseScreenPx.x, in.mouseScreenPx.y, w, h)};
-    const auto hitTerrain{sim::IntersectRayTerrain(ray, world_.GetTerrain())};
-
     if (in.rotateBuildingPressed) {
         world_.buildRotDeg = std::fmod(world_.buildRotDeg + 90.0f, 360.0f);
     }
@@ -501,6 +551,8 @@ void MedievalApp::HandleToolInteraction(const sim::RtsInputState& in) {
     if (in.rmbClicked && world_.tool != sim::BuildToolKind::Select) {
         world_.tool = sim::BuildToolKind::Select;
         roadDragStart_.reset();
+        lastRoadPreviewStart_.reset();
+        lastRoadPreviewEnd_.reset();
         roadPreviewPath_.clear();
         if (ghostNode_)
             ghostNode_->scale = glm::vec3{0.0f};
@@ -511,6 +563,9 @@ void MedievalApp::HandleToolInteraction(const sim::RtsInputState& in) {
         if (ghostNode_)
             ghostNode_->scale = glm::vec3{0.0f};
         if (in.lmbClicked) {
+            const float w{std::max(1.0f, static_cast<float>(gpuContext_.GetWidth()))};
+            const float h{std::max(1.0f, static_cast<float>(gpuContext_.GetHeight()))};
+            const bgl::core::Ray ray{camera_.ScreenPointToRay(in.mouseScreenPx.x, in.mouseScreenPx.y, w, h)};
             if (auto vId{sim::IntersectRayVillager(ray, world_.GetVillagers())}; vId) {
                 world_.selectedVillagerId = vId;
                 world_.selectedBuildingId.reset();
@@ -534,6 +589,10 @@ void MedievalApp::HandleToolInteraction(const sim::RtsInputState& in) {
         return;
     }
 
+    const float w{std::max(1.0f, static_cast<float>(gpuContext_.GetWidth()))};
+    const float h{std::max(1.0f, static_cast<float>(gpuContext_.GetHeight()))};
+    const bgl::core::Ray ray{camera_.ScreenPointToRay(in.mouseScreenPx.x, in.mouseScreenPx.y, w, h)};
+    const auto hitTerrain{sim::IntersectRayTerrain(ray, world_.GetTerrain())};
     if (!hitTerrain)
         return;
     hoverGrid_ = sim::NavGrid::WorldToGrid(hitTerrain->x, hitTerrain->z);
@@ -556,10 +615,14 @@ void MedievalApp::HandleToolInteraction(const sim::RtsInputState& in) {
             if (!roadDragStart_) {
                 roadDragStart_ = hoverGrid_;
             }
-            if (auto path{world_.GetNavGrid().FindPath(*roadDragStart_, hoverGrid_)}; path) {
-                roadPreviewPath_ = std::move(*path);
-            } else {
-                roadPreviewPath_ = {*roadDragStart_, hoverGrid_};
+            if (lastRoadPreviewStart_ != roadDragStart_ || lastRoadPreviewEnd_ != hoverGrid_) {
+                lastRoadPreviewStart_ = roadDragStart_;
+                lastRoadPreviewEnd_ = hoverGrid_;
+                if (auto path{world_.GetNavGrid().FindPath(*roadDragStart_, hoverGrid_)}; path) {
+                    roadPreviewPath_ = std::move(*path);
+                } else {
+                    roadPreviewPath_ = {*roadDragStart_, hoverGrid_};
+                }
             }
         } else if (roadDragStart_) {
             const bool cobble{world_.tool == sim::BuildToolKind::RoadCobble};
@@ -572,6 +635,8 @@ void MedievalApp::HandleToolInteraction(const sim::RtsInputState& in) {
                 world_.PaintRoadLine(roadPreviewPath_[0], roadPreviewPath_[0], cobble);
             }
             roadDragStart_.reset();
+            lastRoadPreviewStart_.reset();
+            lastRoadPreviewEnd_.reset();
             roadPreviewPath_.clear();
         }
         return;
@@ -870,7 +935,12 @@ void MedievalApp::PollInput(sim::RtsInputState& outInput) {
                     hud_.TogglePhotoMode();
                 else if (sym == SDLK_x)
                     world_.tool = sim::BuildToolKind::Demolish;
-                else if (sym == SDLK_F5)
+                else if (sym == SDLK_f) {
+                    world_.followVillager = !world_.followVillager;
+                    if (world_.followVillager && !world_.selectedVillagerId && !world_.GetVillagers().empty()) {
+                        world_.selectedVillagerId = world_.GetVillagers().front().id;
+                    }
+                } else if (sym == SDLK_F5)
                     SaveWorldToDisk();
                 else if (sym == SDLK_F9)
                     LoadWorldFromDisk();
@@ -909,6 +979,40 @@ void MedievalApp::PollInput(sim::RtsInputState& outInput) {
             outInput.rotateAxis += 1.0f;
         outInput.fastPan = (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]) != 0;
     }
+
+    // PS5 DualSense / Gamepad polling (single poll per frame)
+    gamepad_.Update(0.016f);
+    const auto& pad{gamepad_.GetState()};
+    if (pad.connected) {
+        outInput.moveAxes.x += pad.smoothedMove.x;
+        outInput.moveAxes.y -= pad.smoothedMove.y;
+        outInput.rotateAxis -= pad.smoothedLook.x * 1.4f;
+        pitchOffsetDeg_ = std::clamp(pitchOffsetDeg_ + pad.smoothedLook.y * 0.9f, -18.0f, 18.0f);
+        outInput.wheelDelta += (pad.rightTrigger - pad.leftTrigger) * 1.6f;
+        if (pad.buttonA && !prevPadState_.buttonA) {
+            outInput.lmbClicked = true;
+            gamepad_.Rumble(0.18f, 0.35f, 45);
+        }
+        if (pad.buttonB && !prevPadState_.buttonB)
+            outInput.rmbClicked = true;
+        if (pad.buttonX && !prevPadState_.buttonX)
+            outInput.rotateBuildingPressed = true;
+        if (pad.buttonY && !prevPadState_.buttonY)
+            outInput.buildMenuPressed = true;
+        if (pad.buttonStart && !prevPadState_.buttonStart)
+            outInput.pausePressed = true;
+        if (pad.leftStickBtn && !prevPadState_.leftStickBtn) {
+            world_.followVillager = !world_.followVillager;
+            if (world_.followVillager && !world_.selectedVillagerId && !world_.GetVillagers().empty()) {
+                world_.selectedVillagerId = world_.GetVillagers().front().id;
+            }
+        }
+        if (pad.dpadUp && !prevPadState_.dpadUp)
+            world_.gameSpeed = std::min<uint8_t>(3, world_.gameSpeed + 1);
+        if (pad.dpadDown && !prevPadState_.dpadDown)
+            world_.gameSpeed = (world_.gameSpeed > 0) ? (world_.gameSpeed - 1) : 0;
+    }
+    prevPadState_ = pad;
 }
 
 void MedievalApp::UpdateRtsCamera(float dt, const sim::RtsInputState& in) {
@@ -917,10 +1021,27 @@ void MedievalApp::UpdateRtsCamera(float dt, const sim::RtsInputState& in) {
     if (in.rmbDown || in.mmbDown) {
         targetYaw_ -= in.mouseDeltaPx.x * 0.0055f;
         if (in.mmbDown) {
-            pitchOffsetDeg_ = std::clamp(pitchOffsetDeg_ + in.mouseDeltaPx.y * 0.12f, -12.0f, 12.0f);
+            pitchOffsetDeg_ = std::clamp(pitchOffsetDeg_ + in.mouseDeltaPx.y * 0.12f, -18.0f, 18.0f);
         }
     }
-    targetDistance_ = std::clamp(targetDistance_ - in.wheelDelta * 2.4f, 10.0f, 52.0f);
+    if (std::abs(in.wheelDelta) > 1e-4f) {
+        targetDistance_ = std::clamp(targetDistance_ * std::exp(-in.wheelDelta * 0.14f), 4.2f, 56.0f);
+    }
+
+    float followTargetYOffset{0.0f};
+    if (world_.followVillager && world_.selectedVillagerId) {
+        for (const auto& v : world_.GetVillagers()) {
+            if (v.id == *world_.selectedVillagerId) {
+                const float desiredYaw{v.yawRad + 3.14159265f};
+                float diff{std::fmod(desiredYaw - targetYaw_ + 3.14159265f, 6.2831853f) - 3.14159265f};
+                if (diff < -3.14159265f)
+                    diff += 6.2831853f;
+                targetYaw_ += diff * std::clamp(dt * 3.5f, 0.0f, 1.0f);
+                followTargetYOffset = 1.35f;
+                break;
+            }
+        }
+    }
 
     const glm::vec3 fwd{-std::sin(targetYaw_), 0.0f, -std::cos(targetYaw_)};
     const glm::vec3 right{std::cos(targetYaw_), 0.0f, -std::sin(targetYaw_)};
@@ -933,9 +1054,12 @@ void MedievalApp::UpdateRtsCamera(float dt, const sim::RtsInputState& in) {
     const float alpha{1.0f - std::exp(-12.0f * dt)};
     smoothDistance_ = glm::mix(smoothDistance_, targetDistance_, alpha);
     smoothYaw_ = glm::mix(smoothYaw_, targetYaw_, alpha);
-    const float tZoom{(smoothDistance_ - 10.0f) / (52.0f - 10.0f)};
-    const float pitchRad{glm::radians(std::clamp(glm::mix(26.0f, 56.0f, tZoom) + pitchOffsetDeg_, 18.0f, 68.0f))};
-    const glm::vec3 target3D{targetXZ_.x, world_.GetTerrain().HeightAt(targetXZ_.x, targetXZ_.y), targetXZ_.y};
+    const float tZoom{(smoothDistance_ - 4.2f) / (56.0f - 4.2f)};
+    const float basePitch{glm::radians(std::clamp(glm::mix(14.0f, 56.0f, tZoom) + pitchOffsetDeg_, 10.0f, 68.0f))};
+    const float minSafePitch{std::asin(std::clamp(1.1f / std::max(1.5f, smoothDistance_), 0.05f, 0.85f))};
+    const float pitchRad{std::max(basePitch, minSafePitch)};
+    const glm::vec3 target3D{targetXZ_.x, world_.GetTerrain().HeightAt(targetXZ_.x, targetXZ_.y) + followTargetYOffset,
+                             targetXZ_.y};
 
     camera_.SetMode(bgl::core::CameraMode::Orbit);
     camera_.SetTarget(target3D);

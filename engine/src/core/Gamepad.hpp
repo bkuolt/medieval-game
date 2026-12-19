@@ -32,6 +32,15 @@ struct GamepadState {
     bool buttonB{false};          // Back
     bool buttonX{false};          // Focus
     bool buttonY{false};          // Bounding-Box Toggle
+    bool leftShoulder{false};     // L1
+    bool rightShoulder{false};    // R1
+    bool buttonStart{false};      // Options / Pause
+    bool leftStickBtn{false};     // L3
+    bool rightStickBtn{false};    // R3
+    bool dpadUp{false};
+    bool dpadDown{false};
+    bool dpadLeft{false};
+    bool dpadRight{false};
     bool connected{false};
     bool isDualSense{false}; // PS5 DualSense / DualSense Edge controller
     std::string deviceName{"None"};

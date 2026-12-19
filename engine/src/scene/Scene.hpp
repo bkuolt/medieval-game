@@ -268,6 +268,14 @@ public:
 
     /// Optional per-instance local transforms parsed from EXT_mesh_gpu_instancing.
     std::vector<glm::mat4> instanceTransforms{};
+    /// Optional per-instance custom data (RGB = linear tint [0.85..1.15], A = wind phase [0..6.28]).
+    std::vector<glm::vec4> instanceCustomData{};
+    /// Cached world-space AABBs per instance (updated in SceneNode::UpdateTransforms).
+    std::vector<core::AABB> cachedWorldInstanceAABBs{};
+
+    [[nodiscard]] bool IsZeroScale() const noexcept {
+        return std::abs(scale.x) <= 1e-6f || std::abs(scale.y) <= 1e-6f || std::abs(scale.z) <= 1e-6f;
+    }
 
     /// Shared mesh resource if instantiated from glTF meshes
     std::shared_ptr<Mesh> mesh{nullptr};

@@ -367,6 +367,7 @@ void SettlementWorld::PaintRoadLine(glm::ivec2 from, glm::ivec2 to, bool cobble)
     int y0{std::clamp(from.y, 0, NavGrid::kDim - 1)};
     const int x1{std::clamp(to.x, 0, NavGrid::kDim - 1)};
     const int y1{std::clamp(to.y, 0, NavGrid::kDim - 1)};
+    terrain_.CarveRoadRamp(x0, y0, x1, y1, 2.2f);
 
     const int dx{std::abs(x1 - x0)};
     const int dy{-std::abs(y1 - y0)};
@@ -420,19 +421,22 @@ void SettlementWorld::UpdatePopulationAndConsumption(float simDt) {
     consumptionTimer_ += simDt;
     if (consumptionTimer_ >= 25.0f) {
         consumptionTimer_ -= 25.0f;
-        if (resources_.totals[static_cast<size_t>(ItemKind::Bread)] > 0) {
-            resources_.totals[static_cast<size_t>(ItemKind::Bread)] -= 1;
-        }
-        if (resources_.totals[static_cast<size_t>(ItemKind::Apples)] > 0) {
-            resources_.totals[static_cast<size_t>(ItemKind::Apples)] -= 1;
+        for (ItemKind k : {ItemKind::Bread, ItemKind::Apples, ItemKind::Vegetables, ItemKind::Cheese, ItemKind::Fish}) {
+            if (resources_.totals[static_cast<size_t>(k)] > 0) {
+                resources_.totals[static_cast<size_t>(k)] -= 1;
+            }
         }
         if (villagers_.size() < popCap_ && happiness01_ >= 0.65f) {
             const VillagerRole nextRole{static_cast<VillagerRole>(villagers_.size() % 4)};
             SpawnVillager(nextRole, {0.0f, terrain_.HeightAt(0.0f, 3.0f), 3.0f}, 0);
         }
+        ++uiStateVersion_;
     }
 
     happiness01_ = Economy::ComputeHappiness(buildings_, defs_, resources_);
+    if (feastTimerSec_ > 0.0f) {
+        happiness01_ = std::min(1.0f, happiness01_ + 0.25f);
+    }
 }
 
 void SettlementWorld::UpdateQuests() {
@@ -488,12 +492,50 @@ void SettlementWorld::Step(float rawDt) {
     }
     const float simDt{rawDt * static_cast<float>(gameSpeed)};
 
+    if (feastTimerSec_ > 0.0f) {
+        feastTimerSec_ = std::max(0.0f, feastTimerSec_ - simDt);
+    }
+    if (feastCooldownSec_ > 0.0f) {
+        feastCooldownSec_ = std::max(0.0f, feastCooldownSec_ - simDt);
+    }
+
     const bool hasTools{resources_.Get(ItemKind::Tools) > 0};
+    const size_t prevPopups{popupEvents_.size()};
+    const size_t prevComp{completedBuildingEvents_.size()};
     Economy::Step(simDt, buildings_, defs_, resources_, happiness01_, hasTools, completedBuildingEvents_, audioEvents_,
-                  breadProducedTotal_, toolsProducedTotal_);
+                  popupEvents_, breadProducedTotal_, toolsProducedTotal_);
     Logistics::Step(simDt, villagers_, animals_, buildings_, defs_, navGrid_, terrain_, timeOfDay);
     UpdatePopulationAndConsumption(simDt);
     UpdateQuests();
+
+    uiSyncAccum_ += rawDt;
+    if (popupEvents_.size() != prevPopups || completedBuildingEvents_.size() != prevComp || uiSyncAccum_ >= 0.25f) {
+        uiSyncAccum_ = 0.0f;
+        ++uiStateVersion_;
+    }
+}
+
+bool SettlementWorld::TriggerFeast() {
+    if (feastTimerSec_ > 0.0f || feastCooldownSec_ > 0.0f) {
+        return false;
+    }
+    if (Economy::CountFoodVarieties(resources_) < 5u) {
+        return false;
+    }
+    for (ItemKind k : {ItemKind::Bread, ItemKind::Apples, ItemKind::Vegetables, ItemKind::Cheese, ItemKind::Fish}) {
+        resources_.totals[static_cast<size_t>(k)] -= 1;
+    }
+    feastTimerSec_ = 20.0f;
+    feastCooldownSec_ = 45.0f;
+    ++uiStateVersion_;
+    audioEvents_.push_back(AudioEvent{
+        .kind = AudioEvent::Kind::PlaySfx3D,
+        .soundId = "feast_bell",
+        .worldPos = {0.0f, terrain_.HeightAt(0.0f, 0.0f) + 2.0f, 0.0f},
+        .volume = 0.9f,
+        .loop = false,
+    });
+    return true;
 }
 
 UiSnapshot SettlementWorld::BuildUiSnapshot(float fps, float frameMs, uint32_t drawCalls, uint32_t tris) const {
@@ -507,6 +549,11 @@ UiSnapshot SettlementWorld::BuildUiSnapshot(float fps, float frameMs, uint32_t d
     snap.popTotal = static_cast<uint32_t>(villagers_.size());
     snap.popCap = popCap_;
     snap.happiness01 = happiness01_;
+    snap.foodVarietyCount = Economy::CountFoodVarieties(resources_);
+    snap.feastActive = feastTimerSec_ > 0.0f;
+    snap.feastTimerSec = feastTimerSec_;
+    snap.feastCooldownSec = feastCooldownSec_;
+    snap.uiStateVersion = uiStateVersion_;
     snap.resources = resources_;
     snap.tool = tool;
     snap.buildTypeId = activeBuildTypeId;
@@ -598,6 +645,12 @@ std::vector<uint32_t> SettlementWorld::ConsumeCompletedBuildings() {
 std::vector<uint32_t> SettlementWorld::ConsumeDemolishedBuildings() {
     auto out{std::move(demolishedBuildingEvents_)};
     demolishedBuildingEvents_.clear();
+    return out;
+}
+
+std::vector<ProductionPopupEvent> SettlementWorld::ConsumeProductionPopups() {
+    auto out{std::move(popupEvents_)};
+    popupEvents_.clear();
     return out;
 }
 
@@ -699,11 +752,17 @@ bgl::core::Result<void> SettlementWorld::DeserializeJson(std::string_view jsonTe
                         b.phase = active ? BuildingPhase::Active : BuildingPhase::Constructing;
                         b.paused = jb.value("paused", false);
                         b.workersAssigned = jb.value("workers", b.workersRequired);
-                        if (jb.contains("inputs") && jb["inputs"].is_array() && jb["inputs"].size() == kItemCount) {
-                            b.inputs = jb["inputs"].get<std::array<uint32_t, kItemCount>>();
+                        if (jb.contains("inputs") && jb["inputs"].is_array() && jb["inputs"].size() <= kItemCount) {
+                            const auto& arr{jb["inputs"]};
+                            for (size_t k{0}; k < arr.size(); ++k) {
+                                b.inputs[k] = arr[k].get<uint32_t>();
+                            }
                         }
-                        if (jb.contains("outputs") && jb["outputs"].is_array() && jb["outputs"].size() == kItemCount) {
-                            b.outputs = jb["outputs"].get<std::array<uint32_t, kItemCount>>();
+                        if (jb.contains("outputs") && jb["outputs"].is_array() && jb["outputs"].size() <= kItemCount) {
+                            const auto& arr{jb["outputs"]};
+                            for (size_t k{0}; k < arr.size(); ++k) {
+                                b.outputs[k] = arr[k].get<uint32_t>();
+                            }
                         }
                         break;
                     }

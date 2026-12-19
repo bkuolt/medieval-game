@@ -52,8 +52,6 @@ public:
 private:
     struct ChunkMesh {
         bgl::rhi::UniqueBuffer vertexBuffer{};
-        bgl::rhi::UniqueBuffer indexBuffer{};
-        uint32_t indexCount{0};
         bgl::core::AABB bounds{};
     };
 
@@ -63,7 +61,7 @@ private:
     };
 
     bgl::core::Result<LayerTexture> LoadPngTexture(const char* relativePath, const char* label);
-    void BuildChunkMeshes(const sim::TerrainWorld& terrain);
+    void BuildChunkMeshes(const sim::TerrainWorld& terrain, uint16_t dirtyMask);
 
     bgl::rhi::Device* device_{nullptr};
     bgl::rhi::UniqueShader shader_{};
@@ -81,6 +79,8 @@ private:
     LayerTexture cobbleTex_{};
     LayerTexture rockTex_{};
 
+    bgl::rhi::UniqueBuffer sharedIndexBuffer_{};
+    uint32_t sharedIndexCount_{0};
     std::vector<ChunkMesh> chunks_{};
 };
 

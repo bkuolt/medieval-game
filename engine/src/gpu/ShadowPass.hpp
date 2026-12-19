@@ -75,7 +75,8 @@ public:
      * @brief Records directional shadow map depth pre-pass (cached for static scenes).
      */
     void Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const glm::vec3& lightDir,
-                const scene::Quadtree* spatialIndex = nullptr, uint64_t skinFrameId = 0);
+                const scene::Quadtree* spatialIndex = nullptr, uint64_t skinFrameId = 0, float windStrength = 0.0f,
+                float windTimeSec = 0.0f);
 
     [[nodiscard]] rhi::TextureViewHandle GetShadowMapView() const noexcept { return shadowTextureView_.Get(); }
     [[nodiscard]] rhi::SamplerHandle GetShadowSampler() const noexcept { return shadowSampler_.Get(); }
@@ -124,6 +125,7 @@ private:
     const scene::Scene* lastScene_{nullptr};
     uint64_t lastTransformVersion_{std::numeric_limits<uint64_t>::max()};
     glm::vec3 lastLightDir_{0.0f};
+    float lastWindTime_{0.0f};
 };
 
 } // namespace bgl::gpu

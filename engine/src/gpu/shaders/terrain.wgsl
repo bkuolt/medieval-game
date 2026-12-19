@@ -73,7 +73,14 @@ fn fs_terrain(in : TerrainVsOut) -> @location(0) vec4<f32> {
     let cCobble = textureSample(cobbleTex, terrainSampler, tileUv * 1.15).rgb;
     let r0 = textureSample(rockTex, terrainSampler, tileUv * 0.75).rgb;
     let r1 = textureSample(rockTex, terrainSampler, rotUv * 0.85).rgb;
-    let cRock = mix(r0, r1, 0.45);
+    let cRockFlat = mix(r0, r1, 0.45);
+    // Triplanar cliff projection eliminates UV stretching on steep quarry & hillside walls
+    let triW = pow(abs(in.worldNormal), vec3<f32>(4.0));
+    let triNorm = triW / max(triW.x + triW.y + triW.z, 1e-4);
+    let rX = textureSample(rockTex, terrainSampler, in.worldPos.zy * 0.22).rgb;
+    let rZ = textureSample(rockTex, terrainSampler, in.worldPos.xy * 0.22).rgb;
+    let cRockTri = rX * triNorm.x + cRockFlat * triNorm.y + rZ * triNorm.z;
+    let cRock = mix(cRockFlat, cRockTri, smoothstep(0.90, 0.68, in.worldNormal.y));
 
     var albedo = cGrass * w.r + cDirt * w.g + cCobble * w.b + cRock * w.a;
 
@@ -96,15 +103,34 @@ fn fs_terrain(in : TerrainVsOut) -> @location(0) vec4<f32> {
     let bankAo = mix(0.74, 1.0, smoothstep(-0.9, 0.20, in.worldPos.y));
     let contactAo = textureSample(contactAoTex, terrainSampler, in.splatUv).r;
 
-    // Directional sun + PCF shadow
+    // Directional sun + 9-Tap Tent PCF shadow with slope-scaled normal offset
     let sunDir = normalize(terrainUbo.sunDirRain.xyz);
     let ndotl = max(dot(in.worldNormal, sunDir), 0.0);
-    let sClip = terrainUbo.lightViewProj * vec4<f32>(in.worldPos + in.worldNormal * 0.05, 1.0);
-    let sNdc = sClip.xyz / sClip.w;
-    let sUv = vec2<f32>(sNdc.x * 0.5 + 0.5, 0.5 - sNdc.y * 0.5);
-    let shadow = textureSampleCompareLevel(shadowMap, shadowSampler, sUv, sNdc.z - 0.001);
-    let inShadowBounds = step(0.0, sUv.x) * step(sUv.x, 1.0) * step(0.0, sUv.y) * step(sUv.y, 1.0) * step(sNdc.z, 1.0);
-    let litShadow = mix(1.0, shadow, inShadowBounds);
+    let normalOffset = in.worldNormal * (0.035 + 0.085 * (1.0 - ndotl));
+    let sClip = terrainUbo.lightViewProj * vec4<f32>(in.worldPos + normalOffset, 1.0);
+    var litShadow = 1.0;
+    if (abs(sClip.w) > 1e-6) {
+        let sNdc = sClip.xyz / sClip.w;
+        let sUv = vec2<f32>(sNdc.x * 0.5 + 0.5, 0.5 - sNdc.y * 0.5);
+        if (sUv.x >= 0.0 && sUv.x <= 1.0 && sUv.y >= 0.0 && sUv.y <= 1.0 && sNdc.z >= 0.0 && sNdc.z <= 1.0) {
+            let texel = 1.0 / 2048.0;
+            let slopeBias = 0.00045 + 0.0011 * (1.0 - ndotl);
+            let cmpZ = sNdc.z - slopeBias;
+            var sum = 0.0;
+            sum += textureSampleCompareLevel(shadowMap, shadowSampler, sUv + vec2<f32>(-texel, -texel), cmpZ) * 1.0;
+            sum += textureSampleCompareLevel(shadowMap, shadowSampler, sUv + vec2<f32>(0.0, -texel), cmpZ) * 2.0;
+            sum += textureSampleCompareLevel(shadowMap, shadowSampler, sUv + vec2<f32>(texel, -texel), cmpZ) * 1.0;
+            sum += textureSampleCompareLevel(shadowMap, shadowSampler, sUv + vec2<f32>(-texel, 0.0), cmpZ) * 2.0;
+            sum += textureSampleCompareLevel(shadowMap, shadowSampler, sUv, cmpZ) * 4.0;
+            sum += textureSampleCompareLevel(shadowMap, shadowSampler, sUv + vec2<f32>(texel, 0.0), cmpZ) * 2.0;
+            sum += textureSampleCompareLevel(shadowMap, shadowSampler, sUv + vec2<f32>(-texel, texel), cmpZ) * 1.0;
+            sum += textureSampleCompareLevel(shadowMap, shadowSampler, sUv + vec2<f32>(0.0, texel), cmpZ) * 2.0;
+            sum += textureSampleCompareLevel(shadowMap, shadowSampler, sUv + vec2<f32>(texel, texel), cmpZ) * 1.0;
+            let edgeDist = min(min(sUv.x, 1.0 - sUv.x), min(sUv.y, 1.0 - sUv.y));
+            let edgeFade = smoothstep(0.0, 0.035, edgeDist);
+            litShadow = mix(1.0, sum * (1.0 / 16.0), edgeFade);
+        }
+    }
 
     var color = albedo * relief * bankAo * contactAo *
                     (vec3<f32>(0.30, 0.34, 0.39) + vec3<f32>(1.22, 1.12, 0.94) * ndotl * litShadow)

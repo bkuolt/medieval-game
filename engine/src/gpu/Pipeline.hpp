@@ -512,6 +512,9 @@ public:
     [[nodiscard]] rhi::TextureHandle GetOpaqueColorCopyTexture() const noexcept {
         return opaqueColorCopyTexture_.Get();
     }
+    [[nodiscard]] rhi::TextureViewHandle GetOpaqueColorCopyView() const noexcept { return opaqueColorCopyView_.Get(); }
+    void SetOpaqueSnapshotEnabled(bool enabled) noexcept { opaqueSnapshotEnabled_ = enabled; }
+    [[nodiscard]] bool IsOpaqueSnapshotEnabled() const noexcept { return opaqueSnapshotEnabled_; }
     [[nodiscard]] uint32_t GetOpaqueCopyWidth() const noexcept { return opaqueCopyWidth_; }
     [[nodiscard]] uint32_t GetOpaqueCopyHeight() const noexcept { return opaqueCopyHeight_; }
     [[nodiscard]] bool HasTransparentItems() const noexcept {
@@ -743,6 +746,7 @@ private:
 
     TextureHandle opaqueColorCopyTexture_{};
     TextureViewHandle opaqueColorCopyView_{};
+    bool opaqueSnapshotEnabled_{false};
     std::array<TextureViewHandle, 5> opaqueCopyMipViews_{};
     std::array<BindGroupHandle, 4> opaqueCopyMipBindGroups_{};
     uint32_t opaqueCopyWidth_{0};

@@ -220,6 +220,9 @@ void UiContext::EmitNodeSelf(const UiNode& node) {
     case UiNodeKind::Label:
         EmitLabelNode(node, dimmed);
         break;
+    case UiNodeKind::Image:
+        EmitImageNode(node, dimmed);
+        break;
     case UiNodeKind::Separator:
         EmitSeparatorNode(node);
         break;

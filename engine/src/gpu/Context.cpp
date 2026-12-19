@@ -320,7 +320,7 @@ rhi::RenderPassEncoder Context::OpenTransparentPass() {
                 .view = depthView_.Get(),
                 .depthLoadOp = rhi::LoadOp::Load,
                 .depthStoreOp = rhi::StoreOp::Store,
-                .depthReadOnly = false,
+                .depthReadOnly = true,
             },
     });
 }

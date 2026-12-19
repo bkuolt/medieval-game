@@ -44,6 +44,9 @@ public:
     [[nodiscard]] std::vector<AudioEvent> ConsumeAudioEvents();
     [[nodiscard]] std::vector<uint32_t> ConsumeCompletedBuildings();
     [[nodiscard]] std::vector<uint32_t> ConsumeDemolishedBuildings();
+    [[nodiscard]] std::vector<ProductionPopupEvent> ConsumeProductionPopups();
+    bool TriggerFeast();
+    [[nodiscard]] bool IsFeastActive() const noexcept { return feastTimerSec_ > 0.0f; }
 
     [[nodiscard]] std::string SerializeJson() const;
     bgl::core::Result<void> DeserializeJson(std::string_view jsonText);
@@ -95,11 +98,16 @@ private:
     std::vector<AudioEvent> audioEvents_{};
     std::vector<uint32_t> completedBuildingEvents_{};
     std::vector<uint32_t> demolishedBuildingEvents_{};
+    std::vector<ProductionPopupEvent> popupEvents_{};
 
     uint32_t nextEntityId_{1};
     uint32_t popCap_{4};
     float happiness01_{0.85f};
     float consumptionTimer_{0.0f};
+    float feastTimerSec_{0.0f};
+    float feastCooldownSec_{0.0f};
+    uint64_t uiStateVersion_{1};
+    float uiSyncAccum_{0.0f};
     uint32_t breadProducedTotal_{0};
     uint32_t toolsProducedTotal_{0};
     std::array<QuestInfo, 4> quests_{};

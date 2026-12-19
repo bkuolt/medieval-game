@@ -329,13 +329,16 @@ core::Result<void> UiContext::Initialize(rhi::Device* device, rhi::Format surfac
     uniformBuffer_ = std::move(*ubRes);
     core::MemoryTracker::Instance().TrackBufferAlloc(sizeof(UiUniformData));
 
-    const std::array<rhi::BindGroupLayoutEntry, 5> bglEntries{
+    const std::array<rhi::BindGroupLayoutEntry, 7> bglEntries{
         rhi::BindGroupLayoutEntry::UniformBuffer(0, rhi::ShaderStage::VertexFragment, false, sizeof(UiUniformData)),
         rhi::BindGroupLayoutEntry::Sampler(1, rhi::ShaderStage::Fragment, rhi::SamplerBindingType::Filtering),
         rhi::BindGroupLayoutEntry::Texture(2, rhi::ShaderStage::Fragment, rhi::TextureSampleType::Float,
                                            rhi::TextureViewDimension::View2D),
         rhi::BindGroupLayoutEntry::Sampler(3, rhi::ShaderStage::Fragment, rhi::SamplerBindingType::Filtering),
         rhi::BindGroupLayoutEntry::Texture(4, rhi::ShaderStage::Fragment, rhi::TextureSampleType::Float,
+                                           rhi::TextureViewDimension::View2D),
+        rhi::BindGroupLayoutEntry::Sampler(5, rhi::ShaderStage::Fragment, rhi::SamplerBindingType::Filtering),
+        rhi::BindGroupLayoutEntry::Texture(6, rhi::ShaderStage::Fragment, rhi::TextureSampleType::Float,
                                            rhi::TextureViewDimension::View2D),
     };
     auto bglRes{device_->CreateBindGroupLayout({
@@ -428,6 +431,41 @@ core::Result<void> UiContext::Initialize(rhi::Device* device, rhi::Format surfac
         return std::unexpected("Failed to create UiContext backdrop fallback resources");
     }
 
+    auto iconSampRes{device_->CreateSampler({
+        .label = "RetainedUI_IconSampler",
+        .addressModeU = rhi::AddressMode::ClampToEdge,
+        .addressModeV = rhi::AddressMode::ClampToEdge,
+        .addressModeW = rhi::AddressMode::ClampToEdge,
+        .magFilter = rhi::FilterMode::Linear,
+        .minFilter = rhi::FilterMode::Linear,
+        .mipmapFilter = rhi::FilterMode::Linear,
+        .maxAnisotropy = 1,
+    })};
+    auto iconFbTexRes{device_->CreateTexture({
+        .label = "RetainedUI_FallbackIcon",
+        .size = {1, 1, 1},
+        .mipLevelCount = 1,
+        .sampleCount = 1,
+        .dimension = rhi::TextureDimension::Tex2D,
+        .format = rhi::Format::RGBA8Unorm,
+        .usage = rhi::TextureUsage::TextureBinding | rhi::TextureUsage::CopyDst,
+    })};
+    if (iconSampRes && iconFbTexRes) {
+        iconSampler_ = std::move(*iconSampRes);
+        fallbackIconTexture_ = std::move(*iconFbTexRes);
+        const std::array<uint8_t, 4> whitePx{255, 255, 255, 255};
+        device_->WriteTexture(rhi::TextureWriteInfo{.texture = fallbackIconTexture_.Get()},
+                              std::as_bytes(std::span<const uint8_t, 4>{whitePx}),
+                              rhi::TextureDataLayout{.bytesPerRow = 4, .rowsPerImage = 1}, rhi::Extent3D{1, 1, 1});
+        if (auto fbViewRes{device_->CreateTextureView(fallbackIconTexture_.Get())}; fbViewRes) {
+            fallbackIconView_ = std::move(*fbViewRes);
+        }
+    }
+    if (!iconSampler_ || !fallbackIconView_) {
+        Shutdown();
+        return std::unexpected("Failed to create UiContext icon fallback resources");
+    }
+
     RebuildAllFontBindGroups();
     if (fontSlots_.empty() || !fontSlots_[0].bindGroup) {
         Shutdown();
@@ -446,7 +484,7 @@ core::Result<void> UiContext::Initialize(rhi::Device* device, rhi::Format surfac
 
 void UiContext::SyncFontBindGroup(FontSlot& slot) {
     if (!device_ || !device_->IsValid() || !bindGroupLayout_ || !uniformBuffer_ || !backdropSampler_ ||
-        !fallbackBackdropView_ || !slot.ready || !slot.atlas) {
+        !fallbackBackdropView_ || !iconSampler_ || !fallbackIconView_ || !slot.ready || !slot.atlas) {
         return;
     }
 
@@ -461,12 +499,15 @@ void UiContext::SyncFontBindGroup(FontSlot& slot) {
 
     const rhi::TextureViewHandle activeBackdrop{currentBackdropView_ ? currentBackdropView_
                                                                      : fallbackBackdropView_.Get()};
-    const std::array<rhi::BindGroupEntry, 5> bgEntries{
+    const rhi::TextureViewHandle activeIcon{iconView_ ? iconView_.Get() : fallbackIconView_.Get()};
+    const std::array<rhi::BindGroupEntry, 7> bgEntries{
         rhi::BindGroupEntry::Buffer(0, uniformBuffer_.Get(), 0, sizeof(UiUniformData)),
         rhi::BindGroupEntry::Sampler(1, slot.atlas->GetGPUSampler()),
         rhi::BindGroupEntry::TextureView(2, slot.atlas->GetGPUTextureView()),
         rhi::BindGroupEntry::Sampler(3, backdropSampler_.Get()),
         rhi::BindGroupEntry::TextureView(4, activeBackdrop),
+        rhi::BindGroupEntry::Sampler(5, iconSampler_.Get()),
+        rhi::BindGroupEntry::TextureView(6, activeIcon),
     };
 
     if (auto bgRes{device_->CreateBindGroup({
@@ -492,6 +533,37 @@ void UiContext::SetBackdropTextureView(rhi::TextureViewHandle view) noexcept {
         return;
     }
     currentBackdropView_ = view;
+    if (gpuInitialized_) {
+        RebuildAllFontBindGroups();
+    }
+}
+
+void UiContext::SetIconAtlasPixels(std::span<const uint8_t> rgba8, uint32_t width, uint32_t height) {
+    if (!device_ || !device_->IsValid() || width == 0 || height == 0 ||
+        rgba8.size() < static_cast<size_t>(width) * height * 4) {
+        return;
+    }
+    auto texRes{device_->CreateTexture({
+        .label = "RetainedUI_IconAtlas",
+        .size = {width, height, 1},
+        .mipLevelCount = 1,
+        .sampleCount = 1,
+        .dimension = rhi::TextureDimension::Tex2D,
+        .format = rhi::Format::RGBA8Unorm,
+        .usage = rhi::TextureUsage::TextureBinding | rhi::TextureUsage::CopyDst,
+    })};
+    if (!texRes) {
+        return;
+    }
+    device_->WriteTexture(rhi::TextureWriteInfo{.texture = texRes->Get()}, std::as_bytes(rgba8),
+                          rhi::TextureDataLayout{.bytesPerRow = width * 4, .rowsPerImage = height},
+                          rhi::Extent3D{width, height, 1});
+    auto viewRes{device_->CreateTextureView(texRes->Get())};
+    if (!viewRes) {
+        return;
+    }
+    iconTexture_ = std::move(*texRes);
+    iconView_ = std::move(*viewRes);
     if (gpuInitialized_) {
         RebuildAllFontBindGroups();
     }
@@ -523,6 +595,11 @@ void UiContext::Shutdown() noexcept {
         slot.ready = false;
     }
     currentBackdropView_ = nullptr;
+    iconView_.Reset();
+    iconTexture_.Reset();
+    fallbackIconView_.Reset();
+    fallbackIconTexture_.Reset();
+    iconSampler_.Reset();
     fallbackBackdropView_.Reset();
     fallbackBackdropTexture_.Reset();
     backdropSampler_.Reset();

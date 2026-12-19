@@ -174,6 +174,15 @@ void Gamepad::Update(float deltaTime) noexcept {
     raw.buttonB = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_B) != 0;
     raw.buttonX = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_X) != 0;
     raw.buttonY = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_Y) != 0;
+    raw.leftShoulder = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_LEFTSHOULDER) != 0;
+    raw.rightShoulder = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) != 0;
+    raw.buttonStart = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_START) != 0;
+    raw.leftStickBtn = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_LEFTSTICK) != 0;
+    raw.rightStickBtn = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_RIGHTSTICK) != 0;
+    raw.dpadUp = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_DPAD_UP) != 0;
+    raw.dpadDown = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_DPAD_DOWN) != 0;
+    raw.dpadLeft = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_DPAD_LEFT) != 0;
+    raw.dpadRight = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_DPAD_RIGHT) != 0;
 
     SetRawState(raw, deltaTime);
 #else

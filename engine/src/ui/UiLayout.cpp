@@ -701,11 +701,23 @@ float UiContext::MeasureAndPlaceChild(UiId id, float x, float y, float availWidt
     }
     case UiNodeKind::Label: {
         auto& l{std::get<LabelData>(node->payload)};
-        EnsureShapedText(l.textCache, SplitDisplayLabel(l.text), effFont, availWidth, style_.textScale, l.style);
-        const float h{(l.style.wordWrap || l.text.find('\n') != std::string::npos)
-                          ? std::max(18.0f, l.textCache.measuredSize.y + 4.0f)
-                          : 18.0f};
+        const bool hasIcon{l.iconUvRect.z > l.iconUvRect.x && l.iconUvRect.w > l.iconUvRect.y && l.iconSize > 0.0f};
+        const float iconOffset{hasIcon ? (l.iconSize + 5.0f) : 0.0f};
+        EnsureShapedText(l.textCache, SplitDisplayLabel(l.text), effFont, std::max(16.0f, availWidth - iconOffset),
+                         style_.textScale, l.style);
+        const float textH{(l.style.wordWrap || l.text.find('\n') != std::string::npos)
+                              ? std::max(18.0f, l.textCache.measuredSize.y + 4.0f)
+                              : 18.0f};
+        const float h{hasIcon ? std::max(textH, l.iconSize + 2.0f) : textH};
         node->rect = UiRect{x, y, availWidth, h};
+        node->dirty = UiDirtyFlags::None;
+        return h;
+    }
+    case UiNodeKind::Image: {
+        const auto& img{std::get<ImageData>(node->payload)};
+        const float w{std::min(availWidth, std::max(1.0f, img.size.x))};
+        const float h{std::max(1.0f, img.size.y)};
+        node->rect = UiRect{x, y, w, h};
         node->dirty = UiDirtyFlags::None;
         return h;
     }
@@ -717,11 +729,14 @@ float UiContext::MeasureAndPlaceChild(UiId id, float x, float y, float availWidt
     }
     case UiNodeKind::Button: {
         auto& b{std::get<ButtonData>(node->payload)};
-        EnsureShapedText(b.labelCache, SplitDisplayLabel(b.label), effFont, std::max(20.0f, availWidth - 16.0f),
-                         style_.textScale);
-        node->rect = UiRect{x, y, availWidth, style_.rowHeight};
+        const bool hasIcon{b.iconUvRect.z > b.iconUvRect.x && b.iconUvRect.w > b.iconUvRect.y && b.iconSize > 0.0f};
+        const float iconOffset{hasIcon ? (b.iconSize + 5.0f) : 0.0f};
+        EnsureShapedText(b.labelCache, SplitDisplayLabel(b.label), effFont,
+                         std::max(16.0f, availWidth - 16.0f - iconOffset), style_.textScale);
+        const float h{hasIcon ? std::max(style_.rowHeight, b.iconSize + 8.0f) : style_.rowHeight};
+        node->rect = UiRect{x, y, availWidth, h};
         node->dirty = UiDirtyFlags::None;
-        return style_.rowHeight;
+        return h;
     }
     case UiNodeKind::Checkbox: {
         auto& cb{std::get<CheckboxData>(node->payload)};
@@ -1005,7 +1020,50 @@ float UiContext::MeasureAndPlaceChild(UiId id, float x, float y, float availWidt
 
 void UiContext::EnsureNodeTextCaches(UiNode& node, float maxTextWidth) {
     (void)maxTextWidth;
-    if (auto* sl = std::get_if<SliderData>(&node.payload)) {
+    if (auto* l = std::get_if<LabelData>(&node.payload)) {
+        const bool hasIcon{l->iconUvRect.z > l->iconUvRect.x && l->iconUvRect.w > l->iconUvRect.y && l->iconSize > 0.0f};
+        const float iconOffset{hasIcon ? (l->iconSize + 5.0f) : 0.0f};
+        EnsureShapedText(l->textCache, SplitDisplayLabel(l->text), node.effectiveFontSlot,
+                         std::max(16.0f, node.rect.w - iconOffset), style_.textScale, l->style);
+    } else if (auto* b = std::get_if<ButtonData>(&node.payload)) {
+        const bool hasIcon{b->iconUvRect.z > b->iconUvRect.x && b->iconUvRect.w > b->iconUvRect.y && b->iconSize > 0.0f};
+        const float iconOffset{hasIcon ? (b->iconSize + 5.0f) : 0.0f};
+        EnsureShapedText(b->labelCache, SplitDisplayLabel(b->label), node.effectiveFontSlot,
+                         std::max(16.0f, node.rect.w - 16.0f - iconOffset), style_.textScale);
+    } else if (auto* cb = std::get_if<CheckboxData>(&node.payload)) {
+        EnsureShapedText(cb->labelCache, SplitDisplayLabel(cb->label), node.effectiveFontSlot,
+                         std::max(20.0f, node.rect.w - 24.0f), style_.textScale);
+    } else if (auto* t = std::get_if<ToggleData>(&node.payload)) {
+        constexpr float kPillW{38.0f};
+        EnsureShapedText(t->labelCache, SplitDisplayLabel(t->label), node.effectiveFontSlot,
+                         std::max(24.0f, node.rect.w - kPillW - 24.0f), style_.textScale);
+        if (!t->description.empty()) {
+            EnsureShapedText(t->descCache, t->description, node.effectiveFontSlot,
+                             std::max(24.0f, node.rect.w - 20.0f), style_.textScale * 0.85f);
+        }
+    } else if (auto* p = std::get_if<PanelData>(&node.payload)) {
+        if (!p->title.empty()) {
+            EnsureShapedText(p->titleCache, p->title, node.effectiveFontSlot, std::max(24.0f, node.rect.w - 24.0f),
+                             style_.textScale);
+        }
+    } else if (auto* w = std::get_if<WindowData>(&node.payload)) {
+        EnsureShapedText(w->titleCache, w->title, node.effectiveFontSlot, std::max(24.0f, node.rect.w - 52.0f),
+                         style_.textScale);
+    } else if (auto* s = std::get_if<SectionData>(&node.payload)) {
+        EnsureShapedText(s->labelCache, s->label, node.effectiveFontSlot, std::max(24.0f, node.rect.w - 30.0f),
+                         style_.textScale);
+    } else if (auto* g = std::get_if<GroupData>(&node.payload)) {
+        if (!g->label.empty()) {
+            EnsureShapedText(g->labelCache, g->label, node.effectiveFontSlot, std::max(24.0f, node.rect.w - 20.0f),
+                             style_.textScale * 0.9f);
+        }
+    } else if (auto* ti = std::get_if<TextInputData>(&node.payload)) {
+        EnsureShapedText(ti->labelCache, SplitDisplayLabel(ti->label), node.effectiveFontSlot,
+                         std::max(24.0f, node.rect.w - 16.0f), style_.textScale * 0.9f);
+    } else if (auto* v3 = std::get_if<Vec3EditData>(&node.payload)) {
+        EnsureShapedText(v3->labelCache, SplitDisplayLabel(v3->label), node.effectiveFontSlot,
+                         std::max(24.0f, node.rect.w - 16.0f), style_.textScale * 0.9f);
+    } else if (auto* sl = std::get_if<SliderData>(&node.payload)) {
         UpdateSliderTextCaches(node, *sl);
     } else if (auto* dd = std::get_if<DropdownData>(&node.payload)) {
         const std::string_view curRaw{

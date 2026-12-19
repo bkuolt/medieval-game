@@ -48,7 +48,22 @@ public:
     [[nodiscard]] std::optional<glm::ivec2> FindNearestWalkable(glm::ivec2 origin, int maxRadius = 6) const noexcept;
 
 private:
+    struct AStarScratch {
+        struct OpenNode {
+            int idx;
+            float f;
+            bool operator>(const OpenNode& o) const noexcept { return f > o.f; }
+        };
+        std::vector<float> gScore{};
+        std::vector<int> cameFrom{};
+        std::vector<uint32_t> closedGen{};
+        std::vector<uint32_t> seenGen{};
+        std::vector<OpenNode> heap{};
+        uint32_t gen{0};
+    };
+
     std::vector<CellKind> cells_{};
+    mutable AStarScratch scratch_{};
 };
 
 } // namespace medieval::sim

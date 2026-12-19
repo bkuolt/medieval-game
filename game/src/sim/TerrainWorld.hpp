@@ -47,14 +47,24 @@ public:
     void SculptHeight(int gx, int gz, int radiusCells, float deltaMeters);
     void FlattenHeight(int gx, int gz, int radiusCells);
     void FlattenFootprint(int centerGx, int centerGz, int halfX, int halfZ);
+    void CarveRoadRamp(int gx0, int gz0, int gx1, int gz1, float halfWidth = 2.2f);
+    void AccumulateDesireHeat(float worldX, float worldZ, float amount);
+    void FlushDesireWearToSplat();
     void BakeContactAoBox(float worldX, float worldZ, float halfX, float halfZ, float strength = 0.28f);
     void BakeContactAoCircle(float worldX, float worldZ, float radiusMeters, float strength = 0.24f);
 
     [[nodiscard]] bool IsSplatmapDirty() const noexcept { return splatmapDirty_; }
     void ClearSplatmapDirty() noexcept { splatmapDirty_ = false; }
 
+    [[nodiscard]] bool IsAoDirty() const noexcept { return aoDirty_; }
+    void ClearAoDirty() noexcept { aoDirty_ = false; }
+
     [[nodiscard]] bool IsHeightDirty() const noexcept { return heightDirty_; }
-    void ClearHeightDirty() noexcept { heightDirty_ = false; }
+    [[nodiscard]] uint16_t DirtyChunkMask() const noexcept { return dirtyChunkMask_; }
+    void ClearHeightDirty() noexcept {
+        heightDirty_ = false;
+        dirtyChunkMask_ = 0u;
+    }
 
     [[nodiscard]] std::span<const uint8_t> SplatmapRgba() const noexcept { return splatmapRgba_; }
     [[nodiscard]] std::span<const uint8_t> HiResSplatmapRgba() const noexcept { return hiResSplatRgba_; }
@@ -68,17 +78,21 @@ public:
 
 private:
     void RecomputeChunkBounds();
+    void MarkChunkDirtyForGrid(int gx, int gz, int radiusCells) noexcept;
     void UpdateRockSplatAround(int gx, int gz, int radiusCells);
     void PaintHiResDisc(float worldX, float worldZ, float radiusMeters, uint8_t r, uint8_t g, uint8_t b, uint8_t a);
     void RebuildHiResFromCoarse();
 
     uint32_t seed_{42019u};
     std::vector<float> heights_{};
+    std::vector<float> desireHeat_{};
     std::vector<uint8_t> splatmapRgba_{};
     std::vector<uint8_t> hiResSplatRgba_{};
     std::vector<uint8_t> contactAoR8_{};
     std::array<bgl::core::AABB, kChunksPerAxis * kChunksPerAxis> chunkBounds_{};
+    uint16_t dirtyChunkMask_{0xFFFFu};
     bool splatmapDirty_{true};
+    bool aoDirty_{true};
     bool heightDirty_{true};
 };
 

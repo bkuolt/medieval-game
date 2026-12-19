@@ -442,11 +442,53 @@ def build_villager(out_path: str, beard: bool = False, skirt: bool = False):
             key_pose(pb["forearm_r"], f, rot=(0.55, 0, 0))
             key_pose(pb["upper_arm_l"], f, rot=(0.45 * bend + 0.2, 0, 0))
 
+    def anim_talk(pb, end_f):
+        for f, g in ((1, 0.0), (10, 1.0), (19, -0.6), (28, 0.8), (end_f, 0.0)):
+            key_pose(pb["chest"], f, rot=(0.04 * abs(g), 0, 0.07 * g))
+            key_pose(pb["head"], f, rot=(-0.05 * g, 0.10 * g, 0.06 * g))
+            key_pose(pb["upper_arm_r"], f, rot=(0.48 + 0.28 * max(0.0, g), 0, -0.16))
+            key_pose(pb["forearm_r"], f, rot=(0.68 + 0.20 * g, 0, 0.18))
+            key_pose(pb["upper_arm_l"], f, rot=(0.32 + 0.22 * max(0.0, -g), 0, 0.14))
+            key_pose(pb["forearm_l"], f, rot=(0.55, 0, -0.15))
+
+    def anim_sit(pb, end_f):
+        for f, b in ((1, 0.0), (16, 1.0), (end_f, 0.0)):
+            key_pose(pb["hips"], f, loc=(0, -0.34, 0))
+            key_pose(pb["thigh_l"], f, rot=(1.42, 0, 0.08))
+            key_pose(pb["thigh_r"], f, rot=(1.42, 0, -0.08))
+            key_pose(pb["shin_l"], f, rot=(-1.35, 0, 0))
+            key_pose(pb["shin_r"], f, rot=(-1.35, 0, 0))
+            key_pose(pb["chest"], f, rot=(0.05 * b, 0, 0))
+            key_pose(pb["head"], f, rot=(-0.04 * b, 0.08 * b, 0))
+            key_pose(pb["upper_arm_l"], f, rot=(0.35, 0, 0.10))
+            key_pose(pb["upper_arm_r"], f, rot=(0.35, 0, -0.10))
+
+    def anim_axe_chop(pb, end_f):
+        for f, swing in ((1, 0.0), (9, -0.5), (15, 1.0), (end_f, 0.0)):
+            key_pose(pb["spine"], f, rot=(0.18 + 0.24 * max(0.0, swing), 0, 0.10 * swing))
+            key_pose(pb["chest"], f, rot=(0.10, 0.22 * swing, 0))
+            key_pose(pb["upper_arm_r"], f, rot=(0.85 + 0.75 * swing, 0, -0.15))
+            key_pose(pb["forearm_r"], f, rot=(0.45 + 0.25 * max(0.0, -swing), 0, 0))
+            key_pose(pb["upper_arm_l"], f, rot=(0.75 + 0.65 * swing, 0, 0.15))
+            key_pose(pb["forearm_l"], f, rot=(0.40, 0, 0))
+
+    def anim_sow_harvest(pb, end_f):
+        for f, swoop in ((1, 0.0), (12, 1.0), (end_f, 0.0)):
+            key_pose(pb["spine"], f, rot=(0.52 * swoop, 0, 0))
+            key_pose(pb["chest"], f, rot=(0.24 * swoop, 0.18 * swoop, 0))
+            key_pose(pb["upper_arm_r"], f, rot=(0.90 * swoop + 0.2, 0, -0.25 * swoop))
+            key_pose(pb["forearm_r"], f, rot=(0.45, 0, 0))
+            key_pose(pb["upper_arm_l"], f, rot=(0.55 * swoop + 0.15, 0, 0.15))
+
     make_clip("Idle", 48, anim_idle)
     make_clip("Walk", 22, anim_walk)
     make_clip("WalkCarry", 22, anim_walk_carry)
     make_clip("WalkPush", 22, anim_walk_push)
     make_clip("Work", 28, anim_work)
+    make_clip("Talk", 36, anim_talk)
+    make_clip("Sit", 32, anim_sit)
+    make_clip("AxeChop", 24, anim_axe_chop)
+    make_clip("SowHarvest", 26, anim_sow_harvest)
 
     bpy.ops.object.mode_set(mode="OBJECT")
 

@@ -399,13 +399,25 @@ struct LabelDesc {
     glm::vec4 color{0.93f, 0.95f, 0.98f, 1.0f};
     TextStyle style{};
     bool visible{true};
+    glm::vec4 iconUvRect{0.0f};
+    float iconSize{16.0f};
 };
 
 struct ButtonDesc {
     std::string label{};
+    glm::vec4 iconUvRect{0.0f};
+    float iconSize{16.0f};
     std::function<void()> onClick{};
     std::string tooltip{};
     bool enabled{true};
+    bool visible{true};
+};
+
+struct ImageDesc {
+    glm::vec4 uvRect{0.0f, 0.0f, 1.0f, 1.0f};
+    glm::vec2 size{24.0f, 24.0f};
+    glm::vec4 tint{1.0f, 1.0f, 1.0f, 1.0f};
+    std::string tooltip{};
     bool visible{true};
 };
 
@@ -673,6 +685,7 @@ enum class UiNodeKind : uint8_t {
     TextInput,
     Vec3Edit,
     TreeNode,
+    Image,
 };
 
 /**
@@ -786,6 +799,8 @@ struct LabelData {
     CachedText textCache{};
     glm::vec4 color{0.93f, 0.95f, 0.98f, 1.0f};
     TextStyle style{};
+    glm::vec4 iconUvRect{0.0f};
+    float iconSize{16.0f};
 };
 
 struct SeparatorData {
@@ -796,6 +811,14 @@ struct ButtonData {
     std::string label{};
     CachedText labelCache{};
     std::function<void()> onClick{};
+    glm::vec4 iconUvRect{0.0f};
+    float iconSize{16.0f};
+};
+
+struct ImageData {
+    glm::vec4 uvRect{0.0f, 0.0f, 1.0f, 1.0f};
+    glm::vec2 size{24.0f, 24.0f};
+    glm::vec4 tint{1.0f, 1.0f, 1.0f, 1.0f};
 };
 
 struct CheckboxData {
@@ -1026,7 +1049,7 @@ using NodePayload =
     std::variant<WindowData, PanelData, SectionData, ContainerData, GroupData, ScrollData, LabelData, SeparatorData,
                  ButtonData, CheckboxData, ToggleData, OptionData, OptionGroupData, SliderData, DropdownData,
                  ColorPickerData, ProgressData, SparklineData, BadgeData, LoadingBannerData, DialogData, TabBarData,
-                 TabPageData, TextInputData, Vec3EditData, TreeNodeData>;
+                 TabPageData, TextInputData, Vec3EditData, TreeNodeData, ImageData>;
 
 /**
  * @struct UiNode

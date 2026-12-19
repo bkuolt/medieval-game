@@ -27,17 +27,18 @@ public:
                      const sim::TerrainWorld& terrain);
 
     void InitializeParticles(bgl::gpu::SpriteRenderer& sprites);
-    void EmitSmokeBurst(const glm::vec3& worldPos, float dt);
+    void EmitSmokeBurst(const glm::vec3& worldPos, float dt, uint32_t emitterKey = 0);
     void EmitDustBurst(const glm::vec3& worldPos);
     void EmitWaterSpray(const glm::vec3& worldPos, float dt);
     void EmitMorningMist(const glm::vec3& worldPos, float dt);
+    void EmitFireflies(const glm::vec3& centerPos, float dt);
     void EmitRainDrops(const glm::vec3& focusPos, float dt);
     void UpdateAndSubmitParticles(bgl::gpu::SpriteRenderer& sprites, float dt);
 
     void Shutdown() noexcept;
 
 private:
-    enum class ParticleKind : uint8_t { Smoke, Dust, WaterSpray, Mist, Rain };
+    enum class ParticleKind : uint8_t { Smoke, Dust, WaterSpray, Mist, Firefly, Rain };
 
     struct InstancedGroup {
         std::string prefabId{};
@@ -64,10 +65,13 @@ private:
     std::shared_ptr<const bgl::core::SpriteTexture> smokeTex_{};
     std::shared_ptr<const bgl::core::SpriteTexture> dustTex_{};
     std::shared_ptr<const bgl::core::SpriteTexture> rainTex_{};
+    std::shared_ptr<const bgl::core::SpriteTexture> glowTex_{};
     std::vector<Particle> particles_{};
+    std::unordered_map<uint32_t, float> smokeAccumByKey_{};
     float smokeEmitAccum_{0.0f};
     float sprayEmitAccum_{0.0f};
     float mistEmitAccum_{0.0f};
+    float fireflyEmitAccum_{0.0f};
     float rainEmitAccum_{0.0f};
 };
 

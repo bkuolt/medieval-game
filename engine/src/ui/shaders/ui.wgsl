@@ -12,6 +12,8 @@ struct UiUniforms {
 @group(0) @binding(2) var atlasTexture : texture_2d<f32>;
 @group(0) @binding(3) var backdropSampler : sampler;
 @group(0) @binding(4) var backdropTexture : texture_2d<f32>;
+@group(0) @binding(5) var iconSampler : sampler;
+@group(0) @binding(6) var iconTexture : texture_2d<f32>;
 
 struct VertexInput {
     @location(0) pos : vec2<f32>,
@@ -71,6 +73,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
 
     let backdropSample = textureSampleLevel(
         backdropTexture, backdropSampler, clamp(in.screenUv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
+    let iconSample = textureSampleLevel(iconTexture, iconSampler, in.uv, 0.0);
 
     let mode = i32(floor(in.isSdf + 0.5));
 
@@ -130,6 +133,11 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
             hsv2rgb(vec3<f32>(clamp(in.uv.y, 0.0, 1.0), 1.0, 1.0)),
             isHueBar);
         return vec4<f32>(hsvCol, in.color.a);
+    }
+
+    // Mode 6: Icon Atlas Quad
+    if (mode == 6) {
+        return iconSample * in.color;
     }
 
     // Mode 0: Solid / Vertical Gradient Quad

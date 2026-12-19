@@ -119,10 +119,10 @@ def create_palette() -> dict[str, bpy.types.Material]:
         "iron_dark": make_pbr_material("mat_iron_dark", "#2B2E33", roughness=0.42, metallic=0.88),
         "brass": make_pbr_material("mat_brass", "#C99A3B", roughness=0.35, metallic=0.90),
         "window_glow": make_pbr_material(
-            "mat_window_glow", "#FFB85C", roughness=0.25, emissive_hex="#FFA03A", emissive_strength=2.2
+            "mat_window_glow", "#FFB85C", roughness=0.25, emissive_hex="#FFA03A", emissive_strength=3.0
         ),
         "oven_embers": make_pbr_material(
-            "mat_oven_embers", "#FF6A1A", roughness=0.35, emissive_hex="#FF5500", emissive_strength=3.5
+            "mat_oven_embers", "#FF6A1A", roughness=0.35, emissive_hex="#FF5500", emissive_strength=5.5
         ),
         "awning_cream": make_pbr_material("mat_awning_cream", "#EAE0C8", roughness=0.88),
         "awning_ochre": make_pbr_material("mat_awning_ochre", "#C9893F", roughness=0.88),

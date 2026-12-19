@@ -22,7 +22,8 @@ void NavGrid::InitFromTerrain(const TerrainWorld& terrain) {
             const float h{terrain.HeightAt(wx, wz)};
             const glm::vec3 n{terrain.NormalAt(wx, wz)};
             CellKind k{CellKind::Grass};
-            if (h < TerrainWorld::kWaterLevel + 0.15f) {
+            const bool inTributary{wx >= -65.0f && wx <= -26.0f && std::abs(wz - TributaryCenterZ(wx)) < 1.85f};
+            if (h < TerrainWorld::kWaterLevel + 0.15f || inTributary) {
                 k = CellKind::Water;
             } else if (n.y < 0.88f) {
                 k = CellKind::Cliff;
@@ -207,33 +208,43 @@ std::optional<std::vector<glm::ivec2>> NavGrid::FindPath(glm::ivec2 start, glm::
     const int startIdx{toIdx(s.x, s.y)};
     const int goalIdx{toIdx(g.x, g.y)};
 
-    std::vector<float> gScore(static_cast<size_t>(kDim) * kDim, std::numeric_limits<float>::infinity());
-    std::vector<int> cameFrom(static_cast<size_t>(kDim) * kDim, -1);
-    std::vector<uint8_t> closed(static_cast<size_t>(kDim) * kDim, 0);
+    constexpr size_t kTotalCells{static_cast<size_t>(kDim) * kDim};
+    if (scratch_.gScore.size() != kTotalCells) {
+        scratch_.gScore.assign(kTotalCells, std::numeric_limits<float>::infinity());
+        scratch_.cameFrom.assign(kTotalCells, -1);
+        scratch_.closedGen.assign(kTotalCells, 0u);
+        scratch_.seenGen.assign(kTotalCells, 0u);
+        scratch_.heap.reserve(512);
+    }
+    ++scratch_.gen;
+    if (scratch_.gen == 0u) {
+        std::fill(scratch_.closedGen.begin(), scratch_.closedGen.end(), 0u);
+        std::fill(scratch_.seenGen.begin(), scratch_.seenGen.end(), 0u);
+        scratch_.gen = 1u;
+    }
+    const uint32_t gen{scratch_.gen};
+    scratch_.heap.clear();
 
-    struct OpenNode {
-        int idx;
-        float f;
-        bool operator>(const OpenNode& o) const noexcept { return f > o.f; }
-    };
-    std::priority_queue<OpenNode, std::vector<OpenNode>, std::greater<OpenNode>> open{};
-
-    gScore[static_cast<size_t>(startIdx)] = 0.0f;
-    open.push({startIdx, heuristic(s.x, s.y)});
+    scratch_.gScore[static_cast<size_t>(startIdx)] = 0.0f;
+    scratch_.cameFrom[static_cast<size_t>(startIdx)] = -1;
+    scratch_.seenGen[static_cast<size_t>(startIdx)] = gen;
+    scratch_.heap.push_back({startIdx, heuristic(s.x, s.y)});
+    std::push_heap(scratch_.heap.begin(), scratch_.heap.end(), std::greater<>{});
 
     constexpr std::array<glm::ivec2, 8> kDirs{{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}};
 
     int expanded{0};
     constexpr int kMaxExpansions{4096};
 
-    while (!open.empty() && expanded < kMaxExpansions) {
-        const OpenNode cur{open.top()};
-        open.pop();
+    while (!scratch_.heap.empty() && expanded < kMaxExpansions) {
+        std::pop_heap(scratch_.heap.begin(), scratch_.heap.end(), std::greater<>{});
+        const AStarScratch::OpenNode cur{scratch_.heap.back()};
+        scratch_.heap.pop_back();
 
-        if (closed[static_cast<size_t>(cur.idx)]) {
+        if (scratch_.closedGen[static_cast<size_t>(cur.idx)] == gen) {
             continue;
         }
-        closed[static_cast<size_t>(cur.idx)] = 1;
+        scratch_.closedGen[static_cast<size_t>(cur.idx)] = gen;
         ++expanded;
 
         if (cur.idx == goalIdx) {
@@ -241,7 +252,7 @@ std::optional<std::vector<glm::ivec2>> NavGrid::FindPath(glm::ivec2 start, glm::
             int trace{goalIdx};
             while (trace != -1) {
                 path.emplace_back(trace % kDim, trace / kDim);
-                trace = cameFrom[static_cast<size_t>(trace)];
+                trace = scratch_.cameFrom[static_cast<size_t>(trace)];
             }
             std::reverse(path.begin(), path.end());
             return path;
@@ -249,7 +260,7 @@ std::optional<std::vector<glm::ivec2>> NavGrid::FindPath(glm::ivec2 start, glm::
 
         const int cx{cur.idx % kDim};
         const int cz{cur.idx / kDim};
-        const float curG{gScore[static_cast<size_t>(cur.idx)]};
+        const float curG{scratch_.gScore[static_cast<size_t>(cur.idx)]};
 
         for (const auto& d : kDirs) {
             const int nx{cx + d.x};
@@ -264,15 +275,18 @@ std::optional<std::vector<glm::ivec2>> NavGrid::FindPath(glm::ivec2 start, glm::
                 }
             }
             const int nIdx{toIdx(nx, nz)};
-            if (closed[static_cast<size_t>(nIdx)]) {
+            if (scratch_.closedGen[static_cast<size_t>(nIdx)] == gen) {
                 continue;
             }
             const float stepScale{(d.x != 0 && d.y != 0) ? 1.4142135f : 1.0f};
             const float tentativeG{curG + stepScale * MovementCost(nx, nz)};
-            if (tentativeG < gScore[static_cast<size_t>(nIdx)]) {
-                gScore[static_cast<size_t>(nIdx)] = tentativeG;
-                cameFrom[static_cast<size_t>(nIdx)] = cur.idx;
-                open.push({nIdx, tentativeG + heuristic(nx, nz)});
+            const bool unseen{scratch_.seenGen[static_cast<size_t>(nIdx)] != gen};
+            if (unseen || tentativeG < scratch_.gScore[static_cast<size_t>(nIdx)]) {
+                scratch_.seenGen[static_cast<size_t>(nIdx)] = gen;
+                scratch_.gScore[static_cast<size_t>(nIdx)] = tentativeG;
+                scratch_.cameFrom[static_cast<size_t>(nIdx)] = cur.idx;
+                scratch_.heap.push_back({nIdx, tentativeG + heuristic(nx, nz)});
+                std::push_heap(scratch_.heap.begin(), scratch_.heap.end(), std::greater<>{});
             }
         }
     }

@@ -94,6 +94,13 @@ TEST(SettlementWorldTest, EconomyProductionConstructionUpgradeAndSaveLoad) {
 
     // Demolish placed building cleanly
     EXPECT_TRUE(world.DemolishBuilding(*placed));
+
+    // 5 edible foods + Feast trigger
+    const auto preFeastSnap{world.BuildUiSnapshot(60.0f, 16.6f, 10, 1000)};
+    EXPECT_EQ(preFeastSnap.foodVarietyCount, 5u);
+    EXPECT_TRUE(world.TriggerFeast());
+    EXPECT_TRUE(world.IsFeastActive());
+    EXPECT_FALSE(world.TriggerFeast()); // Cooldown active
 }
 
 } // namespace

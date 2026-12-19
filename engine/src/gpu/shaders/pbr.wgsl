@@ -8,8 +8,8 @@ struct GpuPunctualLight {
 
 struct SceneLightingUniforms {
     shIrradiance : array<vec4<f32>, 9>,
-    lights : array<GpuPunctualLight, 16>,
-    spotAngles : array<vec4<f32>, 16>, // x = lightAngleScale, y = lightAngleOffset, z = castsShadow, w = pad
+    lights : array<GpuPunctualLight, 32>,
+    spotAngles : array<vec4<f32>, 32>, // x = lightAngleScale, y = lightAngleOffset, z = castsShadow, w = pad
     clusterMasks : array<vec4<u32>, 256>, // 1024 u32 bitmasks for 16 x 8 x 8 Forward+ frustum clusters
     gridParams : vec4<f32>, // x = viewportW, y = viewportH, z = zNear, w = zFar
     envParams : vec4<f32>,  // x = envRotation (rad), y = punctualLightCount, z = useClusteredCulling, w = hasPrimarySun
@@ -50,6 +50,7 @@ struct VertexOutput {
     @location(1) normal : vec3<f32>,
     @location(2) tangent : vec4<f32>,
     @location(3) uv : vec2<f32>,
+    @location(4) instanceTint : vec3<f32>,
 };
 
 fn rotateY(v : vec3<f32>, angle : f32) -> vec3<f32> {
@@ -144,13 +145,17 @@ fn vs_main(in : VertexInput) -> VertexOutput {
     var world = modelMat * vec4<f32>(localPos, 1.0);
     if ((matUbo.materialFlags & 67108864u) != 0u && localPos.y > 0.18) {
         let windTime = sceneLighting.weatherParams.w;
-        let windAmp = (0.032 + 0.065 * sceneLighting.weatherParams.z) * clamp((localPos.y - 0.18) * 0.28, 0.0, 1.0);
-        let phase = windTime * 1.85 + world.x * 0.42 + world.z * 0.37;
-        world.x = world.x + sin(phase) * windAmp;
-        world.z = world.z + cos(phase * 0.83) * windAmp * 0.7;
+        let instPhase = extractInstancePhase(in);
+        let hMask = clamp((localPos.y - 0.18) * 0.28, 0.0, 1.0);
+        let windAmp = (0.032 + 0.065 * sceneLighting.weatherParams.z) * hMask;
+        let phase = windTime * 1.85 + instPhase + world.x * 0.42 + world.z * 0.37;
+        let flutter = sin(windTime * 4.3 + instPhase * 2.1 + localPos.x * 3.1 + localPos.z * 2.7) * 0.016 * hMask;
+        world.x = world.x + sin(phase) * windAmp + flutter;
+        world.z = world.z + cos(phase * 0.83) * windAmp * 0.7 + flutter * 0.6;
     }
     out.worldPos = world.xyz;
     out.clipPos = drawUbo.viewProj * world;
+    out.instanceTint = extractInstanceTint(in);
 
     let m0 = modelMat[0].xyz;
     let m1 = modelMat[1].xyz;
@@ -646,6 +651,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     if ((flags & 1u) != 0u) {
         baseColor = baseColor * baseTexSample;
     }
+    baseColor = vec4<f32>(baseColor.rgb * in.instanceTint, baseColor.a);
 
     if (matUbo.alphaMode == 1u && baseColor.a < matUbo.alphaCutoff) {
         discard;
@@ -796,7 +802,9 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
         ao = mix(ao, ao * (diffuseColor.r * (1.0 - ao) + 1.0), 0.2);
     }
 
-    var emissive = matUbo.emissiveFactor.xyz * matUbo.emissiveFactor.w;
+    let solarElev = sceneLighting.lightDir.w;
+    let eveningFactor = 1.0 - smoothstep(-0.10, 0.35, solarElev);
+    var emissive = matUbo.emissiveFactor.xyz * matUbo.emissiveFactor.w * mix(0.42, 2.05, eveningFactor);
     if ((flags & 8u) != 0u) {
         emissive = emissive * emTexSample.rgb;
     }
@@ -805,7 +813,6 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     let NdotV = max(dot(N, V), 0.001);
 
     // 1. Primary Sun/Moon Light (Diurnal Cycle + Rotated with Environment) + Shadow Map
-    let solarElev = sceneLighting.lightDir.w;
     let diurnalAmbientScale = evaluateDiurnalAmbientScale(solarElev);
     var shadowFactor = 1.0;
     var rtPunctualShadows = vec4<f32>(1.0);
@@ -842,7 +849,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     }
 
     // 2. KHR_lights_punctual Evaluated via Clustered Forward+ Frustum Culling
-    let punctualCount = min(u32(sceneLighting.envParams.y), 16u);
+    let punctualCount = min(u32(sceneLighting.envParams.y), 32u);
     if (punctualCount > 0u) {
         let clusterMask = getClusterLightMask(in.clipPos, in.worldPos);
         for (var li : u32 = 0u; li < punctualCount; li = li + 1u) {

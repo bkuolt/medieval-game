@@ -162,9 +162,12 @@ inline void FillMaterialUniforms(const scene::Material* mat, MaterialUniforms& o
             });
             return it != mat->name.end();
         };
-        isFoliage = hasWord("foliage") || hasWord("leaf") || hasWord("pine") || hasWord("birch") || hasWord("bush") ||
-                    hasWord("fern") || hasWord("hedge") || hasWord("wheat") || hasWord("grass") || hasWord("flower") ||
-                    hasWord("reed") || hasWord("cabbage");
+        const bool isBark{hasWord("bark") || hasWord("trunk")};
+        if (!isBark) {
+            isFoliage = hasWord("foliage") || hasWord("leaf") || hasWord("pine") || hasWord("birch") ||
+                        hasWord("bush") || hasWord("fern") || hasWord("hedge") || hasWord("wheat") ||
+                        hasWord("grass") || hasWord("flower") || hasWord("reed") || hasWord("cabbage");
+        }
     }
     if (isFoliage) {
         flags |= MaterialFlags::IsFoliage;

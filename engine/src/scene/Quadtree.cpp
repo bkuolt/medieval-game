@@ -325,8 +325,7 @@ void QuadtreeNode::QueryFrustum(const core::Frustum& frustum, const glm::vec3& c
         if (frustum.IntersectsAABB(item.aabb)) {
             const float radius{std::max(0.001f, glm::length(item.aabb.Extents()))};
             const float dist{glm::distance(camPos, item.aabb.Center())};
-            if (item.node && item.node->maxRenderDistance > 0.0f &&
-                dist > item.node->maxRenderDistance + radius) {
+            if (item.node && item.node->maxRenderDistance > 0.0f && dist > item.node->maxRenderDistance + radius) {
                 if (occludedCountOut)
                     (*occludedCountOut)++;
                 continue;
@@ -433,6 +432,9 @@ void Quadtree::Insert(const std::shared_ptr<SceneNode>& node) {
         if (!n || depth > kMaxHierarchyDepth || !visited.insert(n.get()).second)
             return;
         const bool nodeDynamic{parentDynamic || n->isDynamic};
+        if (!nodeDynamic && n->IsZeroScale()) {
+            return;
+        }
         auto prims = n->GetPrimitives();
         if (prims.empty()) {
             if (n->children.empty() && n->worldAABB.IsValid()) {

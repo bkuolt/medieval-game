@@ -76,35 +76,56 @@ bgl::core::Result<TerrainPass::LayerTexture> TerrainPass::LoadPngTexture(const c
     return out;
 }
 
-void TerrainPass::BuildChunkMeshes(const sim::TerrainWorld& terrain) {
-    chunks_.clear();
-    chunks_.reserve(sim::TerrainWorld::kChunksPerAxis * sim::TerrainWorld::kChunksPerAxis);
-
+void TerrainPass::BuildChunkMeshes(const sim::TerrainWorld& terrain, uint16_t dirtyMask) {
     constexpr int kQuads{sim::TerrainWorld::kChunkQuads};
     constexpr int kVertsPerEdge{kQuads + 1};
+    constexpr size_t kTotalChunks{static_cast<size_t>(sim::TerrainWorld::kChunksPerAxis) *
+                                  sim::TerrainWorld::kChunksPerAxis};
 
-    std::vector<uint32_t> sharedIndices{};
-    sharedIndices.reserve(static_cast<size_t>(kQuads) * kQuads * 6u);
-    for (int z{0}; z < kQuads; ++z) {
-        for (int x{0}; x < kQuads; ++x) {
-            const uint32_t i00{static_cast<uint32_t>(z * kVertsPerEdge + x)};
-            const uint32_t i10{i00 + 1u};
-            const uint32_t i01{i00 + static_cast<uint32_t>(kVertsPerEdge)};
-            const uint32_t i11{i01 + 1u};
-            sharedIndices.push_back(i00);
-            sharedIndices.push_back(i01);
-            sharedIndices.push_back(i10);
-            sharedIndices.push_back(i10);
-            sharedIndices.push_back(i01);
-            sharedIndices.push_back(i11);
+    if (!sharedIndexBuffer_) {
+        std::vector<uint32_t> sharedIndices{};
+        sharedIndices.reserve(static_cast<size_t>(kQuads) * kQuads * 6u);
+        for (int z{0}; z < kQuads; ++z) {
+            for (int x{0}; x < kQuads; ++x) {
+                const uint32_t i00{static_cast<uint32_t>(z * kVertsPerEdge + x)};
+                const uint32_t i10{i00 + 1u};
+                const uint32_t i01{i00 + static_cast<uint32_t>(kVertsPerEdge)};
+                const uint32_t i11{i01 + 1u};
+                sharedIndices.push_back(i00);
+                sharedIndices.push_back(i01);
+                sharedIndices.push_back(i10);
+                sharedIndices.push_back(i10);
+                sharedIndices.push_back(i01);
+                sharedIndices.push_back(i11);
+            }
+        }
+        sharedIndexCount_ = static_cast<uint32_t>(sharedIndices.size());
+        auto ib{device_->CreateBuffer({
+            .label = "TerrainSharedIB",
+            .size = sharedIndices.size() * sizeof(uint32_t),
+            .usage = bgl::rhi::BufferUsage::Index | bgl::rhi::BufferUsage::CopyDst,
+        })};
+        if (ib) {
+            sharedIndexBuffer_ = std::move(*ib);
+            device_->WriteBuffer(sharedIndexBuffer_.Get(), std::span<const uint32_t>{sharedIndices});
         }
     }
 
+    if (chunks_.size() != kTotalChunks) {
+        chunks_.resize(kTotalChunks);
+        dirtyMask = 0xFFFFu;
+    }
+
+    std::vector<bgl::core::Vertex> verts{};
+    verts.reserve(static_cast<size_t>(kVertsPerEdge) * kVertsPerEdge);
+
     for (int cz{0}; cz < sim::TerrainWorld::kChunksPerAxis; ++cz) {
         for (int cx{0}; cx < sim::TerrainWorld::kChunksPerAxis; ++cx) {
-            std::vector<bgl::core::Vertex> verts{};
-            verts.reserve(static_cast<size_t>(kVertsPerEdge) * kVertsPerEdge);
-
+            const size_t cIdx{static_cast<size_t>(cz * sim::TerrainWorld::kChunksPerAxis + cx)};
+            if ((dirtyMask & static_cast<uint16_t>(1u << cIdx)) == 0u) {
+                continue;
+            }
+            verts.clear();
             const int baseX{cx * kQuads - sim::TerrainWorld::kHalfSizeMeters};
             const int baseZ{cz * kQuads - sim::TerrainWorld::kHalfSizeMeters};
 
@@ -128,26 +149,20 @@ void TerrainPass::BuildChunkMeshes(const sim::TerrainWorld& terrain) {
                 }
             }
 
-            ChunkMesh chunk{};
+            ChunkMesh& chunk{chunks_[cIdx]};
             chunk.bounds = terrain.GetChunkBounds(cx, cz);
-            chunk.indexCount = static_cast<uint32_t>(sharedIndices.size());
-
-            auto vb{device_->CreateBuffer({
-                .label = "TerrainChunkVB",
-                .size = verts.size() * sizeof(bgl::core::Vertex),
-                .usage = bgl::rhi::BufferUsage::Vertex | bgl::rhi::BufferUsage::CopyDst,
-            })};
-            auto ib{device_->CreateBuffer({
-                .label = "TerrainChunkIB",
-                .size = sharedIndices.size() * sizeof(uint32_t),
-                .usage = bgl::rhi::BufferUsage::Index | bgl::rhi::BufferUsage::CopyDst,
-            })};
-            if (vb && ib) {
-                chunk.vertexBuffer = std::move(*vb);
-                chunk.indexBuffer = std::move(*ib);
+            if (!chunk.vertexBuffer) {
+                auto vb{device_->CreateBuffer({
+                    .label = "TerrainChunkVB",
+                    .size = verts.size() * sizeof(bgl::core::Vertex),
+                    .usage = bgl::rhi::BufferUsage::Vertex | bgl::rhi::BufferUsage::CopyDst,
+                })};
+                if (vb) {
+                    chunk.vertexBuffer = std::move(*vb);
+                }
+            }
+            if (chunk.vertexBuffer) {
                 device_->WriteBuffer(chunk.vertexBuffer.Get(), std::span<const bgl::core::Vertex>{verts});
-                device_->WriteBuffer(chunk.indexBuffer.Get(), std::span<const uint32_t>{sharedIndices});
-                chunks_.push_back(std::move(chunk));
             }
         }
     }
@@ -327,7 +342,7 @@ bgl::core::Result<void> TerrainPass::Initialize(bgl::rhi::Device* device,
     }
     group1Bg_ = std::move(*bgRes);
 
-    BuildChunkMeshes(terrain);
+    BuildChunkMeshes(terrain, 0xFFFFu);
     BGL_LOG_INFO("TerrainPass initialized ({} chunks, {}x{} hi-res splat + contact AO).", chunks_.size(),
                  sim::TerrainWorld::kHiResSplatDim, sim::TerrainWorld::kHiResSplatDim);
     return {};
@@ -341,7 +356,7 @@ void TerrainPass::Render(bgl::rhi::RenderPassEncoder& pass, const bgl::gpu::Fram
     }
 
     if (terrain.IsHeightDirty()) {
-        BuildChunkMeshes(terrain);
+        BuildChunkMeshes(terrain, terrain.DirtyChunkMask());
         terrain.ClearHeightDirty();
     }
 
@@ -352,12 +367,15 @@ void TerrainPass::Render(bgl::rhi::RenderPassEncoder& pass, const bgl::gpu::Fram
                                .bytesPerRow = sim::TerrainWorld::kHiResSplatDim * 4u,
                                .rowsPerImage = sim::TerrainWorld::kHiResSplatDim},
                               {sim::TerrainWorld::kHiResSplatDim, sim::TerrainWorld::kHiResSplatDim, 1u});
+        terrain.ClearSplatmapDirty();
+    }
+    if (terrain.IsAoDirty()) {
         device_->WriteTexture({.texture = aoTex_.texture.Get(), .mipLevel = 0}, std::as_bytes(terrain.ContactAoR8()),
                               {.offset = 0,
                                .bytesPerRow = sim::TerrainWorld::kHiResSplatDim,
                                .rowsPerImage = sim::TerrainWorld::kHiResSplatDim},
                               {sim::TerrainWorld::kHiResSplatDim, sim::TerrainWorld::kHiResSplatDim, 1u});
-        terrain.ClearSplatmapDirty();
+        terrain.ClearAoDirty();
     }
 
     const TerrainUniforms ubo{
@@ -374,18 +392,23 @@ void TerrainPass::Render(bgl::rhi::RenderPassEncoder& pass, const bgl::gpu::Fram
     pass.SetBindGroup(0, sceneGlobalsBg);
     pass.SetBindGroup(1, group1Bg_.Get());
 
+    if (!sharedIndexBuffer_ || sharedIndexCount_ == 0u) {
+        return;
+    }
+    pass.SetIndexBuffer(sharedIndexBuffer_.Get(), bgl::rhi::IndexFormat::Uint32);
     for (const auto& chunk : chunks_) {
-        if (!frustum.IntersectsAABB(chunk.bounds)) {
+        if (!chunk.vertexBuffer || !frustum.IntersectsAABB(chunk.bounds)) {
             continue;
         }
         pass.SetVertexBuffer(0, chunk.vertexBuffer.Get());
-        pass.SetIndexBuffer(chunk.indexBuffer.Get(), bgl::rhi::IndexFormat::Uint32);
-        pass.DrawIndexed(chunk.indexCount);
+        pass.DrawIndexed(sharedIndexCount_);
     }
 }
 
 void TerrainPass::Shutdown() noexcept {
     chunks_.clear();
+    sharedIndexBuffer_.Reset();
+    sharedIndexCount_ = 0;
     group1Bg_.Reset();
     aoTex_ = {};
     splatTex_ = {};
