@@ -97,8 +97,7 @@ inline void CollectUniquePrimitives(scene::Scene& scene, std::vector<scene::Mesh
     outPrims.erase(std::unique(outPrims.begin(), outPrims.end()), outPrims.end());
 }
 
-/** @brief Packs CPU @ref scene::Material fields, UV transforms, and feature/foliage flags into @ref MaterialUniforms.
- */
+/** @brief Packs CPU @ref scene::Material fields, UV transforms, and feature/foliage flags into @ref MaterialUniforms. */
 inline void FillMaterialUniforms(const scene::Material* mat, MaterialUniforms& out) noexcept {
     out = MaterialUniforms{};
     if (!mat) {

@@ -31,14 +31,14 @@ namespace medieval {
  * @brief Startup configuration for @ref MedievalApp.
  */
 struct MedievalAppConfig {
-    uint32_t width{1280};                                           ///< Initial viewport width in pixels.
-    uint32_t height{720};                                           ///< Initial viewport height in pixels.
+    uint32_t width{1280};                                         ///< Initial viewport width in pixels.
+    uint32_t height{720};                                         ///< Initial viewport height in pixels.
     bgl::core::BackendType backend{bgl::core::BackendType::WebGpu}; ///< Graphics backend (Vulkan or WebGPU).
-    bool headless{false};                                           ///< Run without creating a visible OS window.
-    bool enableValidation{false};                                   ///< Enable backend GPU validation layers.
-    bool instantBuild{false};                                       ///< Complete newly placed buildings immediately.
-    uint64_t maxFrames{0};                                          ///< Auto-exit after N frames when > 0.
-    std::string screenshotPath{};                                   ///< Optional PNG capture destination on exit.
+    bool headless{false};                                         ///< Run without creating a visible OS window.
+    bool enableValidation{false};                                 ///< Enable backend GPU validation layers.
+    bool instantBuild{false};                                     ///< Complete newly placed buildings immediately.
+    uint64_t maxFrames{0};                                        ///< Auto-exit after N frames when > 0.
+    std::string screenshotPath{};                                 ///< Optional PNG capture destination on exit.
 };
 
 /**

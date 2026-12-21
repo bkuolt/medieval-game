@@ -20,21 +20,21 @@ namespace medieval::render {
  * @brief Action callbacks wired by @ref MedievalApp to respond to HUD interactions.
  */
 struct HudCallbacks {
-    std::function<void()> onStartGame;                                      ///< Dismiss title screen and start play.
-    std::function<void(uint8_t)> onSetSpeed;                                ///< Set simulation speed multiplier.
-    std::function<void()> onToggleWeather;                                  ///< Cycle weather preset.
-    std::function<void(float)> onSetTimeOfDay;                              ///< Scrub time-of-day clock (`[0, 24)`).
-    std::function<void()> onSave;                                           ///< Save settlement state to disk.
-    std::function<void()> onLoad;                                           ///< Load settlement state from disk.
-    std::function<void()> onToggleInstantBuild;                             ///< Toggle instant building completion.
+    std::function<void()> onStartGame;                               ///< Dismiss title screen and start play.
+    std::function<void(uint8_t)> onSetSpeed;                         ///< Set simulation speed multiplier.
+    std::function<void()> onToggleWeather;                           ///< Cycle weather preset.
+    std::function<void(float)> onSetTimeOfDay;                       ///< Scrub time-of-day clock (`[0, 24)`).
+    std::function<void()> onSave;                                    ///< Save settlement state to disk.
+    std::function<void()> onLoad;                                    ///< Load settlement state from disk.
+    std::function<void()> onToggleInstantBuild;                      ///< Toggle instant building completion.
     std::function<void(sim::BuildToolKind, std::string_view)> onSelectTool; ///< Select build/road/demolish tool.
-    std::function<void(uint32_t)> onTogglePause;                            ///< Pause or resume a building.
-    std::function<void(uint32_t, int)> onAdjustWorkers;                     ///< Increment/decrement assigned workers.
-    std::function<void(uint32_t)> onUpgradeBuilding;                        ///< Upgrade selected building.
-    std::function<void(uint32_t)> onDemolishBuilding;                       ///< Demolish selected building.
-    std::function<void()> onToggleFollowVillager;                           ///< Toggle shoulder-cam tracking.
-    std::function<void(uint32_t)> onFocusBuilding;                          ///< Pan camera to building ID.
-    std::function<void()> onTriggerFeast;                                   ///< Trigger the village feast morale event.
+    std::function<void(uint32_t)> onTogglePause;                     ///< Pause or resume a building.
+    std::function<void(uint32_t, int)> onAdjustWorkers;              ///< Increment/decrement assigned workers.
+    std::function<void(uint32_t)> onUpgradeBuilding;                 ///< Upgrade selected building.
+    std::function<void(uint32_t)> onDemolishBuilding;                ///< Demolish selected building.
+    std::function<void()> onToggleFollowVillager;                    ///< Toggle shoulder-cam tracking.
+    std::function<void(uint32_t)> onFocusBuilding;                   ///< Pan camera to building ID.
+    std::function<void()> onTriggerFeast;                            ///< Trigger the village feast morale event.
 };
 
 /**

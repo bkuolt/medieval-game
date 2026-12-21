@@ -87,18 +87,18 @@ public:
     [[nodiscard]] const std::vector<DecoPropEntity>& GetDecoProps() const noexcept { return decoProps_; }
 
     // Screen / tool state
-    GameScreen screen{GameScreen::Title};    ///< Active high-level screen (`Title` or playing).
-    uint8_t gameSpeed{1};                    ///< Simulation speed multiplier (`0` = paused).
-    WeatherKind weather{WeatherKind::Sunny}; ///< Active weather preset.
-    float timeOfDay{13.5f};                  ///< Diurnal clock in hours `[0, 24)`.
-    bool instantBuild{false};                ///< Skip construction-site staging when `true`.
-    bool followVillager{false};              ///< Enable over-the-shoulder villager tracking camera.
+    GameScreen screen{GameScreen::Title};                 ///< Active high-level screen (`Title` or playing).
+    uint8_t gameSpeed{1};                                 ///< Simulation speed multiplier (`0` = paused).
+    WeatherKind weather{WeatherKind::Sunny};              ///< Active weather preset.
+    float timeOfDay{13.5f};                               ///< Diurnal clock in hours `[0, 24)`.
+    bool instantBuild{false};                             ///< Skip construction-site staging when `true`.
+    bool followVillager{false};                           ///< Enable over-the-shoulder villager tracking camera.
 
-    BuildToolKind tool{BuildToolKind::Select};       ///< Currently armed player tool.
-    std::string activeBuildTypeId{"cottage_thatch"}; ///< Prefab type selected for placement.
-    float buildRotDeg{0.0f};                         ///< Placement rotation around Y in degrees.
-    std::optional<uint32_t> selectedBuildingId{};    ///< Currently inspected building ID.
-    std::optional<uint32_t> selectedVillagerId{};    ///< Currently inspected villager ID.
+    BuildToolKind tool{BuildToolKind::Select};            ///< Currently armed player tool.
+    std::string activeBuildTypeId{"cottage_thatch"};      ///< Prefab type selected for placement.
+    float buildRotDeg{0.0f};                              ///< Placement rotation around Y in degrees.
+    std::optional<uint32_t> selectedBuildingId{};         ///< Currently inspected building ID.
+    std::optional<uint32_t> selectedVillagerId{};         ///< Currently inspected villager ID.
 
 private:
     void SpawnVillager(VillagerRole role, const glm::vec3& pos, uint32_t homeId);

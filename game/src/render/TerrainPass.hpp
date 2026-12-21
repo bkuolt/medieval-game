@@ -21,11 +21,11 @@ namespace medieval::render {
  * @brief GPU uniform block consumed by `terrain.wgsl` (16-byte aligned, 176 bytes).
  */
 struct alignas(16) TerrainUniforms {
-    glm::mat4 viewProj{1.0f};                       ///< Active camera view-projection matrix.
-    glm::mat4 lightViewProj{1.0f};                  ///< Directional shadow-map light matrix.
+    glm::mat4 viewProj{1.0f};                    ///< Active camera view-projection matrix.
+    glm::mat4 lightViewProj{1.0f};               ///< Directional shadow-map light matrix.
     glm::vec4 sunDirRain{0.35f, 1.0f, 0.25f, 0.0f}; ///< Unit sun direction XYZ and rain wetness W.
-    glm::vec4 params{256.0f, 0.25f, 0.0f, 0.0f};    ///< World size, tiling scale, and elapsed time.
-    glm::vec4 camPos{0.0f, 20.0f, 20.0f, 1.0f};     ///< World-space camera position.
+    glm::vec4 params{256.0f, 0.25f, 0.0f, 0.0f}; ///< World size, tiling scale, and elapsed time.
+    glm::vec4 camPos{0.0f, 20.0f, 20.0f, 1.0f};  ///< World-space camera position.
 };
 static_assert(sizeof(TerrainUniforms) == 176, "TerrainUniforms must be 176 bytes");
 

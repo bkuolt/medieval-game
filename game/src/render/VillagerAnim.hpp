@@ -23,10 +23,10 @@ namespace medieval::render {
  * @brief Cached rest-pose TRS transform for a cloned skeleton node inside an animated actor.
  */
 struct RestNodePose {
-    int targetNodeIndex{-1};                    ///< Index inside the actor's cloned scene-node list.
-    glm::vec3 translation{0.0f};                ///< Rest-pose local translation.
-    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f}; ///< Rest-pose local rotation quaternion.
-    glm::vec3 scale{1.0f};                      ///< Rest-pose local scale.
+    int targetNodeIndex{-1};                      ///< Index inside the actor's cloned scene-node list.
+    glm::vec3 translation{0.0f};                  ///< Rest-pose local translation.
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};   ///< Rest-pose local rotation quaternion.
+    glm::vec3 scale{1.0f};                        ///< Rest-pose local scale.
 };
 
 /**

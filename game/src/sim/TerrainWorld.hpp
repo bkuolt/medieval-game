@@ -29,14 +29,14 @@ namespace medieval::sim {
  */
 class TerrainWorld {
 public:
-    static constexpr int kWorldSizeMeters = 256; ///< World width and depth in meters.
-    static constexpr int kHalfSizeMeters = 128;  ///< Half-extent (`[-128, +128]`).
-    static constexpr int kGridDim = 257;         ///< Height sample count per axis (`kWorldSizeMeters + 1`).
-    static constexpr int kSplatDim = 256;        ///< Coarse splatmap resolution per axis.
-    static constexpr int kHiResSplatDim = 512;   ///< High-resolution GPU splatmap resolution per axis.
-    static constexpr int kChunksPerAxis = 4;     ///< Number of frustum-culled terrain chunks per axis.
-    static constexpr int kChunkQuads = 64;       ///< Quads per terrain chunk edge.
-    static constexpr float kWaterLevel = -0.8f;  ///< Global river/pond water surface elevation (meters).
+    static constexpr int kWorldSizeMeters = 256;  ///< World width and depth in meters.
+    static constexpr int kHalfSizeMeters = 128;   ///< Half-extent (`[-128, +128]`).
+    static constexpr int kGridDim = 257;          ///< Height sample count per axis (`kWorldSizeMeters + 1`).
+    static constexpr int kSplatDim = 256;         ///< Coarse splatmap resolution per axis.
+    static constexpr int kHiResSplatDim = 512;    ///< High-resolution GPU splatmap resolution per axis.
+    static constexpr int kChunksPerAxis = 4;      ///< Number of frustum-culled terrain chunks per axis.
+    static constexpr int kChunkQuads = 64;        ///< Quads per terrain chunk edge.
+    static constexpr float kWaterLevel = -0.8f;   ///< Global river/pond water surface elevation (meters).
 
     TerrainWorld();
 

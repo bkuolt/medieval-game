@@ -32,7 +32,7 @@ enum class CellKind : uint8_t {
  */
 class NavGrid {
 public:
-    static constexpr int kDim = TerrainWorld::kSplatDim;        ///< Grid resolution per axis (cells).
+    static constexpr int kDim = TerrainWorld::kSplatDim;         ///< Grid resolution per axis (cells).
     static constexpr int kHalf = TerrainWorld::kHalfSizeMeters; ///< Half-extent in meters (`[-128, 128)`).
 
     NavGrid();

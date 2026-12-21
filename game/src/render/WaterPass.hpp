@@ -20,10 +20,10 @@ namespace medieval::render {
  * @brief GPU uniform block consumed by `water.wgsl` (16-byte aligned, 112 bytes).
  */
 struct alignas(16) WaterUniforms {
-    glm::mat4 viewProj{1.0f};                                                ///< Active camera view-projection matrix.
+    glm::mat4 viewProj{1.0f};                                     ///< Active camera view-projection matrix.
     glm::vec4 waterParams{0.0f, sim::TerrainWorld::kWaterLevel, 0.0f, 0.0f}; ///< Time, water level, rain, unused.
-    glm::vec4 sunDir{0.35f, 1.0f, 0.25f, 0.0f};                              ///< Unit sun direction XYZ.
-    glm::vec4 cameraPos{0.0f, 15.0f, 20.0f, 0.0f};                           ///< World-space camera position XYZ.
+    glm::vec4 sunDir{0.35f, 1.0f, 0.25f, 0.0f};                   ///< Unit sun direction XYZ.
+    glm::vec4 cameraPos{0.0f, 15.0f, 20.0f, 0.0f};                ///< World-space camera position XYZ.
 };
 static_assert(sizeof(WaterUniforms) == 112, "WaterUniforms must be 112 bytes");
 
