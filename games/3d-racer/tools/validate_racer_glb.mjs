@@ -119,24 +119,45 @@ function validateFile(filePath) {
         if (wy < 0.25 || wy > 0.45) {
           errors.push(`${base} "${wName}" world Y pivot=${wy.toFixed(3)} expected near wheelRadius ~0.34 m`);
         }
+        const t = entry.node.translation;
+        if (Array.isArray(t) && Math.hypot(t[0], t[1], t[2]) > 0.01) {
+          errors.push(`${base} "${wName}" local offset relative to Wheel_Hub must be (0,0,0), got ${JSON.stringify(t)}`);
+        }
       }
     }
-    if (totalTris > 55000) {
-      warnings.push(`${base} has ${totalTris} tris (> 55000 budget)`);
+    if (totalTris > 110000) {
+      warnings.push(`${base} has ${totalTris} tris (> 110000 budget)`);
     }
   }
 
-  if (base.startsWith("palm_") || base.startsWith("pine_") || base.startsWith("shrub_") || base.startsWith("city_tree")) {
+  if (
+    base.startsWith("palm_") ||
+    base.startsWith("pine_") ||
+    base.startsWith("shrub_") ||
+    base.startsWith("city_tree") ||
+    base.includes("grass") ||
+    base.includes("fern") ||
+    base.includes("hibiscus") ||
+    base.includes("wildflower") ||
+    base.includes("agave") ||
+    base.includes("desert_shrub")
+  ) {
     const hasFoliageMat = materials.some((m) => {
       const name = (m.name ?? "").toLowerCase();
       return (
         m.alphaMode === "MASK" ||
         ((!name.includes("bark") && !name.includes("trunk")) &&
-          (name.includes("leaf") || name.includes("foliage") || name.includes("pine") || name.includes("bush")))
+          (name.includes("leaf") ||
+            name.includes("foliage") ||
+            name.includes("pine") ||
+            name.includes("bush") ||
+            name.includes("grass") ||
+            name.includes("fern") ||
+            name.includes("flower")))
       );
     });
     if (!hasFoliageMat) {
-      errors.push(`${base} needs a material named with 'leaf'/'foliage'/'pine'/'bush' (or alphaMode MASK) for GPU wind`);
+      errors.push(`${base} needs a foliage material ('leaf'/'foliage'/'pine'/'bush'/'grass'/'fern'/'flower' or alphaMode MASK)`);
     }
   }
 

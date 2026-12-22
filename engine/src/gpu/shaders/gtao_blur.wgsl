@@ -30,7 +30,7 @@ fn fs_gtao_blur(in : VsOut) -> @location(0) vec4<f32> {
     let aoDims = vec2<i32>(textureDimensions(rawGtaoTex));
     let fullDims = vec2<i32>(textureDimensions(linearDepthTex));
     let centerAoCoord = clamp(vec2<i32>(in.pos.xy), vec2<i32>(0), aoDims - vec2<i32>(1));
-    let centerFullCoord = clamp(centerAoCoord * 2, vec2<i32>(0), fullDims - vec2<i32>(1));
+    let centerFullCoord = clamp(centerAoCoord * 2 + vec2<i32>(1, 1), vec2<i32>(0), fullDims - vec2<i32>(1));
     let centerZ = textureLoad(linearDepthTex, centerFullCoord, 0).r;
 
     if (centerZ > 500000.0) {
@@ -44,7 +44,7 @@ fn fs_gtao_blur(in : VsOut) -> @location(0) vec4<f32> {
     for (var dy = -1; dy <= 1; dy = dy + 1) {
         for (var dx = -1; dx <= 1; dx = dx + 1) {
             let tapAoCoord = clamp(centerAoCoord + vec2<i32>(dx, dy), vec2<i32>(0), aoDims - vec2<i32>(1));
-            let tapFullCoord = clamp(tapAoCoord * 2, vec2<i32>(0), fullDims - vec2<i32>(1));
+            let tapFullCoord = clamp(tapAoCoord * 2 + vec2<i32>(1, 1), vec2<i32>(0), fullDims - vec2<i32>(1));
             let tapAo = textureLoad(rawGtaoTex, tapAoCoord, 0).r;
             let tapZ = textureLoad(linearDepthTex, tapFullCoord, 0).r;
 

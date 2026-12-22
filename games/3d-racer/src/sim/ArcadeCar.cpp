@@ -60,6 +60,66 @@ float ArcadeCar::SpringDamper1D::Step(float target, float stiffness, float dampi
     return value;
 }
 
+float ArcadeCar::EvaluateTrackPuddleMask(float x, float z, float rainIntensity) noexcept {
+    if (rainIntensity <= 0.01f) {
+        return 0.0f;
+    }
+    auto hash21 = [](float px, float pz) noexcept -> float {
+        const float v{std::sin(px * 127.1f + pz * 311.7f) * 43758.5453123f};
+        return v - std::floor(v);
+    };
+    auto vnoise = [&](float px, float pz) noexcept -> float {
+        const float ix{std::floor(px)};
+        const float iz{std::floor(pz)};
+        const float fx{px - ix};
+        const float fz{pz - iz};
+        const float ux{fx * fx * (3.0f - 2.0f * fx)};
+        const float uz{fz * fz * (3.0f - 2.0f * fz)};
+        const float a{hash21(ix, iz)};
+        const float b{hash21(ix + 1.0f, iz)};
+        const float c{hash21(ix, iz + 1.0f)};
+        const float d{hash21(ix + 1.0f, iz + 1.0f)};
+        return glm::mix(glm::mix(a, b, ux), glm::mix(c, d, ux), uz);
+    };
+    float val{0.0f};
+    float amp{0.5f};
+    float px{x * 0.14f};
+    float pz{z * 0.14f};
+    for (int i{0}; i < 4; ++i) {
+        val += amp * vnoise(px, pz);
+        const float nx{px * 2.03f + 13.7f};
+        const float nz{pz * 2.03f + 29.3f};
+        px = nx;
+        pz = nz;
+        amp *= 0.5f;
+    }
+    const float thr{glm::mix(0.74f, 0.38f, std::clamp(rainIntensity, 0.0f, 1.5f) * 0.66f)};
+    const float t{std::clamp((val - thr) / 0.16f, 0.0f, 1.0f)};
+    return t * t * (3.0f - 2.0f * t);
+}
+
+void ArcadeCar::ApplyRearEndImpulse(float deltaSpeedMs, float pitchKickRad) noexcept {
+    state_.speedMs = std::clamp(state_.speedMs + deltaSpeedMs, 0.0f, (config_.physics.topSpeedBoostKmh + 30.0f) * kKmhToMs);
+    state_.speedKmh = state_.speedMs * kMsToKmh;
+    pitchSpring_.velocity += pitchKickRad * 14.0f;
+}
+
+void ArcadeCar::AddBonusPointsAndBoost(int32_t pts, float boostPct) noexcept {
+    if (pts > 0) {
+        state_.totalDriftPts += pts;
+        if (pts == 350) {
+            ++state_.nearMissCount;
+        }
+    }
+    if (boostPct > 0.0f) {
+        state_.boostPercent = std::min(100.0f, state_.boostPercent + boostPct);
+    }
+}
+
+void ArcadeCar::RefreshDriftComboWindow() noexcept {
+    state_.switchWindowTimer = std::max(state_.switchWindowTimer, config_.drift.switchWindowSec);
+}
+
 void ArcadeCar::Reset(const CarConfig& config, const TrackSpline& track, float startS, float startD) noexcept {
     config_ = config;
     state_ = ArcadeCarState{};
@@ -69,6 +129,10 @@ void ArcadeCar::Reset(const CarConfig& config, const TrackSpline& track, float s
     curbBonusCooldown_ = 0.0f;
     stuckTimer_ = 0.0f;
     respawnHoldTimer_ = 0.0f;
+    reverseHoldTimer_ = 0.0f;
+    puddleSplashCooldown_ = 0.0f;
+    apexCooldown_ = 0.0f;
+    boostTapWindow_ = 0.0f;
     lastDriftDir_ = 0;
     smoothedTurnRate_ = 0.0f;
     slipstreamStrength_ = 0.0f;
@@ -246,17 +310,18 @@ void ArcadeCar::UpdateChassisTransform(const TrackSample& sample, float dt, floa
 
     // 4. Physical wheel spin (rear slip 1.38x in boost/drift, ABS brake 0.62x, airborne coast-down)
     const float wheelRadius{std::max(config_.physics.wheelRadiusM, 0.1f)};
+    const float spinSign{state_.isReversing ? -1.0f : 1.0f};
     if (state_.isAirborne) {
         wheelAirSpinRate_ *= std::pow(0.32f, dt);
         for (size_t i{0}; i < 4u; ++i) {
             state_.wheelSpinRad[i] += wheelAirSpinRate_ * dt;
         }
     } else {
-        const float baseOmega{state_.speedMs / wheelRadius};
+        const float baseOmega{(state_.speedMs / wheelRadius) * spinSign};
         wheelAirSpinRate_ = baseOmega;
         float frontMult{1.0f};
         float rearMult{(state_.driftState == DriftState::ActiveDrift || state_.boostActive) ? 1.38f : 1.0f};
-        if (state_.isBraking && state_.speedKmh > 12.0f) {
+        if (state_.isBraking && state_.speedKmh > 12.0f && !state_.isReversing) {
             const float absPulse{0.62f + 0.16f * std::sin(state_.s * 8.0f)};
             frontMult = absPulse;
             rearMult = absPulse;
@@ -265,6 +330,20 @@ void ArcadeCar::UpdateChassisTransform(const TrackSample& sample, float dt, floa
         state_.wheelSpinRad[1] += baseOmega * frontMult * dt;
         state_.wheelSpinRad[2] += baseOmega * rearMult * dt;
         state_.wheelSpinRad[3] += baseOmega * rearMult * dt;
+    }
+
+    // Active rear wing pitch (-4 deg low-drag > 210 km/h vs +26 deg airbrake)
+    const float targetWingRad{(state_.isBraking && state_.speedKmh > 60.0f && !state_.isReversing)
+                                  ? glm::radians(26.0f)
+                                  : ((state_.speedKmh > 210.0f) ? glm::radians(-4.0f) : glm::radians(4.0f))};
+    state_.activeAeroPitchRad = ExpSmooth(state_.activeAeroPitchRad, targetWingRad, 10.0f, dt);
+
+    // Brake disc heat build-up & convective airflow cooling
+    if (state_.isBraking && state_.speedKmh > 120.0f && !state_.isReversing) {
+        state_.brakeHeat01 = std::min(1.0f, state_.brakeHeat01 + 1.15f * dt);
+    } else {
+        const float coolRate{0.18f + 0.0032f * state_.speedKmh};
+        state_.brakeHeat01 = std::max(0.0f, state_.brakeHeat01 - coolRate * dt);
     }
 }
 
@@ -316,7 +395,34 @@ void ArcadeCar::Step(float dt, const CarControlInput& input, const TrackSpline& 
     if (landingReboundTimer_ > 0.0f) {
         landingReboundTimer_ = std::max(0.0f, landingReboundTimer_ - safeDt);
     }
+    if (puddleSplashCooldown_ > 0.0f) {
+        puddleSplashCooldown_ = std::max(0.0f, puddleSplashCooldown_ - safeDt);
+    }
+    if (apexCooldown_ > 0.0f) {
+        apexCooldown_ = std::max(0.0f, apexCooldown_ - safeDt);
+    }
+    if (boostTapWindow_ > 0.0f) {
+        boostTapWindow_ = std::max(0.0f, boostTapWindow_ - safeDt);
+    }
+    if (state_.backfireTimer > 0.0f) {
+        state_.backfireTimer = std::max(0.0f, state_.backfireTimer - safeDt);
+    }
     state_.isBraking = (brake > 0.12f);
+
+    // Reverse gear FSM (hold brake while stopped >= 0.18 s)
+    if (!state_.isAirborne && state_.speedKmh < 3.5f && brake > 0.25f && throttle < 0.10f) {
+        reverseHoldTimer_ += safeDt;
+        if (reverseHoldTimer_ >= 0.18f) {
+            state_.isReversing = true;
+        }
+    } else if (throttle > 0.15f || state_.isAirborne) {
+        reverseHoldTimer_ = 0.0f;
+        if (state_.speedKmh < 6.0f || throttle > 0.25f) {
+            state_.isReversing = false;
+        }
+    } else {
+        reverseHoldTimer_ = 0.0f;
+    }
     if (state_.switchWindowTimer > 0.0f) {
         state_.switchWindowTimer = std::max(0.0f, state_.switchWindowTimer - safeDt);
         if (state_.switchWindowTimer <= 0.0f) {
@@ -338,17 +444,30 @@ void ArcadeCar::Step(float dt, const CarControlInput& input, const TrackSpline& 
         state_.boostPadTimer = std::max(0.0f, state_.boostPadTimer - safeDt);
     }
 
-    // Nitro Boost activation & drain
-    if ((input.boostPressed || input.boostHeld) && !state_.boostActive &&
-        state_.boostPercent >= config_.boost.minActivationPercent) {
+    // Nitro Boost & Turbo-Overdrive activation (double-tap or hold >= 80%)
+    if (input.boostPressed && !state_.boostActive && state_.boostPercent >= config_.boost.minActivationPercent) {
         state_.boostActive = true;
-        outEvents.push_back(SimEvent{.type = SimEventType::BoostIgnite, .value0 = state_.boostPercent});
+        state_.isOverdrive = (state_.boostPercent >= 80.0f && boostTapWindow_ > 0.0f);
+        state_.backfireTimer = 0.09f;
+        boostTapWindow_ = 0.35f;
+        outEvents.push_back(SimEvent{.type = state_.isOverdrive ? SimEventType::OverdriveIgnite
+                                                                : SimEventType::BoostIgnite,
+                                     .value0 = state_.boostPercent});
+    } else if (input.boostHeld && !state_.boostActive && state_.boostPercent >= config_.boost.minActivationPercent) {
+        state_.boostActive = true;
+        state_.isOverdrive = (state_.boostPercent >= 80.0f);
+        state_.backfireTimer = 0.09f;
+        outEvents.push_back(SimEvent{.type = state_.isOverdrive ? SimEventType::OverdriveIgnite
+                                                                : SimEventType::BoostIgnite,
+                                     .value0 = state_.boostPercent});
     }
     if (state_.boostActive) {
-        state_.boostPercent = std::max(0.0f, state_.boostPercent - config_.boost.drainPerSec * safeDt);
+        const float drain{config_.boost.drainPerSec * (state_.isOverdrive ? 1.25f : 1.0f)};
+        state_.boostPercent = std::max(0.0f, state_.boostPercent - drain * safeDt);
         if (state_.boostPercent <= 0.01f) {
             state_.boostPercent = 0.0f;
             state_.boostActive = false;
+            state_.isOverdrive = false;
         }
     }
 
@@ -357,9 +476,25 @@ void ArcadeCar::Step(float dt, const CarControlInput& input, const TrackSpline& 
         state_.boostPercent = std::min(100.0f, state_.boostPercent + 9.0f * slipstreamStrength_ * safeDt);
     }
 
-    // Longitudinal dynamics with slope gravity
+    // Longitudinal dynamics with slope gravity, reverse gear, aquaplaning & runoff gravel drag
     const TrackSample curSample{track.EvaluateAtS(state_.s)};
-    float targetTopKmh{state_.boostActive ? config_.physics.topSpeedBoostKmh : config_.physics.topSpeedNormalKmh};
+    state_.inTunnel = curSample.isTunnel;
+    const float rainLevel{std::clamp((1.0f - wetGripFactor_) / 0.14f, 0.0f, 1.0f)};
+    const float puddle{(!state_.isAirborne && rainLevel > 0.05f)
+                           ? EvaluateTrackPuddleMask(state_.worldPos.x, state_.worldPos.z, rainLevel)
+                           : 0.0f};
+    const bool aquaplaning{(rainLevel > 0.05f && puddle > 0.38f && !state_.isAirborne && state_.speedKmh > 60.0f)};
+    if (aquaplaning && puddleSplashCooldown_ <= 0.0f) {
+        puddleSplashCooldown_ = 0.38f;
+        outEvents.push_back(SimEvent{.type = SimEventType::PuddleSplash, .value0 = puddle, .value1 = state_.speedKmh});
+    }
+    const bool inRunoff{(!state_.isAirborne && curSample.runoffWidthM > 0.1f &&
+                         std::abs(state_.d) > (curSample.width * 0.5f - 0.5f))};
+    const float localGrip{wetGripFactor_ * (aquaplaning ? 0.62f : 1.0f) * (inRunoff ? 0.58f : 1.0f)};
+    const float downforceGripBonus{1.0f + 0.16f * std::clamp(state_.speedKmh / 240.0f, 0.0f, 1.0f)};
+
+    float targetTopKmh{state_.boostActive ? (config_.physics.topSpeedBoostKmh + (state_.isOverdrive ? 14.0f : 0.0f))
+                                          : config_.physics.topSpeedNormalKmh};
     targetTopKmh += 18.0f * slipstreamStrength_;
     if (state_.exitBoostTimer > 0.0f) {
         targetTopKmh = std::max(targetTopKmh, config_.physics.topSpeedNormalKmh + state_.exitBoostBonusKmh);
@@ -375,53 +510,91 @@ void ArcadeCar::Step(float dt, const CarControlInput& input, const TrackSpline& 
     const float prevSpeedMs{state_.speedMs};
     float accelMs2{0.0f};
     if (!state_.isAirborne) {
-        if (throttle > 0.01f || state_.boostActive || state_.boostPadTimer > 0.0f) {
-            const float effThrottle{
-                std::max(throttle, (state_.boostActive || state_.boostPadTimer > 0.0f) ? 1.0f : 0.0f)};
-            const float ratio{std::clamp(state_.speedMs / vMaxMs, 0.0f, 1.25f)};
-            if (ratio < 1.0f) {
-                const float boostMult{(state_.boostActive || state_.boostPadTimer > 0.0f) ? 1.45f : 1.0f};
-                const float slipMult{1.0f + 0.22f * slipstreamStrength_};
-                accelMs2 = config_.physics.baseAccelMs2 * boostMult * slipMult *
-                           (1.0f - std::pow(ratio, config_.physics.accelCurveExponent)) * effThrottle;
+        if (state_.isReversing) {
+            constexpr float kMaxRevMs{38.0f * kKmhToMs};
+            if (brake > 0.05f && state_.speedMs < kMaxRevMs) {
+                accelMs2 = 12.5f * brake;
             } else {
-                accelMs2 = -(state_.speedMs - vMaxMs) * 2.5f;
+                accelMs2 = -10.0f;
+            }
+            if (throttle > 0.15f) {
+                accelMs2 = -22.0f;
             }
         } else {
-            accelMs2 = -config_.physics.coastDecelMs2;
+            if (throttle > 0.01f || state_.boostActive || state_.boostPadTimer > 0.0f) {
+                const float effThrottle{
+                    std::max(throttle, (state_.boostActive || state_.boostPadTimer > 0.0f) ? 1.0f : 0.0f)};
+                const float ratio{std::clamp(state_.speedMs / vMaxMs, 0.0f, 1.25f)};
+                if (ratio < 1.0f) {
+                    const float boostMult{(state_.boostActive || state_.boostPadTimer > 0.0f) ? 1.45f : 1.0f};
+                    const float slipMult{1.0f + 0.22f * slipstreamStrength_};
+                    accelMs2 = config_.physics.baseAccelMs2 * boostMult * slipMult *
+                               (1.0f - std::pow(ratio, config_.physics.accelCurveExponent)) * effThrottle;
+                } else {
+                    accelMs2 = -(state_.speedMs - vMaxMs) * 2.5f;
+                }
+            } else {
+                accelMs2 = -config_.physics.coastDecelMs2;
+            }
+            if (brake > 0.01f) {
+                accelMs2 -= config_.physics.brakeDecelMs2 * brake * localGrip;
+            }
         }
-        if (brake > 0.01f) {
-            accelMs2 -= config_.physics.brakeDecelMs2 * brake * wetGripFactor_;
+        if (aquaplaning) {
+            accelMs2 -= 2.4f;
+        }
+        if (inRunoff) {
+            accelMs2 -= 14.0f;
         }
         // Slope gravity along track tangent
-        accelMs2 -= 9.81f * std::clamp(curSample.tangent.y, -0.45f, 0.45f) * 0.65f;
+        accelMs2 -= 9.81f * std::clamp(curSample.tangent.y, -0.45f, 0.45f) * (state_.isReversing ? -0.65f : 0.65f);
     } else {
-        // Gentle air drag in mid-air
+        // Gentle air drag & mid-air nose pitch authority (+-6 deg)
         accelMs2 = -0.35f;
+        const float targetAirPitch{glm::radians((brake - throttle) * 6.0f)};
+        state_.airPitchRad = ExpSmooth(state_.airPitchRad, targetAirPitch, 7.0f, safeDt);
+    }
+    if (!state_.isAirborne) {
+        state_.airPitchRad = ExpSmooth(state_.airPitchRad, 0.0f, 14.0f, safeDt);
     }
 
     state_.speedMs =
-        std::clamp(state_.speedMs + accelMs2 * safeDt, 0.0f, (config_.physics.topSpeedBoostKmh + 30.0f) * kKmhToMs);
+        std::clamp(state_.speedMs + accelMs2 * safeDt, 0.0f, (config_.physics.topSpeedBoostKmh + 44.0f) * kKmhToMs);
     state_.speedKmh = state_.speedMs * kMsToKmh;
 
-    // 6-speed automatic transmission with hysteresis
-    const int32_t oldGear{state_.gear};
-    int32_t newGear{oldGear};
-    while (newGear < 6 && state_.speedKmh > config_.physics.gearTopSpeedsKmh[static_cast<size_t>(newGear - 1)]) {
-        ++newGear;
+    // 6-speed automatic transmission with hysteresis (or Reverse = -1)
+    if (state_.isReversing) {
+        state_.gear = -1;
+        state_.rpm01 = std::clamp(state_.speedKmh / 38.0f, 0.15f, 0.90f);
+    } else {
+        const int32_t oldGear{std::max(1, state_.gear)};
+        int32_t newGear{oldGear};
+        while (newGear < 6 && state_.speedKmh > config_.physics.gearTopSpeedsKmh[static_cast<size_t>(newGear - 1)]) {
+            ++newGear;
+        }
+        while (newGear > 1 && state_.speedKmh < (config_.physics.gearTopSpeedsKmh[static_cast<size_t>(newGear - 2)] -
+                                                 config_.physics.gearDownHysteresisKmh)) {
+            --newGear;
+        }
+        if (newGear != oldGear) {
+            state_.gear = newGear;
+            state_.backfireTimer = 0.09f;
+            outEvents.push_back(SimEvent{.type = SimEventType::GearShift, .value0 = state_.speedKmh, .intVal = newGear});
+        } else if (state_.gear < 1) {
+            state_.gear = 1;
+        }
+        const float gearLowKmh{(state_.gear <= 1) ? 0.0f
+                                                  : config_.physics.gearTopSpeedsKmh[static_cast<size_t>(state_.gear - 2)]};
+        const float gearHighKmh{config_.physics.gearTopSpeedsKmh[static_cast<size_t>(state_.gear - 1)]};
+        state_.rpm01 = std::clamp((state_.speedKmh - gearLowKmh) / std::max(gearHighKmh - gearLowKmh, 1.0f), 0.15f, 1.0f);
     }
-    while (newGear > 1 && state_.speedKmh < (config_.physics.gearTopSpeedsKmh[static_cast<size_t>(newGear - 2)] -
-                                             config_.physics.gearDownHysteresisKmh)) {
-        --newGear;
+
+    // Throttle-lift backfire pop & turbo flutter at high RPM
+    if (prevThrottle_ > 0.72f && throttle < 0.16f && state_.rpm01 > 0.78f && !state_.isReversing &&
+        state_.backfireTimer <= 0.0f) {
+        state_.backfireTimer = 0.09f;
+        outEvents.push_back(SimEvent{.type = SimEventType::ThrottleLiftPop, .value0 = state_.rpm01});
     }
-    if (newGear != oldGear) {
-        state_.gear = newGear;
-        outEvents.push_back(SimEvent{.type = SimEventType::GearShift, .value0 = state_.speedKmh, .intVal = newGear});
-    }
-    const float gearLowKmh{(state_.gear <= 1) ? 0.0f
-                                              : config_.physics.gearTopSpeedsKmh[static_cast<size_t>(state_.gear - 2)]};
-    const float gearHighKmh{config_.physics.gearTopSpeedsKmh[static_cast<size_t>(state_.gear - 1)]};
-    state_.rpm01 = std::clamp((state_.speedKmh - gearLowKmh) / std::max(gearHighKmh - gearLowKmh, 1.0f), 0.15f, 1.0f);
 
     // Drift FSM (seamless 0.11s initiation & smooth ActiveDrift)
     const bool throttleLift{(prevThrottle_ > 0.65f && throttle < 0.25f)};
@@ -459,6 +632,7 @@ void ArcadeCar::Step(float dt, const CarControlInput& input, const TrackSpline& 
             state_.speedKmh = state_.speedMs * kMsToKmh;
             state_.boostPercent = std::min(100.0f, state_.boostPercent + boostBonusPct);
             state_.driftState = DriftState::DriftExitBoost;
+            state_.backfireTimer = 0.09f;
             outEvents.push_back(SimEvent{
                 .type = SimEventType::ExitBoost,
                 .value0 = state_.exitBoostBonusKmh,
@@ -557,7 +731,9 @@ void ArcadeCar::Step(float dt, const CarControlInput& input, const TrackSpline& 
             bankDrift(true);
         }
     } else {
-        targetTurnRate = steer * glm::mix(2.25f, 1.18f, speed01) * std::min(state_.speedMs / 6.0f, 1.0f) * wetGripFactor_;
+        const float dirSign{state_.isReversing ? -1.0f : 1.0f};
+        targetTurnRate = dirSign * steer * glm::mix(2.25f, 1.18f, speed01) * std::min(state_.speedMs / 6.0f, 1.0f) *
+                         localGrip * downforceGripBonus;
         smoothedTurnRate_ = ExpSmooth(smoothedTurnRate_, targetTurnRate, 16.0f, safeDt);
         state_.velAngleRad = WrapAnglePi(state_.velAngleRad + smoothedTurnRate_ * safeDt);
         betaRad = ExpSmooth(betaRad, 0.0f, 12.0f, safeDt);
@@ -567,9 +743,10 @@ void ArcadeCar::Step(float dt, const CarControlInput& input, const TrackSpline& 
     state_.slipAngleDeg =
         glm::degrees(std::clamp(WrapAnglePi(state_.yawRad - state_.velAngleRad), -maxBetaRad, maxBetaRad));
 
-    // Advance XZ position along velocity vector
+    // Advance XZ position along velocity vector (inverted when reversing)
     const float prevS{state_.s};
-    const glm::vec3 velDir{ForwardXZ(state_.velAngleRad)};
+    const float moveSign{state_.isReversing ? -1.0f : 1.0f};
+    const glm::vec3 velDir{ForwardXZ(state_.velAngleRad) * moveSign};
     state_.worldPos.x += velDir.x * state_.speedMs * safeDt;
     state_.worldPos.z += velDir.z * state_.speedMs * safeDt;
 
@@ -580,16 +757,21 @@ void ArcadeCar::Step(float dt, const CarControlInput& input, const TrackSpline& 
     state_.trackGroundY = proj.trackY;
 
     // Vertical & Airborne physics over crests/jumps
-    const float groundSlopeVel{(state_.trackGroundY - prevTrackY_) / safeDt};
+    const float rawSlopeVel{(state_.trackGroundY - prevTrackY_) / safeDt};
+    const float groundSlopeVel{std::clamp(rawSlopeVel, -40.0f, 40.0f)};
     prevTrackY_ = state_.trackGroundY;
 
     if (!state_.isAirborne) {
-        // Launch into air when cresting a sharp downward drop at high speed
-        const float dropDelta{prevGroundSlopeVel_ - groundSlopeVel};
-        if (state_.speedKmh > 135.0f && dropDelta > 3.2f && groundSlopeVel < -1.5f) {
+        // Launch into air when cresting a sharp downward drop at high speed (m/s^2 curvature acceleration)
+        const float dropAccel{(prevGroundSlopeVel_ - groundSlopeVel) / safeDt};
+        if (state_.speedKmh > 135.0f && dropAccel > 8.5f && groundSlopeVel < -0.5f) {
             state_.isAirborne = true;
-            state_.verticalVel = std::max(prevGroundSlopeVel_, 1.5f);
+            state_.verticalVel = std::max(prevGroundSlopeVel_, 2.0f);
             state_.airTimeSec = 0.0f;
+            for (auto& ws : wheelSprings_) {
+                ws.value = std::min(ws.value, 0.0f);
+                ws.velocity = std::min(ws.velocity, -0.8f);
+            }
             if (state_.driftState == DriftState::ActiveDrift) {
                 bankDrift(false);
             }
@@ -607,11 +789,17 @@ void ArcadeCar::Step(float dt, const CarControlInput& input, const TrackSpline& 
         if (state_.carY <= state_.trackGroundY) {
             state_.carY = state_.trackGroundY;
             const float landedAirTime{state_.airTimeSec};
+            const float impactVy{std::abs(state_.verticalVel)};
             state_.verticalVel = 0.0f;
             state_.isAirborne = false;
             state_.airTimeSec = 0.0f;
             state_.driftState = DriftState::NormalGrip;
             landingReboundTimer_ = 0.22f;
+            if (impactVy > 8.0f) {
+                const float lossFrac{std::clamp((impactVy - 8.0f) * 0.015f, 0.0f, 0.07f)};
+                state_.speedMs *= (1.0f - lossFrac);
+                state_.speedKmh = state_.speedMs * kMsToKmh;
+            }
             const int32_t airPts{static_cast<int32_t>(std::lround(landedAirTime * 600.0f))};
             if (landedAirTime >= 0.25f && airPts > 0) {
                 state_.totalDriftPts += airPts;
@@ -628,11 +816,21 @@ void ArcadeCar::Step(float dt, const CarControlInput& input, const TrackSpline& 
     prevGroundSlopeVel_ = groundSlopeVel;
 
     const float halfRoad{proj.sample.width * 0.5f};
-    const float maxD{std::max(1.0f, halfRoad - config_.physics.carHalfWidthM)};
+    const float maxD{std::max(1.0f, halfRoad + proj.sample.runoffWidthM - config_.physics.carHalfWidthM)};
     const float distToWall{std::max(0.0f, maxD - std::abs(state_.d))};
     state_.closeToWall = (distToWall < config_.boost.closeWallDistM);
     state_.onCurb = !state_.isAirborne && ((state_.d < -(halfRoad - 2.2f) && proj.sample.curbLeft) ||
                                            (state_.d > (halfRoad - 2.2f) && proj.sample.curbRight));
+
+    // Apex-Mastery: clip inside curb of sharp corner at > 125 km/h
+    if (state_.onCurb && std::abs(proj.sample.curvature) > 0.015f && state_.speedKmh > 125.0f &&
+        apexCooldown_ <= 0.0f) {
+        apexCooldown_ = 1.6f;
+        state_.totalDriftPts += 200;
+        ++state_.apexCount;
+        RefreshDriftComboWindow();
+        outEvents.push_back(SimEvent{.type = SimEventType::ApexHit, .value0 = 200.0f});
+    }
 
     if (state_.driftState == DriftState::ActiveDrift) {
         if (state_.closeToWall && !state_.inWallSlide && closeWallBonusCooldown_ <= 0.0f) {

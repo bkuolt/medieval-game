@@ -155,6 +155,9 @@ constexpr char kEmbParticlesSim[] = {
 constexpr char kEmbParticlesRender[] = {
 #embed "shaders/particles_render.wgsl"
 };
+constexpr char kEmbWeatherSim[] = {
+#embed "shaders/weather_sim.wgsl"
+};
 
 #if __has_embed("shaders/spirv/pbr.spv")
 alignas(uint32_t) constexpr unsigned char kEmbSpvBrdfLut[] = {
@@ -250,6 +253,15 @@ alignas(uint32_t) constexpr unsigned char kEmbSpvRtPathtrace[] = {
 alignas(uint32_t) constexpr unsigned char kEmbSpvRtPathtraceBindless[] = {
 #embed "shaders/spirv/rt_pathtrace_bindless.spv"
 };
+alignas(uint32_t) constexpr unsigned char kEmbSpvParticlesSim[] = {
+#embed "shaders/spirv/particles_sim.spv"
+};
+alignas(uint32_t) constexpr unsigned char kEmbSpvParticlesRender[] = {
+#embed "shaders/spirv/particles_render.spv"
+};
+alignas(uint32_t) constexpr unsigned char kEmbSpvWeatherSim[] = {
+#embed "shaders/spirv/weather_sim.spv"
+};
 #define BGL_GPU_SPIRV_EMBEDDED 1
 #endif
 
@@ -264,7 +276,7 @@ struct EmbeddedEntry {
     std::string_view bytes;
 };
 
-constexpr std::array<EmbeddedEntry, 43> kEmbeddedShaders{{
+constexpr std::array<EmbeddedEntry, 44> kEmbeddedShaders{{
     {"common/uniforms.wgsl", {kEmbCommonUniforms, sizeof(kEmbCommonUniforms)}},
     {"common/ggx_sample.wgsl", {kEmbCommonGgxSample, sizeof(kEmbCommonGgxSample)}},
     {"common/weather.wgsl", {kEmbCommonWeather, sizeof(kEmbCommonWeather)}},
@@ -308,6 +320,7 @@ constexpr std::array<EmbeddedEntry, 43> kEmbeddedShaders{{
     {"selection_ring.wgsl", {kEmbSelectionRing, sizeof(kEmbSelectionRing)}},
     {"particles_sim.wgsl", {kEmbParticlesSim, sizeof(kEmbParticlesSim)}},
     {"particles_render.wgsl", {kEmbParticlesRender, sizeof(kEmbParticlesRender)}},
+    {"weather_sim.wgsl", {kEmbWeatherSim, sizeof(kEmbWeatherSim)}},
 }};
 
 #if defined(BGL_GPU_SPIRV_EMBEDDED)
@@ -317,7 +330,7 @@ struct EmbeddedSpirvEntry {
     size_t byteSize;
 };
 
-constexpr std::array<EmbeddedSpirvEntry, 31> kEmbeddedSpirvShaders{{
+constexpr std::array<EmbeddedSpirvEntry, 34> kEmbeddedSpirvShaders{{
     {"brdf_lut.wgsl", kEmbSpvBrdfLut, sizeof(kEmbSpvBrdfLut)},
     {"ggx_prefilter.wgsl", kEmbSpvGgxPrefilter, sizeof(kEmbSpvGgxPrefilter)},
     {"tonemap.wgsl", kEmbSpvTonemap, sizeof(kEmbSpvTonemap)},
@@ -349,6 +362,9 @@ constexpr std::array<EmbeddedSpirvEntry, 31> kEmbeddedSpirvShaders{{
     {"rt_composite.wgsl", kEmbSpvRtComposite, sizeof(kEmbSpvRtComposite)},
     {"rt_pathtrace.wgsl", kEmbSpvRtPathtrace, sizeof(kEmbSpvRtPathtrace)},
     {"rt_pathtrace_bindless.wgsl", kEmbSpvRtPathtraceBindless, sizeof(kEmbSpvRtPathtraceBindless)},
+    {"particles_sim.wgsl", kEmbSpvParticlesSim, sizeof(kEmbSpvParticlesSim)},
+    {"particles_render.wgsl", kEmbSpvParticlesRender, sizeof(kEmbSpvParticlesRender)},
+    {"weather_sim.wgsl", kEmbSpvWeatherSim, sizeof(kEmbSpvWeatherSim)},
 }};
 #endif
 #endif

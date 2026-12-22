@@ -356,7 +356,8 @@ void QuadtreeNode::QueryFrustum(const core::Frustum& frustum, const glm::vec3& c
                         }
 
                         // Register large near/mid objects as conservative occluders
-                        if (item.canOcclude && ndcArea > 0.035f) {
+                        if (item.canOcclude && item.node && item.node->visible && !item.node->IsZeroScale() &&
+                            ndcArea > 0.035f) {
                             occlusionBuf->RasterizeOccluder(itemNdcMin, itemNdcMax, itemMaxZ);
                         }
                     }

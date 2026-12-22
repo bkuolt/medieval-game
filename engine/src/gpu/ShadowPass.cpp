@@ -303,8 +303,10 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
 
     const bool focusChanged{(focusRadius_ > 1.0f) && (std::abs(focusRadius_ - lastFocusRadius_) > 0.05f ||
                                                       glm::distance(focusCenter_, lastFocusCenter_) > 1.0f)};
-    const bool windAnimating{std::abs(windTimeSec - lastWindTime_) > 0.016f};
-    if (!extraCasters && !dirty_ && !focusChanged && !windAnimating &&
+    const bool windAnimating{std::abs(windStrength) > 1e-4f || std::abs(windStrength - lastWindStrength_) > 1e-4f};
+    if (!extraCasters && !dirty_ && !focusChanged &&
+        !(windAnimating && std::abs(windTimeSec - lastWindTime_) > 0.016f) &&
+        !(std::abs(windStrength - lastWindStrength_) > 1e-4f) &&
         (!scene.animationPlaying || scene.activeAnimationIndex < 0) && lastScene_ == &scene &&
         lastTransformVersion_ == scene.transformVersion_ && glm::distance(lastLightDir_, safeDir) < 1e-4f) {
         return;
@@ -424,6 +426,10 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
         }
     }
 
+    if (!extraCasters && drawItemsScratch_.empty()) {
+        return;
+    }
+
     auto pass{encoder.BeginRenderPass({
         .label = "DirectionalShadowDepthPass",
         .depthAttachment =
@@ -522,6 +528,7 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
     lastFocusCenter_ = focusCenter_;
     lastFocusRadius_ = focusRadius_;
     lastWindTime_ = windTimeSec;
+    lastWindStrength_ = windStrength;
 }
 
 core::Result<void> ShadowPass::CreatePipeline(bool validateScope) {

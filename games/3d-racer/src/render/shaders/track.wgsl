@@ -293,22 +293,34 @@ fn fs_track(in : TrackVsOut) -> @location(0) vec4<f32> {
         let macroTone = valueNoise2D(vec2<f32>(u * 4.5, s * 0.08));
         albedo = vec3<f32>(0.145, 0.156, 0.178) * (0.95 + 0.06 * (grainBil - 0.5) * grainRollOff + 0.05 * macroTone);
 
-        // Ideal racing line rubber groove
+        // Ideal racing line rubber groove + worn white markings
         let idealU = 0.5 - clamp(in.attrs.y * 8.5, -0.34, 0.34);
         let curveWeight = smoothstep(0.0025, 0.013, abs(in.attrs.y));
         let lineDist = abs(u - idealU);
-        let rubberMask = (1.0 - smoothstep(0.05, 0.20, lineDist)) * (0.22 + 0.58 * curveWeight);
-        albedo = mix(albedo, vec3<f32>(0.095, 0.102, 0.120), rubberMask);
+        let rubberMask = (1.0 - smoothstep(0.05, 0.22, lineDist)) * (0.28 + 0.58 * curveWeight);
+        albedo = mix(albedo, vec3<f32>(0.082, 0.090, 0.106), rubberMask);
 
-        // Crisp anti-aliased white edge lines & center dashes
         let leftEdge = 1.0 - smoothstep(0.022 - fwU, 0.022 + fwU, abs(u - 0.032));
         let rightEdge = 1.0 - smoothstep(0.022 - fwU, 0.022 + fwU, abs(u - 0.968));
         let centerU = 1.0 - smoothstep(0.010 - fwU, 0.010 + fwU, abs(u - 0.5));
         let dashPhase = fract(s / 9.0);
         let centerDash = (1.0 - smoothstep(0.42 - fwS * 0.05, 0.42 + fwS * 0.05, dashPhase)) *
                          smoothstep(0.0, 0.04, dashPhase);
-        let paintMask = clamp(leftEdge + rightEdge + centerU * centerDash, 0.0, 1.0);
+        let paintWear = 0.86 + 0.14 * valueNoise2D(vec2<f32>(u * 18.0, s * 0.55));
+        let paintMask = clamp(leftEdge + rightEdge + centerU * centerDash, 0.0, 1.0) * paintWear;
         albedo = mix(albedo, vec3<f32>(0.92, 0.94, 0.96), paintMask * 0.92);
+
+        // Reflective road cat's-eyes every 12 m along edge lanes
+        let studPhase = abs(fract(s / 12.0) - 0.5);
+        let studU = min(abs(u - 0.055), abs(u - 0.945));
+        let studMask = (1.0 - smoothstep(0.008, 0.022, studPhase)) * (1.0 - smoothstep(0.008, 0.018, studU));
+        if (studMask > 0.01) {
+            metallic = max(metallic, studMask * 0.9);
+            if (trackUbo.params.z > 0.5) {
+                let studCol = select(vec3<f32>(0.15, 2.2, 2.6), vec3<f32>(2.4, 1.25, 0.18), abs(in.attrs.y) > 0.008);
+                emissive += studCol * studMask;
+            }
+        }
 
         // Anti-aliased Start/Finish Checkerboard across s in [10.0, 14.0]
         if (s > 9.5 && s < 14.5) {
@@ -320,7 +332,7 @@ fn fs_track(in : TrackVsOut) -> @location(0) vec4<f32> {
             albedo = mix(albedo, chkCol, inBand * 0.92);
         }
 
-        baseRoughness = mix(0.68, 0.48, rubberMask);
+        baseRoughness = mix(0.76, 0.54, rubberMask);
     } else if (surfaceId == 1) {
         // Zero-aliasing 3D Red/White Curbs via fwidth-filtered aaStripe
         let stripe = aaStripe(s, 3.6);
@@ -369,11 +381,29 @@ fn fs_track(in : TrackVsOut) -> @location(0) vec4<f32> {
 
     var N = normalize(in.worldNormal);
 
+    // Asphalt micro-normal grain perturbation (+-0.035 faded smoothly with distance)
+    if (surfaceId == 0) {
+        let microFade = 1.0 - smoothstep(14.0, 48.0, camDist);
+        if (microFade > 0.01) {
+            let eps = 0.08;
+            let h0 = valueNoise2D(in.worldPos.xz * 7.5);
+            let hx = valueNoise2D((in.worldPos.xz + vec2<f32>(eps, 0.0)) * 7.5);
+            let hz = valueNoise2D((in.worldPos.xz + vec2<f32>(0.0, eps)) * 7.5);
+            N = normalize(N + vec3<f32>((h0 - hx), 0.0, (h0 - hz)) * (0.28 * microFade));
+        }
+    }
+
     // Rain storm wet puddles & animated raindrop ripples (weatherMode == 1.0)
     let rainIntensity = select(0.0, clamp(sceneLighting.weatherParams.y, 0.0, 1.5), sceneLighting.weatherParams.x == 1.0);
     var puddleMask = 0.0;
     if (rainIntensity > 0.01) {
         puddleMask = calculateRainPuddleMask(in.worldPos, N.y, rainIntensity);
+        if (surfaceId == 0) {
+            // Swept tire dry-tracks along uv.x ~ 0.34 & 0.66 reduce puddle water film
+            let trackDist = min(abs(u - 0.34), abs(u - 0.66));
+            let trackClear = 1.0 - smoothstep(0.04, 0.11, trackDist);
+            puddleMask *= mix(1.0, 0.45, trackClear);
+        }
         let wetFactor = clamp(rainIntensity * 0.85, 0.0, 0.88);
         albedo *= mix(1.0, 0.64, wetFactor * 0.65 + puddleMask * 0.35);
         baseRoughness = mix(baseRoughness, 0.16, wetFactor);

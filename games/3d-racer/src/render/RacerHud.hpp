@@ -1,7 +1,8 @@
 /**
  * @file RacerHud.hpp
- * @brief Arcade racing HUD (bgl::ui) with floating outlined typography, world-space drift counter,
- *        -12 deg skewed boost bar, action popups, finish summary, F3 telemetry, F4 live tuning, and pause menu.
+ * @brief Arcade racing HUD (bgl::ui) with floating outlined typography, RPM/slip/boost bars,
+ *        rival gap tower, world-space drift counter, action popups, finish medals, F3 telemetry,
+ *        F4 live tuning, photo mode, and pause menu.
  */
 #ifndef RACER_RENDER_RACERHUD_HPP
 #define RACER_RENDER_RACERHUD_HPP
@@ -17,8 +18,26 @@
 #include <glm/glm.hpp>
 #include <span>
 #include <string>
+#include <string_view>
 
 namespace racer::render {
+
+struct RacerGapEntry {
+    std::string_view name{};
+    float gapSec{0.0f};
+    bool ahead{true};
+    glm::vec3 color{1.0f};
+};
+
+struct RacerHudExtra {
+    std::span<const RacerGapEntry> gaps{};
+    sim::GameMode gameMode{sim::GameMode::ArcadeRace};
+    const sim::TrackMedalsDef* medals{nullptr};
+    int32_t grandPrixPts{0};
+    int32_t grandPrixRound{0};
+    bool photoMode{false};
+    std::string_view photoGradeName{};
+};
 
 struct RacerHudCallbacks {
     std::function<void()> onResume{};
@@ -30,6 +49,7 @@ struct RacerHudCallbacks {
     std::function<void()> onCycleTimeOfDay{};
     std::function<void()> onToggleWeather{};
     std::function<void()> onToggleGhost{};
+    std::function<void()> onCycleGameMode{};
 };
 
 struct RacerHudTelemetry {
@@ -54,11 +74,20 @@ public:
     void UpdateLoading(float progress01, const std::string& status);
     void HideLoading(bool immediate = false);
     void SetCarConfig(const sim::CarConfig& cfg) noexcept { liveTuningCfg_ = cfg; }
+    void SetTrackName(std::string_view name) { trackName_ = std::string{name}; }
+    void ShowModeToast(std::string_view text) {
+        if (!ready_) {
+            return;
+        }
+        actionPopupLbl_.SetText(std::string{text});
+        actionPopupLbl_.SetColor({0.25f, 0.94f, 1.0f, 1.0f});
+        actionPopupTimer_ = 1.2f;
+    }
 
     void Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputState& uiInput, const sim::ArcadeCarState& car,
                 const sim::RaceSessionState& session, std::span<const sim::SimEvent> events, const glm::mat4& viewProj,
                 const RacerHudTelemetry& telemetry, bool paused, bool showTelemetry, bool showTuning,
-                bool newRecordAchieved, const app::TrackRecord* trackRecord);
+                bool newRecordAchieved, const app::TrackRecord* trackRecord, const RacerHudExtra& extra = {});
 
     void Render(bgl::rhi::RenderPassEncoder& swapchainPass, uint32_t vpW, uint32_t vpH) {
         if (ready_) {
@@ -76,6 +105,7 @@ private:
     bool ready_{false};
     RacerHudCallbacks cb_{};
     sim::CarConfig liveTuningCfg_{};
+    std::string trackName_{"Track"};
 
     // Floating arcade HUD widgets
     bgl::ui::UiWidget topLeftPanel_{};
@@ -84,10 +114,13 @@ private:
     bgl::ui::UiWidget lapValLbl_{};
     bgl::ui::UiWidget timeTagLbl_{};
     bgl::ui::UiWidget timeValLbl_{};
+    bgl::ui::UiWidget gapTowerLbl_{};
 
     bgl::ui::UiWidget bottomRightPanel_{};
     bgl::ui::UiWidget speedValLbl_{};
     bgl::ui::UiWidget gearLbl_{};
+    bgl::ui::UiWidget rpmBar_{};
+    bgl::ui::UiWidget slipBar_{};
     bgl::ui::UiWidget boostBar_{};
 
     bgl::ui::UiWidget driftWorldPanel_{};
@@ -107,6 +140,7 @@ private:
     bgl::ui::UiWidget telemetryLbl_{};
     bgl::ui::UiWidget tuningPanel_{};
     bgl::ui::UiWidget pausePanel_{};
+    bgl::ui::UiWidget gameModeBtn_{};
 };
 
 } // namespace racer::render

@@ -22,6 +22,9 @@ public:
     void SetSlipstreamStrength(float strength01) noexcept { slipstreamStrength_ = std::clamp(strength01, 0.0f, 1.0f); }
     void SetWetGripFactor(float gripFactor) noexcept { wetGripFactor_ = std::clamp(gripFactor, 0.55f, 1.0f); }
     void ApplyExternalBump(float deltaD, float speedLossFrac, const TrackSpline& track) noexcept;
+    void ApplyRearEndImpulse(float deltaSpeedMs, float pitchKickRad) noexcept;
+    void AddBonusPointsAndBoost(int32_t pts, float boostPct) noexcept;
+    void RefreshDriftComboWindow() noexcept;
 
     [[nodiscard]] const ArcadeCarState& GetState() const noexcept { return state_; }
     [[nodiscard]] const CarConfig& GetConfig() const noexcept { return config_; }
@@ -30,6 +33,8 @@ public:
     [[nodiscard]] static glm::vec3 ForwardXZ(float yawRad) noexcept;
     [[nodiscard]] static glm::vec3 RightXZ(float yawRad) noexcept;
     [[nodiscard]] static float WrapAnglePi(float rad) noexcept;
+    /// Pure CPU mirror of track.wgsl puddle mask for Aquaplaning physics & splash events.
+    [[nodiscard]] static float EvaluateTrackPuddleMask(float x, float z, float rainIntensity) noexcept;
 
 private:
     struct SpringDamper1D {
@@ -54,6 +59,10 @@ private:
     float curbBonusCooldown_{0.0f};
     float stuckTimer_{0.0f};
     float respawnHoldTimer_{0.0f};
+    float reverseHoldTimer_{0.0f};
+    float puddleSplashCooldown_{0.0f};
+    float apexCooldown_{0.0f};
+    float boostTapWindow_{0.0f};
     int32_t lastDriftDir_{0};
 
     float smoothedTurnRate_{0.0f};

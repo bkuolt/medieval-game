@@ -23,6 +23,8 @@
 
 namespace bgl::engine {
 
+void MarkNonOpaqueNonOccluders(scene::Scene& scene) noexcept;
+
 EngineCore::EngineCore() = default;
 
 EngineCore::~EngineCore() {
@@ -396,6 +398,10 @@ void EngineCore::Render() {
         gpuContext_.SnapshotOpaqueToCopy(hdrPass, pipelineManager_.GetOpaqueColorCopyTexture(),
                                          pipelineManager_.GetOpaqueCopyWidth(), pipelineManager_.GetOpaqueCopyHeight());
         pipelineManager_.GenerateOpaqueCopyMips(gpuContext_.GetCommandEncoder());
+        // Pre-linearize opaque depth once before transparent pass for Soft-Particles (zero GPU hazard!)
+        pipelineManager_.GetPostProcessPass().PreLinearizeDepth(
+            gpuContext_.GetCommandEncoder(), gpuContext_.GetDepthReadView(), gpuContext_.GetSampleCount(),
+            camera_.GetProjectionMatrix(), gpuContext_.GetWidth(), gpuContext_.GetHeight());
         transparentPass = gpuContext_.OpenTransparentPass();
         if (!transparentPass) {
             gpuContext_.AbortFrame();
@@ -403,6 +409,10 @@ void EngineCore::Render() {
         }
     } else {
         transparentPass = std::move(hdrPass);
+    }
+
+    if (gpuParticles_.IsInitialized()) {
+        gpuParticles_.SetLinearDepthView(pipelineManager_.GetPostProcessPass().GetLinearDepthView());
     }
 
     if (activeScene_) {
@@ -536,6 +546,7 @@ void EngineCore::RebuildSpatialIndex(std::optional<core::AABB> customBounds) {
     if (activeScene_->sceneAABB.IsValid()) {
         bounds.Expand(activeScene_->sceneAABB);
     }
+    MarkNonOpaqueNonOccluders(*activeScene_);
     quadtree_ = std::make_unique<scene::Quadtree>(bounds);
     quadtree_->InsertNodes(activeScene_->rootNodes);
     cachedQuadtreeNodeCount_ = quadtree_->GetNodeCount();

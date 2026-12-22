@@ -146,7 +146,7 @@ bgl::core::Result<void> SkidmarkPass::Initialize(bgl::rhi::Device* device, uint3
 
 void SkidmarkPass::EmitWheelTrail(int wheelIdx, const glm::vec3& contactPos, const glm::vec3& rightDir, float alpha,
                                   bool active) {
-    if (wheelIdx < 0 || wheelIdx >= 2 || !device_ || !vb_) {
+    if (wheelIdx < 0 || static_cast<size_t>(wheelIdx) >= kMaxTrails || !device_ || !vb_) {
         return;
     }
     const size_t wi{static_cast<size_t>(wheelIdx)};
@@ -191,7 +191,9 @@ void SkidmarkPass::EmitWheelTrail(int wheelIdx, const glm::vec3& contactPos, con
 void SkidmarkPass::Clear() noexcept {
     writeCursor_ = 0;
     activeQuads_ = 0;
-    prevValid_ = {false, false};
+    prevValid_.fill(false);
+    prevPos_.fill(glm::vec3{0.0f});
+    prevRight_.fill(glm::vec3{1.0f, 0.0f, 0.0f});
 }
 
 void SkidmarkPass::Render(bgl::rhi::RenderPassEncoder& transparentPass, const bgl::gpu::FrameView& frameView) {

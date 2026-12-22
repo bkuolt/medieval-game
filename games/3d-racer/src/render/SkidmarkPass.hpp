@@ -30,7 +30,8 @@ static_assert(sizeof(SkidUniforms) == 64, "SkidUniforms must be 64 bytes");
 
 class SkidmarkPass {
 public:
-    static constexpr uint32_t kMaxQuads{4096};
+    static constexpr uint32_t kMaxQuads{8192};
+    static constexpr size_t kMaxTrails{16};
 
     SkidmarkPass() = default;
     ~SkidmarkPass();
@@ -60,9 +61,9 @@ private:
 
     uint32_t writeCursor_{0};
     uint32_t activeQuads_{0};
-    std::array<bool, 2> prevValid_{false, false};
-    std::array<glm::vec3, 2> prevPos_{glm::vec3{0.0f}, glm::vec3{0.0f}};
-    std::array<glm::vec3, 2> prevRight_{glm::vec3{1.0f, 0.0f, 0.0f}, glm::vec3{1.0f, 0.0f, 0.0f}};
+    std::array<bool, kMaxTrails> prevValid_{};
+    std::array<glm::vec3, kMaxTrails> prevPos_{};
+    std::array<glm::vec3, kMaxTrails> prevRight_{};
 };
 
 } // namespace racer::render

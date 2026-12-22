@@ -8,6 +8,54 @@
 
 namespace racer::sim {
 
+namespace {
+
+void ResolveCarPairCollision(ArcadeCar& carA, ArcadeCar& carB, const TrackSpline& track, float trackLen,
+                             bool& outCollided, bool& outRearEnd, float& outRelSpeedKmh) noexcept {
+    outCollided = false;
+    outRearEnd = false;
+    outRelSpeedKmh = 0.0f;
+    const auto& a{carA.GetState()};
+    const auto& b{carB.GetState()};
+    float ds{b.s - a.s};
+    if (ds < -trackLen * 0.5f) {
+        ds += trackLen;
+    } else if (ds > trackLen * 0.5f) {
+        ds -= trackLen;
+    }
+    const float absDs{std::abs(ds)};
+    const float ddSigned{a.d - b.d};
+    const float absDd{std::abs(ddSigned)};
+    outRelSpeedKmh = std::abs(a.speedKmh - b.speedKmh);
+
+    // Rear-end bump: |ds| in [2.2, 4.35 m], |dd| < 1.55 m
+    if (absDs >= 2.2f && absDs < 4.35f && absDd < 1.55f) {
+        const bool bIsAhead{ds > 0.0f};
+        ArcadeCar& rear{bIsAhead ? carA : carB};
+        ArcadeCar& front{bIsAhead ? carB : carA};
+        const float relMs{rear.GetState().speedMs - front.GetState().speedMs};
+        if (relMs > 0.5f) {
+            const float transfer{relMs * 0.42f};
+            rear.ApplyRearEndImpulse(-transfer, glm::radians(2.1f));
+            front.ApplyRearEndImpulse(transfer * 0.85f, glm::radians(-1.8f));
+            outCollided = true;
+            outRearEnd = true;
+        }
+        return;
+    }
+
+    // Side-by-side rub/bump: |dd| < 2.05 m, |ds| < 4.1 m
+    if (absDs < 4.1f && absDd < 2.05f) {
+        const float pushSign{(ddSigned >= 0.0f) ? 1.0f : -1.0f};
+        const float overlap{(2.05f - absDd) * 0.55f};
+        carA.ApplyExternalBump(pushSign * overlap, 0.025f, track);
+        carB.ApplyExternalBump(-pushSign * overlap, 0.025f, track);
+        outCollided = true;
+    }
+}
+
+} // namespace
+
 bgl::core::Result<void> RaceWorld::Initialize(const CarConfig& carCfg, const TrackDef& trackDef, int32_t totalLaps) {
     carConfig_ = carCfg;
     trackDef_ = trackDef;
@@ -35,8 +83,9 @@ void RaceWorld::ResetRace() noexcept {
     rivals_.Reset(carConfig_, track_, totalLaps_);
     ghost_.ResetRecording();
     session_.Reset(trackDef_.sectors, totalLaps_);
-    session_.SetRacePosition(static_cast<int32_t>(AiRivalController::kNumRivals) + 1,
-                             static_cast<int32_t>(AiRivalController::kNumRivals) + 1);
+    const bool hasRivals{(gameMode_ != GameMode::TimeTrial && gameMode_ != GameMode::DriftAttack)};
+    session_.SetRacePosition(hasRivals ? static_cast<int32_t>(AiRivalController::kNumRivals) + 1 : 1,
+                             hasRivals ? static_cast<int32_t>(AiRivalController::kNumRivals) + 1 : 1);
 }
 
 void RaceWorld::Step(float dt, const CarControlInput& input) {
@@ -48,9 +97,23 @@ void RaceWorld::Step(float dt, const CarControlInput& input) {
         bumpCooldownSec_ = std::max(0.0f, bumpCooldownSec_ - dt);
     }
 
+    // Dynamic 12-second smooth weather morphing
+    if (dynamicWeather_ && std::abs(weatherWetness_ - targetWetness_) > 1e-4f) {
+        const float rate{dt / 12.0f};
+        if (weatherWetness_ < targetWetness_) {
+            weatherWetness_ = std::min(targetWetness_, weatherWetness_ + rate);
+        } else {
+            weatherWetness_ = std::max(targetWetness_, weatherWetness_ - rate);
+        }
+        wetGripFactor_ = 1.0f - 0.14f * weatherWetness_;
+        car_.SetWetGripFactor(wetGripFactor_);
+    }
+
+    const bool hasRivals{(gameMode_ != GameMode::TimeTrial && gameMode_ != GameMode::DriftAttack)};
+
     // 1. Evaluate Slipstream drafting behind any rival (ds in [2.5, 30 m], |dd| < 2.3 m, speed > 110 km/h)
     float maxSlipstream{0.0f};
-    if (!session_.AreControlsLocked() && prevCarState_.speedKmh > 110.0f) {
+    if (hasRivals && !session_.AreControlsLocked() && prevCarState_.speedKmh > 110.0f) {
         for (const auto& rival : rivals_.GetRivals()) {
             float ds{rival.car.GetState().s - prevCarState_.s};
             if (ds < -trackLen * 0.5f) {
@@ -72,7 +135,6 @@ void RaceWorld::Step(float dt, const CarControlInput& input) {
     }
 
     // 2. Step Player Car
-    const size_t evStart{events_.size()};
     car_.Step(dt, input, track_, session_.AreControlsLocked(), events_);
 
     // Update continuous player progress
@@ -84,52 +146,68 @@ void RaceWorld::Step(float dt, const CarControlInput& input) {
     }
     playerProgressS_ += static_cast<double>(deltaS);
 
-    // 3. Step 5 AI Rivals
-    rivals_.Step(dt, track_, session_.AreControlsLocked(), playerProgressS_, car_.GetState().d, totalLaps_,
-                 wetGripFactor_);
+    // 3. Step 5 AI Rivals & resolve BOTH Player<->Rival AND Rival<->Rival collisions + Near-Miss bonus!
+    if (hasRivals) {
+        rivals_.Step(dt, track_, session_.AreControlsLocked(), playerProgressS_, car_.GetState().d, totalLaps_,
+                     wetGripFactor_);
 
-    // 4. Car-to-Car Bump separation (|ds| < 4.3 m, |dd| < 2.05 m)
-    if (!session_.AreControlsLocked()) {
-        for (auto& rival : rivals_.GetRivalsMutable()) {
-            const auto& rs{rival.car.GetState()};
-            const auto& ps{car_.GetState()};
-            float ds{rs.s - ps.s};
-            if (ds < -trackLen * 0.5f) {
-                ds += trackLen;
-            } else if (ds > trackLen * 0.5f) {
-                ds -= trackLen;
-            }
-            const float ddSigned{ps.d - rs.d};
-            const float ddAbs{std::abs(ddSigned)};
-            if (std::abs(ds) < 4.3f && ddAbs < 2.05f) {
-                const float pushSign{(ddSigned >= 0.0f) ? 1.0f : -1.0f};
-                const float overlap{(2.05f - ddAbs) * 0.55f};
-                car_.ApplyExternalBump(pushSign * overlap, 0.03f, track_);
-                rival.car.ApplyExternalBump(-pushSign * overlap, 0.03f, track_);
-                if (bumpCooldownSec_ <= 0.0f) {
+        if (!session_.AreControlsLocked()) {
+            auto& rivalVec{rivals_.GetRivalsMutable()};
+            for (size_t i{0}; i < rivalVec.size(); ++i) {
+                bool hit{false};
+                bool rearEnd{false};
+                float relSpd{0.0f};
+                ResolveCarPairCollision(car_, rivalVec[i].car, track_, trackLen, hit, rearEnd, relSpd);
+                if (hit && bumpCooldownSec_ <= 0.0f) {
                     bumpCooldownSec_ = 0.28f;
                     events_.push_back(SimEvent{
                         .type = SimEventType::CarBump,
-                        .value0 = std::abs(ps.speedKmh - rs.speedKmh),
-                        .intVal = rival.id,
+                        .value0 = relSpd,
+                        .value1 = rearEnd ? 1.0f : 0.0f,
+                        .intVal = rivalVec[i].id,
                     });
+                } else if (!hit && rivalVec[i].nearMissCooldown <= 0.0f) {
+                    // Near-Miss check: > 150 km/h, rel > 25 km/h, |ds| < 3.2 m, |dd| in (1.95, 2.95 m)
+                    const auto& ps{car_.GetState()};
+                    const auto& rs{rivalVec[i].car.GetState()};
+                    float ds{rs.s - ps.s};
+                    if (ds < -trackLen * 0.5f) ds += trackLen;
+                    else if (ds > trackLen * 0.5f) ds -= trackLen;
+                    const float absDd{std::abs(ps.d - rs.d)};
+                    if (ps.speedKmh > 150.0f && relSpd > 25.0f && std::abs(ds) < 3.2f && absDd > 1.95f && absDd < 2.95f) {
+                        rivalVec[i].nearMissCooldown = 1.5f;
+                        car_.AddBonusPointsAndBoost(350, 12.0f);
+                        events_.push_back(SimEvent{.type = SimEventType::NearMiss, .value0 = 350.0f, .intVal = 12});
+                    }
+                }
+            }
+            for (size_t i{0}; i < rivalVec.size(); ++i) {
+                for (size_t j{i + 1u}; j < rivalVec.size(); ++j) {
+                    bool rHit{false};
+                    bool rRear{false};
+                    float rRel{0.0f};
+                    ResolveCarPairCollision(rivalVec[i].car, rivalVec[j].car, track_, trackLen, rHit, rRear, rRel);
                 }
             }
         }
     }
 
-    // 5. Step RaceSession & compute live race position (1..6)
+    // 4. Step RaceSession & compute live race position (1..6)
     const size_t sessionEvStart{events_.size()};
     session_.Step(dt, prevS, car_.GetState(), input, track_, car_, events_);
-    int32_t pos{1};
-    for (const auto& rival : rivals_.GetRivals()) {
-        if (rival.totalProgressS > playerProgressS_) {
-            ++pos;
+    if (hasRivals) {
+        int32_t pos{1};
+        for (const auto& rival : rivals_.GetRivals()) {
+            if (rival.totalProgressS > playerProgressS_) {
+                ++pos;
+            }
         }
+        session_.SetRacePosition(pos, static_cast<int32_t>(AiRivalController::kNumRivals) + 1);
+    } else {
+        session_.SetRacePosition(1, 1);
     }
-    session_.SetRacePosition(pos, static_cast<int32_t>(AiRivalController::kNumRivals) + 1);
 
-    // 6. Ghost Recording & Best-Lap Auto-Save
+    // 5. Ghost Recording & Best-Lap Auto-Save
     if (session_.GetState().phase == RacePhase::Racing) {
         ghost_.RecordStep(dt, static_cast<float>(session_.GetState().currentLapTimeSec), car_.GetState());
     }
@@ -141,7 +219,6 @@ void RaceWorld::Step(float dt, const CarControlInput& input) {
             }
         }
     }
-    (void)evStart;
 }
 
 } // namespace racer::sim

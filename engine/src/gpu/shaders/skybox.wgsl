@@ -133,13 +133,23 @@ fn fs_sky(in : VertexOutput) -> @location(0) vec4<f32> {
             skyColor = mix(skyColor, cloudColor, cloudDensity * horizonCloudFade * 0.88);
         }
 
-        // Sharp twinkling starfield at night above clouds
+        // Soft anti-aliased 3D cell starfield at night above clouds
         if (solarElev < 0.08 && rawDir.y > 0.05) {
-            let starCell = floor(rotDir * 240.0);
-            let starH = fract(sin(dot(starCell, vec3<f32>(12.9898, 78.233, 37.719))) * 43758.5453);
-            if (starH > 0.9965) {
+            let p3 = rotDir * 145.0;
+            let cell = floor(p3);
+            let f = fract(p3) - vec3<f32>(0.5);
+            let starH = fract(sin(dot(cell, vec3<f32>(12.9898, 78.233, 37.719))) * 43758.5453);
+            if (starH > 0.992) {
+                let jitter = vec3<f32>(
+                    fract(starH * 17.3) - 0.5,
+                    fract(starH * 31.7) - 0.5,
+                    fract(starH * 47.1) - 0.5
+                ) * 0.45;
+                let dist = length(f - jitter);
+                let disc = smoothstep(0.28, 0.04, dist);
+                let twinkle = 0.72 + 0.28 * sin(ubo.horizonColor.w * 2.6 + starH * 628.3);
                 let nightFade = 1.0 - smoothstep(-0.18, 0.08, solarElev);
-                skyColor = skyColor + vec3<f32>(0.95, 0.97, 1.0) * nightFade * ((starH - 0.9965) * 320.0);
+                skyColor = skyColor + vec3<f32>(0.90, 0.95, 1.0) * disc * twinkle * nightFade * 1.45;
             }
         }
     }

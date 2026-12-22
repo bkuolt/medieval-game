@@ -16,6 +16,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -43,14 +44,37 @@ struct CarVisualRig {
     std::shared_ptr<bgl::scene::SceneNode> wheelRR{};
     std::shared_ptr<bgl::scene::SceneNode> exhaustL{};
     std::shared_ptr<bgl::scene::SceneNode> exhaustR{};
+    std::shared_ptr<bgl::scene::SceneNode> flameL{};
+    std::shared_ptr<bgl::scene::SceneNode> flameR{};
     std::shared_ptr<bgl::scene::SceneNode> smokeRL{};
     std::shared_ptr<bgl::scene::SceneNode> smokeRR{};
     std::shared_ptr<bgl::scene::SceneNode> headlightL{};
     std::shared_ptr<bgl::scene::SceneNode> headlightR{};
     std::shared_ptr<bgl::scene::SceneNode> taillightCenter{};
+    // Block H2 articulated mechanical nodes
+    std::shared_ptr<bgl::scene::SceneNode> aeroWingFlap{};
+    std::shared_ptr<bgl::scene::SceneNode> wiperL{};
+    std::shared_ptr<bgl::scene::SceneNode> wiperR{};
+    std::shared_ptr<bgl::scene::SceneNode> driverWheelRig{};
+    std::shared_ptr<bgl::scene::SceneNode> driverHelmet{};
+    std::shared_ptr<bgl::scene::SceneNode> coolingFan{};
+    std::array<std::shared_ptr<bgl::scene::SceneNode>, 4> suspensionArms{};
+    std::array<std::shared_ptr<bgl::scene::SceneNode>, 4> brakeGlows{};
 
     glm::vec3 chassisBasePos{0.0f};
     glm::quat chassisBaseRot{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::quat aeroWingBaseRot{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::quat wiperBaseRotL{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::quat wiperBaseRotR{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::quat driverWheelBaseRot{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::quat driverHelmetBaseRot{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::quat coolingFanBaseRot{1.0f, 0.0f, 0.0f, 0.0f};
+    std::array<glm::quat, 4> suspArmBaseRot{
+        glm::quat{1.0f, 0.0f, 0.0f, 0.0f},
+        glm::quat{1.0f, 0.0f, 0.0f, 0.0f},
+        glm::quat{1.0f, 0.0f, 0.0f, 0.0f},
+        glm::quat{1.0f, 0.0f, 0.0f, 0.0f},
+    };
     std::array<glm::vec3, 4> wheelHubBasePos{glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}, glm::vec3{0.0f}};
     std::array<glm::quat, 4> wheelHubBaseRot{
         glm::quat{1.0f, 0.0f, 0.0f, 0.0f},
@@ -72,6 +96,10 @@ struct CarVisualRig {
 
 struct AnimatedPropHandle {
     std::shared_ptr<bgl::scene::SceneNode> node{};
+    std::shared_ptr<bgl::scene::SceneNode> wingL{};
+    std::shared_ptr<bgl::scene::SceneNode> wingR{};
+    std::shared_ptr<bgl::scene::SceneNode> rotor{};
+    std::array<std::shared_ptr<bgl::scene::SceneNode>, 4> droneRotors{};
     glm::vec3 basePos{0.0f};
     float baseYaw{0.0f};
     float phase{0.0f};
@@ -82,15 +110,26 @@ struct SceneryAnimHandles {
     std::shared_ptr<bgl::scene::SceneNode> lighthouseSpotNode{};
     glm::vec3 lighthousePos{0.0f};
     std::array<std::shared_ptr<bgl::scene::SceneNode>, 4> startLamps{};
+    std::array<std::shared_ptr<bgl::scene::SceneNode>, 4> startLampGreens{};
+    std::array<int, 2> startArchLightIndices{-1, -1};
+    std::vector<glm::vec3> waterfallPositions{};
     std::vector<AnimatedPropHandle> oceanProps{};
     std::vector<AnimatedPropHandle> flyingBirds{};
     std::vector<AnimatedPropHandle> tumbleweeds{};
+    std::vector<AnimatedPropHandle> rotatingProps{};
+    std::vector<AnimatedPropHandle> drones{};
     void Clear() noexcept {
         lighthouseLightIdx = -1;
+        lighthouseSpotNode.reset();
         startLamps = {};
+        startLampGreens = {};
+        startArchLightIndices = {-1, -1};
+        waterfallPositions.clear();
         oceanProps.clear();
         flyingBirds.clear();
         tumbleweeds.clear();
+        rotatingProps.clear();
+        drones.clear();
     }
 };
 
@@ -121,10 +160,15 @@ public:
                      const glm::quat& groundRot, float chassisHeaveM, float chassisPitchRad, float chassisRollRad,
                      const std::array<float, 4>& wheelSpinRad, const std::array<float, 4>& wheelSteerRad,
                      const std::array<float, 4>& wheelOffsetY, const std::array<float, 4>& wheelCamberRad,
-                     bool isBraking = false, bool isNight = false) noexcept;
+                     bool isBraking = false, bool isNight = false, float activeAeroPitchRad = 0.0f,
+                     float brakeHeat01 = 0.0f, float frontSteerRad = 0.0f, bool isRain = false, float animTimeSec = 0.0f,
+                     float rpm01 = 0.0f) noexcept;
 
     void SyncGhostPose(bgl::scene::Scene& targetScene, CarVisualRig& rig, const glm::vec3& pos, float yawRad,
                        float pitchRad, float rollRad, bool visible) noexcept;
+
+    void UpdateStartLights(bgl::scene::Scene& targetScene, SceneryAnimHandles& anims,
+                           const sim::RaceSessionState& session) noexcept;
 
     void ResetSceneRegistrations() noexcept;
     void Clear() noexcept;
@@ -140,11 +184,13 @@ private:
     bgl::core::Result<void> RegisterInScene(std::string_view id, bgl::scene::Scene& targetScene);
     bgl::core::Result<CarVisualRig> SpawnCarInternal(std::string_view prefabId, bgl::scene::Scene& targetScene,
                                                      std::string_view wrapperName, bool attachPlayerLights,
-                                                     bool attachSingleHeadlight, bool ghostHologram);
+                                                     bool attachSingleHeadlight, bool ghostHologram,
+                                                     const std::optional<glm::vec3>& paintTint = std::nullopt);
     std::shared_ptr<bgl::scene::SceneNode> CloneSubtree(const PrefabData& data,
                                                         const std::shared_ptr<bgl::scene::SceneNode>& srcNode,
                                                         bgl::scene::Scene& targetScene, bool markDynamic,
-                                                        int overrideMatIdx = -1, bool disableShadow = false);
+                                                        int overrideMatIdx = -1, bool disableShadow = false,
+                                                        const std::unordered_map<int, int>* matRemap = nullptr);
     static std::shared_ptr<bgl::scene::SceneNode> FindNode(const std::shared_ptr<bgl::scene::SceneNode>& root,
                                                            std::string_view name);
 

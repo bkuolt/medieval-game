@@ -70,6 +70,7 @@ void PostProcessPass::UploadTonemapUniforms(const glm::mat4& viewProj, const glm
         .screenParams =
             glm::vec4{static_cast<float>(std::max(1u, viewportW)), static_cast<float>(std::max(1u, viewportH)),
                       elapsedTime_, enableAutoExposure_ ? 1.0f : 0.0f},
+        .extraEffects = glm::vec4{rainLensIntensity_, motionBlurIntensity_, lightningFlash_, 0.0f},
     };
     device_->WriteBufferValue(extraUniformBuffer_.Get(), fxUniforms, 0);
 }
@@ -116,15 +117,20 @@ void PostProcessPass::EnsureTonemapBindGroup(rhi::TextureViewHandle hdrResolveVi
     }
 }
 
-void PostProcessPass::PrepareDepthAndGtaoPasses(rhi::CommandEncoder& encoder, rhi::TextureViewHandle depthReadView,
-                                                uint32_t sampleCount) {
-    const bool needsLinearDepth{(enableSsao_ && !externalAoView_) || enableDof_ || (enableSsr_ && !suppressSsr_) ||
-                                enableGodRays_ || enableLensFlare_};
-    if (!needsLinearDepth || !device_ || !device_->IsValid() || !depthReadView || !linearDepthView_ ||
-        !depthLinUniformBuffer_) {
+void PostProcessPass::PreLinearizeDepth(rhi::CommandEncoder& encoder, rhi::TextureViewHandle depthReadView,
+                                        uint32_t sampleCount, const glm::mat4& projMatrix, uint32_t viewportW,
+                                        uint32_t viewportH) {
+    depthPreLinearized_ = false;
+    preparedDepthThisFrame_ = false;
+    if (!device_ || !device_->IsValid() || !depthReadView || viewportW == 0 || viewportH == 0) {
         return;
     }
-
+    projMatrix_ = projMatrix;
+    invProjMatrix_ = (std::abs(glm::determinant(projMatrix)) > 1e-8f) ? glm::inverse(projMatrix) : glm::mat4{1.0f};
+    EnsureResolutionTargets(viewportW, viewportH);
+    if (!linearDepthView_ || !depthLinUniformBuffer_) {
+        return;
+    }
     const rhi::BindGroupLayoutHandle dlBgl{(sampleCount > 1u) ? depthLinMsaaBgl_.Get() : depthLin1xBgl_.Get()};
     if (!dlBgl) {
         return;
@@ -144,7 +150,6 @@ void PostProcessPass::PrepareDepthAndGtaoPasses(rhi::CommandEncoder& encoder, rh
     if (!depthLinBindGroup_) {
         return;
     }
-
     const DepthLinearizeUniformData dlData{
         .invProj = invProjMatrix_,
         .params = glm::vec4{0.02f, 2000.0f, static_cast<float>(targetWidth_), static_cast<float>(targetHeight_)},
@@ -154,6 +159,50 @@ void PostProcessPass::PrepareDepthAndGtaoPasses(rhi::CommandEncoder& encoder, rh
         (sampleCount > 1u) ? depthLinMsaaPipeline_.Get() : depthLin1xPipeline_.Get();
     DrawFullscreenPass(encoder, linearDepthView_.Get(), dlPipe, depthLinBindGroup_.Get(), "Pass_DepthLinearize");
     preparedDepthThisFrame_ = true;
+    depthPreLinearized_ = true;
+}
+
+void PostProcessPass::PrepareDepthAndGtaoPasses(rhi::CommandEncoder& encoder, rhi::TextureViewHandle depthReadView,
+                                                uint32_t sampleCount) {
+    const bool needsLinearDepth{(enableSsao_ && !externalAoView_) || enableDof_ || (enableSsr_ && !suppressSsr_) ||
+                                enableGodRays_ || enableLensFlare_};
+    if (!needsLinearDepth || !device_ || !device_->IsValid() || !depthReadView || !linearDepthView_ ||
+        !depthLinUniformBuffer_) {
+        return;
+    }
+
+    if (!depthPreLinearized_) {
+        const rhi::BindGroupLayoutHandle dlBgl{(sampleCount > 1u) ? depthLinMsaaBgl_.Get() : depthLin1xBgl_.Get()};
+        if (!dlBgl) {
+            return;
+        }
+        if (depthReadView != cachedDepthReadView_ || sampleCount != cachedDepthSampleCount_ || !depthLinBindGroup_) {
+            cachedDepthReadView_ = depthReadView;
+            cachedDepthSampleCount_ = sampleCount;
+            depthLinBindGroup_.Reset();
+            const std::array<rhi::BindGroupEntry, 2> e{{
+                rhi::BindGroupEntry::Buffer(0, depthLinUniformBuffer_.Get(), 0, sizeof(DepthLinearizeUniformData)),
+                rhi::BindGroupEntry::TextureView(1, depthReadView),
+            }};
+            if (auto res{device_->CreateBindGroup({.label = "DepthLinearize_BG", .layout = dlBgl, .entries = e})};
+                res) {
+                depthLinBindGroup_ = std::move(*res);
+            }
+        }
+        if (!depthLinBindGroup_) {
+            return;
+        }
+
+        const DepthLinearizeUniformData dlData{
+            .invProj = invProjMatrix_,
+            .params = glm::vec4{0.02f, 2000.0f, static_cast<float>(targetWidth_), static_cast<float>(targetHeight_)},
+        };
+        device_->WriteBufferValue(depthLinUniformBuffer_.Get(), dlData, 0);
+        const rhi::RenderPipelineHandle dlPipe =
+            (sampleCount > 1u) ? depthLinMsaaPipeline_.Get() : depthLin1xPipeline_.Get();
+        DrawFullscreenPass(encoder, linearDepthView_.Get(), dlPipe, depthLinBindGroup_.Get(), "Pass_DepthLinearize");
+        preparedDepthThisFrame_ = true;
+    }
 
     if (enableSsao_ && !externalAoView_ && gtaoRawView_ && gtaoBlurView_ && gtaoBindGroup_ && gtaoBlurBindGroup_) {
         const GtaoUniformData gtaoUbo{
@@ -282,8 +331,8 @@ void PostProcessPass::PrepareAutoExposurePass(rhi::CommandEncoder& encoder, rhi:
     }
 
     const AutoExposureUniformData aeData{
-        .params = glm::vec4{std::clamp(deltaTime, 0.001f, 0.25f), 2.5f, 0.25f, 4.0f},
-        .keyParams = glm::vec4{0.24f, enableAutoExposure_ ? 1.0f : 0.0f, exposure_, 0.0f},
+        .params = glm::vec4{std::clamp(deltaTime, 0.001f, 0.25f), 2.5f, autoExposureMin_, autoExposureMax_},
+        .keyParams = glm::vec4{autoExposureKey_, enableAutoExposure_ ? 1.0f : 0.0f, exposure_, 0.0f},
     };
     device_->WriteBufferValue(autoExpUniformBuffer_.Get(), aeData, 0);
 
@@ -308,7 +357,8 @@ void PostProcessPass::PrepareFxaaTonemapPass(rhi::CommandEncoder& encoder, rhi::
     }
 
     const rhi::TextureViewHandle activeDepthView =
-        (depthReadView && linearDepthView_) ? linearDepthView_.Get() : fallbackDepthView_.Get();
+        (depthReadView && preparedDepthThisFrame_ && linearDepthView_) ? linearDepthView_.Get()
+                                                                       : fallbackDepthView_.Get();
     const rhi::TextureViewHandle activeBloomView =
         (enableBloom_ && bloomMipViews_[0]) ? bloomMipViews_[0].Get() : fallbackBlackView_.Get();
     const rhi::TextureViewHandle activeGtaoView =
@@ -331,7 +381,7 @@ void PostProcessPass::Prepare(rhi::CommandEncoder& encoder, rhi::TextureViewHand
                               float envRotation, uint32_t viewportW, uint32_t viewportH, float deltaTime,
                               float elapsedTime, rhi::TextureViewHandle aoOverrideView, bool suppressSsr) {
     preparedLdrThisFrame_ = false;
-    preparedDepthThisFrame_ = false;
+    preparedDepthThisFrame_ = depthPreLinearized_;
     preparedGtaoThisFrame_ = false;
     externalAoView_ = aoOverrideView;
     suppressSsr_ = suppressSsr;
@@ -369,6 +419,7 @@ void PostProcessPass::Render(rhi::RenderPassEncoder& swapchainPass, rhi::Texture
         swapchainPass.SetPipeline(fxaaPipeline_.Get());
         swapchainPass.SetBindGroup(0, fxaaBindGroup_.Get());
         swapchainPass.Draw(3, 1, 0, 0);
+        depthPreLinearized_ = false;
         return;
     }
 
@@ -391,6 +442,7 @@ void PostProcessPass::Render(rhi::RenderPassEncoder& swapchainPass, rhi::Texture
     swapchainPass.SetPipeline(tonemapPipeline_.Get());
     swapchainPass.SetBindGroup(0, tonemapBindGroup_.Get());
     swapchainPass.Draw(3, 1, 0, 0);
+    depthPreLinearized_ = false;
 }
 
 } // namespace bgl::gpu

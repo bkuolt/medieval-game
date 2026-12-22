@@ -164,7 +164,7 @@ void PipelineManager::PreparePostProcessPass(rhi::CommandEncoder& encoder, rhi::
                                              float elapsedTime) {
     const uint64_t rtTargetGen = rtPass_.GetTargetGeneration();
     if (rtTargetGen != cachedPostRtTargetGen_) {
-        postProcessPass_.InvalidateBindGroup();
+        postProcessPass_.InvalidateTonemapBindGroup();
         cachedPostRtTargetGen_ = rtTargetGen;
     }
     const rhi::TextureViewHandle aoOverride = rtPass_.IsAoActive(rtScene_) ? rtPass_.GetAoView() : nullptr;
@@ -180,7 +180,7 @@ void PipelineManager::RenderTonemapPass(rhi::RenderPassEncoder& swapchainPass, r
                                         uint32_t viewportH) {
     const uint64_t rtTargetGen = rtPass_.GetTargetGeneration();
     if (rtTargetGen != cachedPostRtTargetGen_) {
-        postProcessPass_.InvalidateBindGroup();
+        postProcessPass_.InvalidateTonemapBindGroup();
         cachedPostRtTargetGen_ = rtTargetGen;
     }
     postProcessPass_.Render(swapchainPass, hdrResolveView, viewProj, cameraPos, lightDir, envRotation, viewportW,

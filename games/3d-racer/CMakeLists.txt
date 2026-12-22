@@ -49,6 +49,7 @@ if(NOT EMSCRIPTEN)
             tests/test_ai_rivals.cpp
             tests/test_ghost.cpp
             tests/test_airborne.cpp
+            tests/test_h5_features.cpp
         )
         target_link_libraries(racer_sim_tests PRIVATE racer_sim GTest::gtest_main)
         include(GoogleTest)

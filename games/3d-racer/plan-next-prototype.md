@@ -539,3 +539,4 @@ Führe nach **jedem** Block den zugehörigen Gate-Check durch — niemals alles 
 ## A.3 Meilenstein-Historie (`M0–M6`) & Architektur-Baseline (`F1–F9`)
 - **`M0` (Engine-Prep)** → **`M1` (Teststrecke)** → **`M2` (Drift & Boost)** → **`M3` (Coral-Coast-Look)** → **`M4` (Loop/HUD/VFX/Audio)** → **`M5` (Tooling/Ghost/Polish, v0.2)** → **`M6` (4-Biom-Tour, KI & Hyper-Detail, v0.3–v0.4)**.
 - **Baseline:** Native Desktop (Vulkan 1.3 & `wgpu-native`) vor WASM (`F1`); `3d-racer/` via `BUILD_RACER` (`F2`); prozedurale Runtime-Strecken aus `data/tracks/*.json` (`F3`); natives `bgl::ui` + `MinimapPass` (`F4`); eigener `TrackPass` (`F5`); Soft Comic-PBR ohne Ink-Outlines (`F6`); Blender 5.x Generatoren (`F7`); **genau 1 konsolidierter Masterplan [`plan-next-prototype.md`](plan-next-prototype.md)** (`F8`); Biom-Reihenfolge Beach → Alpine → Canyon → City (`F9`).
+fort?

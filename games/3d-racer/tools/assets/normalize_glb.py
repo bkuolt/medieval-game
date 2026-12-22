@@ -23,6 +23,10 @@ def reset_scene():
         bpy.data.meshes.remove(mesh)
     for mat in list(bpy.data.materials):
         bpy.data.materials.remove(mat)
+    for img in list(bpy.data.images):
+        bpy.data.images.remove(img)
+    for ng in list(bpy.data.node_groups):
+        bpy.data.node_groups.remove(ng)
 
 
 def srgb_to_linear(hex_str: str) -> tuple[float, float, float, float]:
@@ -80,6 +84,125 @@ def make_pbr_mat(
     return mat
 
 
+def _ensure_gltf_settings_group():
+    ng_name = "glTF Settings"
+    if ng_name in bpy.data.node_groups:
+        return bpy.data.node_groups[ng_name]
+    ng = bpy.data.node_groups.new(ng_name, "ShaderNodeTree")
+    ng.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+    return ng
+
+
+def _load_packed_image(path: str, colorspace: str):
+    img = bpy.data.images.load(path, check_existing=True)
+    img.colorspace_settings.name = colorspace
+    try:
+        if not img.packed_file:
+            img.pack()
+    except Exception:
+        pass
+    return img
+
+
+def make_textured_pbr_mat(
+    name: str,
+    tex_paths: dict[str, str],
+    tint_hex: str | None = None,
+    normal_strength: float = 1.0,
+    clearcoat: float = 0.0,
+    clearcoat_roughness: float = 0.06,
+    sheen: float = 0.0,
+    sheen_roughness: float = 0.55,
+    transmission: float = 0.0,
+    ior: float = 1.5,
+    emissive_strength: float = 0.0,
+    uv_scale: float = 1.0,
+    double_sided: bool = False,
+) -> bpy.types.Material:
+    """Create a glTF-2.0 compliant textured PBR material with embedded PNG maps (Base/Normal/MR/Occ/Emissive)."""
+    if name in bpy.data.materials:
+        return bpy.data.materials[name]
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    mat.use_backface_culling = not double_sided
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+    def set_inp(names, val):
+        for n in names:
+            if n in bsdf.inputs:
+                bsdf.inputs[n].default_value = val
+                return
+
+    tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    mapping.inputs["Scale"].default_value = (uv_scale, uv_scale, 1.0)
+    nt.links.new(tex_coord.outputs["UV"], mapping.inputs["Vector"])
+
+    if "base" in tex_paths:
+        n_base = nt.nodes.new("ShaderNodeTexImage")
+        n_base.image = _load_packed_image(tex_paths["base"], "sRGB")
+        nt.links.new(mapping.outputs["Vector"], n_base.inputs["Vector"])
+        if tint_hex:
+            mix = nt.nodes.new("ShaderNodeMix")
+            mix.data_type = "RGBA"
+            mix.blend_type = "MULTIPLY"
+            mix.inputs["Factor"].default_value = 1.0
+            mix.inputs["B"].default_value = srgb_to_linear(tint_hex)
+            nt.links.new(n_base.outputs["Color"], mix.inputs["A"])
+            nt.links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
+        else:
+            nt.links.new(n_base.outputs["Color"], bsdf.inputs["Base Color"])
+
+    if "mr" in tex_paths:
+        n_mr = nt.nodes.new("ShaderNodeTexImage")
+        n_mr.image = _load_packed_image(tex_paths["mr"], "Non-Color")
+        nt.links.new(mapping.outputs["Vector"], n_mr.inputs["Vector"])
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        nt.links.new(n_mr.outputs["Color"], sep.inputs["Color"])
+        nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+        nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+
+    if "normal" in tex_paths:
+        n_nrm = nt.nodes.new("ShaderNodeTexImage")
+        n_nrm.image = _load_packed_image(tex_paths["normal"], "Non-Color")
+        nt.links.new(mapping.outputs["Vector"], n_nrm.inputs["Vector"])
+        nm_node = nt.nodes.new("ShaderNodeNormalMap")
+        nm_node.inputs["Strength"].default_value = normal_strength
+        nt.links.new(n_nrm.outputs["Color"], nm_node.inputs["Color"])
+        nt.links.new(nm_node.outputs["Normal"], bsdf.inputs["Normal"])
+
+    if "occ" in tex_paths:
+        n_occ = nt.nodes.new("ShaderNodeTexImage")
+        n_occ.image = _load_packed_image(tex_paths["occ"], "Non-Color")
+        nt.links.new(mapping.outputs["Vector"], n_occ.inputs["Vector"])
+        gltf_node = nt.nodes.new("ShaderNodeGroup")
+        gltf_node.node_tree = _ensure_gltf_settings_group()
+        nt.links.new(n_occ.outputs["Color"], gltf_node.inputs["Occlusion"])
+
+    if "emissive" in tex_paths and emissive_strength > 0.0:
+        n_em = nt.nodes.new("ShaderNodeTexImage")
+        n_em.image = _load_packed_image(tex_paths["emissive"], "sRGB")
+        nt.links.new(mapping.outputs["Vector"], n_em.inputs["Vector"])
+        em_in = bsdf.inputs["Emission Color"] if "Emission Color" in bsdf.inputs else bsdf.inputs["Emission"]
+        nt.links.new(n_em.outputs["Color"], em_in)
+        set_inp(("Emission Strength",), emissive_strength)
+
+    set_inp(("IOR",), ior)
+    if clearcoat > 0.0:
+        set_inp(("Coat Weight", "Clearcoat"), clearcoat)
+        set_inp(("Coat Roughness", "Clearcoat Roughness"), clearcoat_roughness)
+    if sheen > 0.0:
+        set_inp(("Sheen Weight", "Sheen"), sheen)
+        set_inp(("Sheen Roughness",), sheen_roughness)
+    if transmission > 0.0:
+        set_inp(("Transmission Weight", "Transmission"), transmission)
+    return mat
+
+
 def ensure_uvs_and_triangulate(obj):
     if obj.type != "MESH" or not obj.data:
         return
@@ -87,18 +210,20 @@ def ensure_uvs_and_triangulate(obj):
     bm = bmesh.new()
     bm.from_mesh(mesh)
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
-    uv_layer = bm.loops.layers.uv.active or bm.loops.layers.uv.new("UVMap")
-    for face in bm.faces:
-        n = face.normal
-        ax = max(abs(n.x), abs(n.y), abs(n.z))
-        for loop in face.loops:
-            co = loop.vert.co
-            if abs(n.z) >= ax - 1e-4:
-                loop[uv_layer].uv = (co.x * 0.5 + 0.5, co.y * 0.5 + 0.5)
-            elif abs(n.x) >= ax - 1e-4:
-                loop[uv_layer].uv = (co.z * 0.5 + 0.5, co.y * 0.5 + 0.5)
-            else:
-                loop[uv_layer].uv = (co.x * 0.5 + 0.5, co.z * 0.5 + 0.5)
+    uv_layer = bm.loops.layers.uv.active
+    if uv_layer is None:
+        uv_layer = bm.loops.layers.uv.new("UVMap")
+        for face in bm.faces:
+            n = face.normal
+            ax = max(abs(n.x), abs(n.y), abs(n.z))
+            for loop in face.loops:
+                co = loop.vert.co
+                if abs(n.z) >= ax - 1e-4:
+                    loop[uv_layer].uv = (co.x * 0.5 + 0.5, co.y * 0.5 + 0.5)
+                elif abs(n.x) >= ax - 1e-4:
+                    loop[uv_layer].uv = (co.z * 0.5 + 0.5, co.y * 0.5 + 0.5)
+                else:
+                    loop[uv_layer].uv = (co.x * 0.5 + 0.5, co.z * 0.5 + 0.5)
     bm.to_mesh(mesh)
     bm.free()
     mesh.update()
@@ -118,6 +243,8 @@ def prepare_and_export_glb(out_path: str):
         export_normals=True,
         export_texcoords=True,
         export_materials="EXPORT",
+        export_image_format="AUTO",
+        export_draco_mesh_compression_enable=False,
     )
 
 

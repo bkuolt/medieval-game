@@ -22,6 +22,7 @@ struct PostProcessExtraUniforms {
     godRayParams : vec4<f32>,  // x: enabled, y: intensity, z: decay, w: density
     gradingParams : vec4<f32>, // x: presetId (0..4), y: vignetteIntensity, z: chromaAberr, w: grainAmount
     screenParams : vec4<f32>,  // x: width, y: height, z: timeSec, w: autoExposureEnabled
+    extraEffects : vec4<f32>,  // x: rainLensIntensity, y: radialBlurStrength, z: lightningFlash01, w: unused
 };
 
 @group(0) @binding(0) var<uniform> ubo : TonemapUniforms;
@@ -86,7 +87,8 @@ fn tonemapAgX(color : vec3<f32>) -> vec3<f32> {
         vec3<f32>(1.1968790, -0.0528969, -0.0529716),
         vec3<f32>(-0.0980209, 1.1519031, -0.0980435),
         vec3<f32>(-0.0990297, -0.0989612, 1.1510737));
-    return clamp(invMat * poly, vec3<f32>(0.0), vec3<f32>(1.0));
+    let outLin = max(invMat * poly, vec3<f32>(0.0));
+    return clamp(pow(outLin, vec3<f32>(2.2)), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 fn tonemapACES(color : vec3<f32>) -> vec3<f32> {
@@ -185,11 +187,14 @@ fn fs_tonemap(in : VsOut) -> @location(0) vec4<f32> {
         }
     }
 
-    // 2. GTAO Ambient Occlusion (half-res edge-blurred occlusion factor)
+    // 2. GTAO Ambient Occlusion (half-res edge-blurred occlusion factor; protect bright emissives)
     if (ubo.ssaoParams.w > 0.5 && !isSky) {
         let gtao = textureSampleLevel(gtaoTex, srcSampler, uv, 0.0).r;
-        let aoFactor = mix(1.0, gtao, clamp(ubo.ssaoParams.x, 0.0, 1.5));
-        hdrColor *= clamp(aoFactor, 0.18, 1.0);
+        let peakHdr = max(hdrColor.r, max(hdrColor.g, hdrColor.b));
+        let emissiveProtect = smoothstep(1.2, 3.0, peakHdr);
+        let rawAo = mix(1.0, gtao, clamp(ubo.ssaoParams.x, 0.0, 1.5));
+        let aoFactor = mix(rawAo, 1.0, emissiveProtect);
+        hdrColor *= clamp(aoFactor, 0.22, 1.0);
     }
 
     // 3. Hi-Z View-Space Screen-Space Reflections (SSR) on smooth upward / grazing surfaces
@@ -215,7 +220,7 @@ fn fs_tonemap(in : VsOut) -> @location(0) vec4<f32> {
         let vDir = select(vec3<f32>(0.0, 0.0, 1.0), -cPos * inverseSqrt(vDistSq), vDistSq > 1e-10);
 
         let fresnelBase = pow(clamp(1.0 - max(dot(vNorm, vDir), 0.0), 0.0, 1.0), 3.0);
-        let upwardBoost = smoothstep(0.35, 0.92, vNorm.y) * 0.35;
+        let upwardBoost = smoothstep(0.35, 0.92, vNorm.y) * 0.18;
         let fresnel = clamp(fresnelBase + upwardBoost * (0.25 + fresnelBase * 0.75), 0.0, 1.0);
         if (fresnel > 0.05) {
             let rawRefl = reflect(-vDir, vNorm);
@@ -350,6 +355,55 @@ fn fs_tonemap(in : VsOut) -> @location(0) vec4<f32> {
             let flareSum = vec3<f32>(1.0, 0.86, 0.68) * starburst + anamorphicColor * anamorphicMask * 0.48 + ghosts;
             hdrColor += flareSum * sunVis * skyVis * ubo.flareParams.x;
         }
+    }
+
+    // 5b. Speed-driven Radial Motion Blur (8-tap zoom centered at (0.5, 0.56); player car stays razor-sharp)
+    if (fxUbo.extraEffects.y > 0.01) {
+        let blurCenter = vec2<f32>(0.5, 0.56);
+        let toEdge = uv - blurCenter;
+        let radDist = length(toEdge);
+        let edgeMask = smoothstep(0.22, 0.65, radDist);
+        if (edgeMask > 0.01) {
+            let stepVec = toEdge * (fxUbo.extraEffects.y * edgeMask * 0.045);
+            var blurAcc = hdrColor;
+            for (var bi = 1; bi <= 7; bi = bi + 1) {
+                let bUv = clamp(uv - stepVec * (f32(bi) / 7.0), vec2<f32>(0.001), vec2<f32>(0.999));
+                blurAcc += textureSampleLevel(hdrTex, srcSampler, bUv, 0.0).rgb;
+            }
+            hdrColor = mix(hdrColor, blurAcc * 0.125, edgeMask * 0.85);
+        }
+    }
+
+    // 5c. Camera-lens Raindrop Refraction along outer screen border
+    if (fxUbo.extraEffects.x > 0.01) {
+        let borderDist = length(uv - vec2<f32>(0.5));
+        let borderMask = smoothstep(0.24, 0.52, borderDist) * clamp(fxUbo.extraEffects.x, 0.0, 1.0);
+        if (borderMask > 0.01) {
+            let tDrop = fxUbo.screenParams.z;
+            let gridA = vec2<f32>(12.0, 7.0);
+            let cellA = floor(uv * gridA + vec2<f32>(0.0, -tDrop * 0.55));
+            let fracA = fract(uv * gridA + vec2<f32>(0.0, -tDrop * 0.55)) - vec2<f32>(0.5);
+            let hA = fract(sin(dot(cellA, vec2<f32>(127.1, 311.7))) * 43758.5453);
+            let dA = length(vec2<f32>(fracA.x * 1.4, fracA.y));
+            let dropA = smoothstep(0.26, 0.04, dA) * step(0.68, hA);
+            let gridB = vec2<f32>(20.0, 11.0);
+            let cellB = floor(uv * gridB + vec2<f32>(0.0, -tDrop * 0.92));
+            let fracB = fract(uv * gridB + vec2<f32>(0.0, -tDrop * 0.92)) - vec2<f32>(0.5);
+            let hB = fract(sin(dot(cellB, vec2<f32>(269.5, 183.3))) * 43758.5453);
+            let dB = length(vec2<f32>(fracB.x * 1.4, fracB.y));
+            let dropB = smoothstep(0.24, 0.04, dB) * step(0.74, hB);
+            let offset = (fracA * dropA + fracB * dropB) * 0.025 * borderMask;
+            if (dropA + dropB > 0.05) {
+                let refrUv = clamp(uv + offset, vec2<f32>(0.001), vec2<f32>(0.999));
+                let refrCol = textureSampleLevel(hdrTex, srcSampler, refrUv, 0.0).rgb;
+                hdrColor = mix(hdrColor, refrCol * 1.12, clamp((dropA + dropB) * borderMask, 0.0, 0.9));
+            }
+        }
+    }
+
+    // 5d. Thunderstorm Lightning Flash BEFORE Auto-Exposure so flashes punch through cleanly
+    if (fxUbo.extraEffects.z > 0.01) {
+        hdrColor *= (1.0 + fxUbo.extraEffects.z * 0.85);
     }
 
     // 6. Active Exposure (manual or smoothed GPU Auto-Exposure) & Tone Mapping

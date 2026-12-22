@@ -27,6 +27,8 @@ struct TrackSample {
     BarrierType barrierLeft{BarrierType::ConcreteCyanWhite};
     BarrierType barrierRight{BarrierType::ConcreteCyanWhite};
     bool isElevatedBridge{false};
+    bool isTunnel{false};
+    float runoffWidthM{0.0f};
 };
 
 struct TrackProjection {

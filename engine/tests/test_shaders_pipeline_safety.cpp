@@ -251,7 +251,7 @@ TEST(ShaderManagerTest, EmbeddedPreprocessedShadersContainExpectedEntryPoints) {
 }
 
 TEST(RenderingFeaturesTest, PostProcessSuiteAndKhrMaterialExtensionsPackCleanly) {
-    EXPECT_EQ(sizeof(gpu::PostProcessExtraUniforms), 208u);
+    EXPECT_EQ(sizeof(gpu::PostProcessExtraUniforms), 224u);
     EXPECT_EQ(alignof(gpu::PostProcessExtraUniforms), 16u);
     EXPECT_EQ(sizeof(gpu::MaterialUniforms), 256u);
 

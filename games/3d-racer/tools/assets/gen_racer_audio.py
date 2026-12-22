@@ -189,7 +189,55 @@ def main():
     thud = (np.sin(2 * np.pi * 72.0 * np.exp(-8.0 * t) * t) + 0.35 * moving_avg(rng.normal(0.0, 0.5, len(t)), 6)) * np.exp(-11.0 * t)
     save_wav("landing_thud.wav", thud, SR_SFX)
 
-    print(f"Generated 30 racer WAV files in {OUT_DIR}")
+    # Block H6 new audio assets
+    # 1. turbo_flutter.wav (stu-tu-tu wastegate chatter on throttle lift)
+    t = np.linspace(0.0, 0.42, int(SR_SFX * 0.42), endpoint=False)
+    chatter = np.maximum(0.0, np.sin(2 * np.pi * 19.0 * t)) ** 2
+    flutter = (moving_avg(rng.normal(0.0, 0.65, len(t)), 4) + 0.35 * np.sin(2 * np.pi * 1420.0 * t)) * chatter * np.exp(-4.8 * t)
+    save_wav("turbo_flutter.wav", flutter, SR_SFX)
+
+    # 2. exhaust_pop.wav (sharp backfire crack + low thump)
+    t = np.linspace(0.0, 0.22, int(SR_SFX * 0.22), endpoint=False)
+    pop = (0.75 * rng.normal(0.0, 0.7, len(t)) * np.exp(-38.0 * t) + 0.55 * np.sin(2 * np.pi * 145.0 * np.exp(-18.0 * t) * t) * np.exp(-18.0 * t))
+    save_wav("exhaust_pop.wav", pop, SR_SFX)
+
+    # 3. near_miss_whoosh.wav (Doppler pass-by whoosh)
+    t = np.linspace(0.0, 0.38, int(SR_SFX * 0.38), endpoint=False)
+    env = np.sin(np.pi * (t / 0.38)) ** 2
+    nm = (moving_avg(rng.normal(0.0, 0.6, len(t)), 6) + 0.32 * np.sin(2 * np.pi * (520.0 - 320.0 * t / 0.38) * t)) * env
+    save_wav("near_miss_whoosh.wav", nm, SR_SFX)
+
+    # 4. thunder_crack.wav (double-peak crack + rolling low rumble)
+    t = np.linspace(0.0, 1.85, int(SR_LOOP * 1.85), endpoint=False)
+    p1 = np.exp(-14.0 * np.maximum(0.0, t - 0.02)) * (t >= 0.02)
+    p2 = np.exp(-10.0 * np.maximum(0.0, t - 0.19)) * (t >= 0.19) * 0.85
+    rumble = np.exp(-1.9 * t) * 0.75
+    th_noise = rng.normal(0.0, 0.8, len(t))
+    thunder = (th_noise * (p1 + p2) * 0.55 + moving_avg(th_noise, 48) * (rumble + p2 * 0.5) * 1.8)
+    save_wav("thunder_crack.wav", thunder, SR_LOOP)
+
+    # 5. puddle_splash.wav (water spray burst)
+    t = np.linspace(0.0, 0.38, int(SR_SFX * 0.38), endpoint=False)
+    sp_n = rng.normal(0.0, 0.6, len(t))
+    splash = ((sp_n - moving_avg(sp_n, 10)) * 0.7 + moving_avg(sp_n, 6) * 0.5) * np.exp(-7.5 * t)
+    save_wav("puddle_splash.wav", splash, SR_SFX)
+
+    # 6. rubber_debris.wav (wooden fence / pylon scatter clatter)
+    t = np.linspace(0.0, 0.28, int(SR_SFX * 0.28), endpoint=False)
+    deb = np.zeros_like(t)
+    for dt0, freq in ((0.0, 420.0), (0.04, 610.0), (0.09, 340.0), (0.14, 520.0)):
+        m = t >= dt0
+        deb += np.where(m, np.sin(2 * np.pi * freq * (t - dt0)) * np.exp(-26.0 * (t - dt0)), 0.0)
+    deb += rng.normal(0.0, 0.35, len(t)) * np.exp(-16.0 * t)
+    save_wav("rubber_debris.wav", deb, SR_SFX)
+
+    # 7. tunnel_ambience_loop.wav (resonant low tunnel air roar)
+    t = np.linspace(0.0, 2.2, int(SR_LOOP * 2.2), endpoint=False)
+    tn = moving_avg(rng.normal(0.0, 0.45, len(t)), 28)
+    tunnel = tn * 0.8 + 0.22 * np.sin(2 * np.pi * 88.0 * t) + 0.16 * np.sin(2 * np.pi * 132.0 * t + 0.6)
+    save_wav("tunnel_ambience_loop.wav", crossfade_loop(tunnel, int(SR_LOOP * 0.08)), SR_LOOP)
+
+    print(f"Generated 37 racer WAV files in {OUT_DIR}")
 
 
 if __name__ == "__main__":

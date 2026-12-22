@@ -23,6 +23,39 @@ void OffsetTexIdx(int& index, int offset) noexcept {
     }
 }
 
+void SetSubtreeVisible(bgl::scene::SceneNode& node, bool vis) noexcept {
+    node.visible = vis;
+    for (auto& ch : node.children) {
+        if (ch) {
+            SetSubtreeVisible(*ch, vis);
+        }
+    }
+}
+
+std::string ToLowerAscii(std::string_view sv) {
+    std::string out{};
+    out.reserve(sv.size());
+    for (unsigned char c : sv) {
+        out.push_back(static_cast<char>((c >= 'A' && c <= 'Z') ? (c - 'A' + 'a') : c));
+    }
+    return out;
+}
+
+bool ShouldTintCarMaterial(std::string_view matName) {
+    const std::string low{ToLowerAscii(matName)};
+    const bool isExcluded{low.find("glass") != std::string::npos || low.find("tire") != std::string::npos ||
+                          low.find("tyre") != std::string::npos || low.find("carbon") != std::string::npos ||
+                          low.find("led") != std::string::npos || low.find("lamp") != std::string::npos ||
+                          low.find("light") != std::string::npos || low.find("window") != std::string::npos ||
+                          low.find("rubber") != std::string::npos || low.find("rotor") != std::string::npos ||
+                          low.find("alcantara") != std::string::npos};
+    if (isExcluded) {
+        return false;
+    }
+    return (low.find("paint") != std::string::npos || low.find("body") != std::string::npos ||
+            low.find("caliper") != std::string::npos);
+}
+
 void RemapMaterial(bgl::scene::Material& mat, int imageOffset) noexcept {
     OffsetTexIdx(mat.baseColorTextureIndex, imageOffset);
     OffsetTexIdx(mat.metallicRoughnessTextureIndex, imageOffset);
@@ -117,7 +150,7 @@ bgl::core::Result<void> RacerPrefabManager::RegisterInScene(std::string_view id,
 std::shared_ptr<bgl::scene::SceneNode>
 RacerPrefabManager::CloneSubtree(const PrefabData& data, const std::shared_ptr<bgl::scene::SceneNode>& srcNode,
                                  bgl::scene::Scene& targetScene, bool markDynamic, int overrideMatIdx,
-                                 bool disableShadow) {
+                                 bool disableShadow, const std::unordered_map<int, int>* matRemap) {
     auto copy{std::make_shared<bgl::scene::SceneNode>()};
     copy->name = srcNode->name;
     copy->translation = srcNode->translation;
@@ -141,6 +174,28 @@ RacerPrefabManager::CloneSubtree(const PrefabData& data, const std::shared_ptr<b
                 }
                 targetScene.meshes.push_back(holoMesh);
                 copy->mesh = holoMesh;
+            } else if (matRemap && !matRemap->empty()) {
+                bool needsClone{false};
+                for (const auto& prim : mit->second->primitives) {
+                    if (matRemap->contains(prim.materialIndex)) {
+                        needsClone = true;
+                        break;
+                    }
+                }
+                if (needsClone) {
+                    auto tintedMesh{std::make_shared<bgl::scene::Mesh>()};
+                    tintedMesh->name = mit->second->name + "_Tinted";
+                    tintedMesh->primitives = mit->second->primitives;
+                    for (auto& prim : tintedMesh->primitives) {
+                        if (const auto rit{matRemap->find(prim.materialIndex)}; rit != matRemap->end()) {
+                            prim.materialIndex = rit->second;
+                        }
+                    }
+                    targetScene.meshes.push_back(tintedMesh);
+                    copy->mesh = tintedMesh;
+                } else {
+                    copy->mesh = mit->second;
+                }
             } else {
                 copy->mesh = mit->second;
             }
@@ -149,7 +204,8 @@ RacerPrefabManager::CloneSubtree(const PrefabData& data, const std::shared_ptr<b
 
     copy->children.reserve(srcNode->children.size());
     for (const auto& ch : srcNode->children) {
-        copy->children.push_back(CloneSubtree(data, ch, targetScene, markDynamic, overrideMatIdx, disableShadow));
+        copy->children.push_back(
+            CloneSubtree(data, ch, targetScene, markDynamic, overrideMatIdx, disableShadow, matRemap));
     }
     copy->UpdateLocalTransform();
     return copy;
@@ -175,13 +231,15 @@ bgl::core::Result<CarVisualRig> RacerPrefabManager::SpawnCarInternal(std::string
                                                                      bgl::scene::Scene& targetScene,
                                                                      std::string_view wrapperName,
                                                                      bool attachPlayerLights,
-                                                                     bool attachSingleHeadlight, bool ghostHologram) {
+                                                                     bool attachSingleHeadlight, bool ghostHologram,
+                                                                     const std::optional<glm::vec3>& paintTint) {
     if (auto r{RegisterInScene(prefabId, targetScene)}; !r) {
         return std::unexpected(r.error());
     }
     const PrefabData& data{prefabs_.at(std::string{prefabId})};
 
     int ghostMatIdx{-1};
+    std::unordered_map<int, int> matRemap{};
     if (ghostHologram) {
         bgl::scene::Material holo{};
         holo.name = "Ghost_Cyan_Hologram";
@@ -194,6 +252,26 @@ bgl::core::Result<CarVisualRig> RacerPrefabManager::SpawnCarInternal(std::string
         holo.alphaMode = bgl::scene::AlphaMode::Blend;
         ghostMatIdx = static_cast<int>(targetScene.materials.size());
         targetScene.materials.push_back(holo);
+    } else if (paintTint.has_value()) {
+        for (const auto& [srcMeshPtr, regMesh] : data.meshMap) {
+            (void)srcMeshPtr;
+            if (!regMesh) continue;
+            for (const auto& prim : regMesh->primitives) {
+                const int mIdx{prim.materialIndex};
+                if (mIdx < 0 || static_cast<size_t>(mIdx) >= targetScene.materials.size() || matRemap.contains(mIdx)) {
+                    continue;
+                }
+                const auto& baseMat{targetScene.materials[static_cast<size_t>(mIdx)]};
+                if (ShouldTintCarMaterial(baseMat.name)) {
+                    bgl::scene::Material tinted{baseMat};
+                    tinted.name = std::format("{}_{}", baseMat.name, wrapperName);
+                    tinted.baseColorFactor = glm::vec4{*paintTint, 1.0f};
+                    const int newIdx{static_cast<int>(targetScene.materials.size())};
+                    targetScene.materials.push_back(std::move(tinted));
+                    matRemap.emplace(mIdx, newIdx);
+                }
+            }
+        }
     }
 
     CarVisualRig rig{};
@@ -206,7 +284,12 @@ bgl::core::Result<CarVisualRig> RacerPrefabManager::SpawnCarInternal(std::string
     targetScene.allNodes.push_back(wrapper);
 
     for (const auto& srcRoot : data.sourceScene->rootNodes) {
-        wrapper->children.push_back(CloneSubtree(data, srcRoot, targetScene, true, ghostMatIdx, ghostHologram));
+        wrapper->children.push_back(
+            CloneSubtree(data, srcRoot, targetScene, true, ghostMatIdx, ghostHologram, &matRemap));
+    }
+    if (ghostHologram) {
+        SetSubtreeVisible(*wrapper, false);
+        wrapper->scale = glm::vec3{0.0f};
     }
     wrapper->UpdateLocalTransform();
     wrapper->UpdateTransforms(glm::mat4{1.0f});
@@ -225,11 +308,32 @@ bgl::core::Result<CarVisualRig> RacerPrefabManager::SpawnCarInternal(std::string
     rig.wheelRR = FindNode(wrapper, "Wheel_RR");
     rig.exhaustL = FindNode(wrapper, "Socket_Exhaust_L");
     rig.exhaustR = FindNode(wrapper, "Socket_Exhaust_R");
+    rig.flameL = FindNode(wrapper, "Socket_Flame_L");
+    rig.flameR = FindNode(wrapper, "Socket_Flame_R");
     rig.smokeRL = FindNode(wrapper, "Socket_Smoke_RL");
     rig.smokeRR = FindNode(wrapper, "Socket_Smoke_RR");
     rig.headlightL = FindNode(wrapper, "Socket_Headlight_L");
     rig.headlightR = FindNode(wrapper, "Socket_Headlight_R");
     rig.taillightCenter = FindNode(wrapper, "Socket_Taillight_Center");
+    rig.aeroWingFlap = FindNode(wrapper, "Aero_Wing_Flap");
+    rig.wiperL = FindNode(wrapper, "Wiper_L");
+    rig.wiperR = FindNode(wrapper, "Wiper_R");
+    rig.driverWheelRig = FindNode(wrapper, "Driver_Wheel_Rig");
+    rig.driverHelmet = FindNode(wrapper, "Driver_Helmet");
+    rig.coolingFan = FindNode(wrapper, "Cooling_Fan");
+    static constexpr std::array<const char*, 4> kCorners{"FL", "FR", "RL", "RR"};
+    for (size_t i{0}; i < 4u; ++i) {
+        rig.suspensionArms[i] = FindNode(wrapper, std::format("Suspension_Arm_{}", kCorners[i]));
+        rig.brakeGlows[i] = FindNode(wrapper, std::format("Brake_Glow_{}", kCorners[i]));
+        if (rig.suspensionArms[i]) rig.suspArmBaseRot[i] = rig.suspensionArms[i]->rotation;
+        if (rig.brakeGlows[i]) rig.brakeGlows[i]->visible = false;
+    }
+    if (rig.aeroWingFlap) rig.aeroWingBaseRot = rig.aeroWingFlap->rotation;
+    if (rig.wiperL) rig.wiperBaseRotL = rig.wiperL->rotation;
+    if (rig.wiperR) rig.wiperBaseRotR = rig.wiperR->rotation;
+    if (rig.driverWheelRig) rig.driverWheelBaseRot = rig.driverWheelRig->rotation;
+    if (rig.driverHelmet) rig.driverHelmetBaseRot = rig.driverHelmet->rotation;
+    if (rig.coolingFan) rig.coolingFanBaseRot = rig.coolingFan->rotation;
 
     if (rig.chassisSprung) {
         rig.chassisBasePos = rig.chassisSprung->translation;
@@ -294,9 +398,10 @@ bgl::core::Result<CarVisualRig> RacerPrefabManager::SpawnCarInternal(std::string
         tail.name = "PlayerTaillight";
         tail.type = bgl::scene::LightType::Point;
         tail.color = {0.18f, 0.85f, 1.0f};
-        tail.intensity = 4.5f;
-        tail.range = 10.0f;
-        rig.taillightLightIdx = attachLightNode(rig.taillightCenter, glm::vec3{0.0f}, glm::quat{1, 0, 0, 0}, tail);
+        tail.intensity = 1.1f;
+        tail.range = 6.5f;
+        rig.taillightLightIdx = attachLightNode(rig.taillightCenter, glm::vec3{0.0f, 0.0f, 0.40f},
+                                                glm::quat{1, 0, 0, 0}, tail);
     } else if (attachSingleHeadlight && targetScene.lights.size() + 1u <= 32u) {
         bgl::scene::PunctualLight spot{};
         spot.name = std::string{wrapperName} + "_Headlight";
@@ -320,8 +425,8 @@ bgl::core::Result<CarVisualRig> RacerPrefabManager::SpawnPlayerCar(std::string_v
 bgl::core::Result<CarVisualRig> RacerPrefabManager::SpawnRivalCar(std::string_view prefabId,
                                                                   bgl::scene::Scene& targetScene,
                                                                   const glm::vec3& tint, bool attachHeadlight) {
-    (void)tint;
-    return SpawnCarInternal(prefabId, targetScene, std::format("RivalCar_{}", prefabId), false, attachHeadlight, false);
+    return SpawnCarInternal(prefabId, targetScene, std::format("RivalCar_{}", prefabId), false, attachHeadlight, false,
+                            tint);
 }
 
 bgl::core::Result<CarVisualRig> RacerPrefabManager::SpawnGhostCar(std::string_view prefabId,
@@ -334,8 +439,9 @@ void RacerPrefabManager::SyncCarPose(bgl::scene::Scene& targetScene, CarVisualRi
                                      float chassisRollRad, const std::array<float, 4>& wheelSpinRad,
                                      const std::array<float, 4>& wheelSteerRad,
                                      const std::array<float, 4>& wheelOffsetY,
-                                     const std::array<float, 4>& wheelCamberRad, bool isBraking,
-                                     bool isNight) noexcept {
+                                     const std::array<float, 4>& wheelCamberRad, bool isBraking, bool isNight,
+                                     float activeAeroPitchRad, float brakeHeat01, float frontSteerRad, bool isRain,
+                                     float animTimeSec, float rpm01) noexcept {
     if (!rig.wrapperRoot) {
         return;
     }
@@ -385,13 +491,63 @@ void RacerPrefabManager::SyncCarPose(bgl::scene::Scene& targetScene, CarVisualRi
     }
 
     if (rig.brakelightNode) {
-        rig.brakelightNode->visible = isBraking || isNight;
+        rig.brakelightNode->visible = isBraking;
+    }
+
+    // Block H2 live mechanical animations (wing, wipers, steering wheel, helmet, cooling fan, wishbones, brake glow)
+    if (rig.aeroWingFlap) {
+        rig.aeroWingFlap->rotation =
+            glm::normalize(rig.aeroWingBaseRot * glm::angleAxis(activeAeroPitchRad, glm::vec3{1.0f, 0.0f, 0.0f}));
+        rig.aeroWingFlap->UpdateLocalTransform();
+    }
+    if (rig.wiperL || rig.wiperR) {
+        const float wipeAng{isRain ? (glm::radians(36.0f) * (1.0f + std::sin(animTimeSec * 4.8f))) : 0.0f};
+        if (rig.wiperL) {
+            rig.wiperL->rotation =
+                glm::normalize(rig.wiperBaseRotL * glm::angleAxis(wipeAng, glm::vec3{0.0f, 0.0f, 1.0f}));
+            rig.wiperL->UpdateLocalTransform();
+        }
+        if (rig.wiperR) {
+            rig.wiperR->rotation =
+                glm::normalize(rig.wiperBaseRotR * glm::angleAxis(wipeAng, glm::vec3{0.0f, 0.0f, 1.0f}));
+            rig.wiperR->UpdateLocalTransform();
+        }
+    }
+    if (rig.driverWheelRig) {
+        rig.driverWheelRig->rotation = glm::normalize(
+            rig.driverWheelBaseRot * glm::angleAxis(-frontSteerRad * 1.9f, glm::vec3{0.0f, 0.0f, 1.0f}));
+        rig.driverWheelRig->UpdateLocalTransform();
+    }
+    if (rig.driverHelmet) {
+        rig.driverHelmet->rotation = glm::normalize(
+            rig.driverHelmetBaseRot *
+            glm::angleAxis(-frontSteerRad * 0.14f, glm::vec3{0.0f, 0.0f, 1.0f}) *
+            glm::angleAxis(chassisPitchRad * 0.5f, glm::vec3{1.0f, 0.0f, 0.0f}));
+        rig.driverHelmet->UpdateLocalTransform();
+    }
+    if (rig.coolingFan) {
+        const float fanAng{animTimeSec * (8.0f + 22.0f * rpm01)};
+        rig.coolingFan->rotation =
+            glm::normalize(rig.coolingFanBaseRot * glm::angleAxis(fanAng, glm::vec3{0.0f, 0.0f, 1.0f}));
+        rig.coolingFan->UpdateLocalTransform();
+    }
+    for (size_t i{0}; i < 4u; ++i) {
+        if (rig.suspensionArms[i]) {
+            const float sgn{(i == 0u || i == 2u) ? -1.0f : 1.0f};
+            const float armAng{sgn * std::atan2(wheelOffsetY[i], 0.42f)};
+            rig.suspensionArms[i]->rotation =
+                glm::normalize(rig.suspArmBaseRot[i] * glm::angleAxis(armAng, glm::vec3{0.0f, 0.0f, 1.0f}));
+            rig.suspensionArms[i]->UpdateLocalTransform();
+        }
+        if (rig.brakeGlows[i]) {
+            rig.brakeGlows[i]->visible = (brakeHeat01 > 0.25f);
+        }
     }
 
     rig.wrapperRoot->UpdateTransforms(glm::mat4{1.0f});
 
-    // Update attached Forward+ headlights & rear taillight intensity/color (positions/dirs inherit SceneNode transforms!)
-    const float headInt{isNight ? 55.0f : 12.0f};
+    // Update attached Forward+ headlights & subtle rear taillight intensity (never blows out bumper!)
+    const float headInt{isNight ? 55.0f : 10.0f};
     if (rig.headlightLightIdxL >= 0 && static_cast<size_t>(rig.headlightLightIdxL) < targetScene.lights.size()) {
         targetScene.lights[static_cast<size_t>(rig.headlightLightIdxL)].intensity = headInt;
     }
@@ -401,7 +557,7 @@ void RacerPrefabManager::SyncCarPose(bgl::scene::Scene& targetScene, CarVisualRi
     if (rig.taillightLightIdx >= 0 && static_cast<size_t>(rig.taillightLightIdx) < targetScene.lights.size()) {
         auto& l{targetScene.lights[static_cast<size_t>(rig.taillightLightIdx)]};
         l.color = isBraking ? glm::vec3{1.0f, 0.14f, 0.16f} : glm::vec3{0.14f, 0.88f, 1.0f};
-        l.intensity = isBraking ? (isNight ? 18.0f : 9.0f) : (isNight ? 8.0f : 3.2f);
+        l.intensity = isBraking ? (isNight ? 6.5f : 3.0f) : (isNight ? 2.4f : 0.85f);
     }
 
     ++targetScene.transformVersion_;
@@ -412,18 +568,55 @@ void RacerPrefabManager::SyncGhostPose(bgl::scene::Scene& targetScene, CarVisual
     if (!rig.wrapperRoot) {
         return;
     }
-    rig.wrapperRoot->visible = visible;
-    if (!visible) {
-        return;
+    SetSubtreeVisible(*rig.wrapperRoot, visible);
+    rig.wrapperRoot->scale = visible ? glm::vec3{1.0f} : glm::vec3{0.0f};
+    if (visible) {
+        const glm::quat qYaw{glm::angleAxis(yawRad, glm::vec3{0.0f, 1.0f, 0.0f})};
+        const glm::quat qPitch{glm::angleAxis(pitchRad, glm::vec3{1.0f, 0.0f, 0.0f})};
+        const glm::quat qRoll{glm::angleAxis(rollRad, glm::vec3{0.0f, 0.0f, 1.0f})};
+        rig.wrapperRoot->translation = pos;
+        rig.wrapperRoot->rotation = glm::normalize(qYaw * qPitch * qRoll);
     }
-    const glm::quat qYaw{glm::angleAxis(yawRad, glm::vec3{0.0f, 1.0f, 0.0f})};
-    const glm::quat qPitch{glm::angleAxis(pitchRad, glm::vec3{1.0f, 0.0f, 0.0f})};
-    const glm::quat qRoll{glm::angleAxis(rollRad, glm::vec3{0.0f, 0.0f, 1.0f})};
-    rig.wrapperRoot->translation = pos;
-    rig.wrapperRoot->rotation = glm::normalize(qYaw * qPitch * qRoll);
     rig.wrapperRoot->UpdateLocalTransform();
     rig.wrapperRoot->UpdateTransforms(glm::mat4{1.0f});
     ++targetScene.transformVersion_;
+}
+
+void RacerPrefabManager::UpdateStartLights(bgl::scene::Scene& targetScene, SceneryAnimHandles& anims,
+                                           const sim::RaceSessionState& session) noexcept {
+    int redCount{0};
+    bool greenOn{false};
+    if (session.phase == sim::RacePhase::Countdown) {
+        if (session.countdownTimer > 1.8f) {
+            redCount = 1;
+        } else if (session.countdownTimer > 0.9f) {
+            redCount = 2;
+        } else {
+            redCount = 3;
+        }
+    } else if (session.phase == sim::RacePhase::Racing && session.totalRaceTimeSec < 2.0) {
+        greenOn = true;
+    }
+
+    for (size_t li{0}; li < 4u; ++li) {
+        if (anims.startLamps[li]) {
+            anims.startLamps[li]->visible = (!greenOn && static_cast<int>(li) < redCount);
+        }
+        if (anims.startLampGreens[li]) {
+            anims.startLampGreens[li]->visible = greenOn;
+        }
+    }
+
+    const glm::vec3 glowColor{greenOn ? glm::vec3{0.18f, 1.0f, 0.42f}
+                                      : ((redCount > 0) ? glm::vec3{1.0f, 0.24f, 0.16f}
+                                                        : glm::vec3{0.22f, 0.90f, 1.0f})};
+    const float glowInt{greenOn ? 32.0f : ((redCount > 0) ? 26.0f : 18.0f)};
+    for (const int idx : anims.startArchLightIndices) {
+        if (idx >= 0 && static_cast<size_t>(idx) < targetScene.lights.size()) {
+            targetScene.lights[static_cast<size_t>(idx)].color = glowColor;
+            targetScene.lights[static_cast<size_t>(idx)].intensity = glowInt;
+        }
+    }
 }
 
 void RacerPrefabManager::ResetSceneRegistrations() noexcept {
@@ -588,29 +781,101 @@ void RacerPrefabManager::PopulateTrackScenery(const sim::TrackDef& trackDef, con
             pos = smp.pos + smp.right * lm.d;
             yawRad = std::atan2(smp.tangent.x, -smp.tangent.z) + glm::radians(lm.yawDeg);
         }
-        const bool isOceanAnim{(lm.prefab == "sailboat.glb" || lm.prefab == "yacht_a.glb" || lm.prefab == "buoy.glb")};
+        const bool isOceanAnim{(lm.prefab == "sailboat.glb" || lm.prefab == "yacht_a.glb" ||
+                                lm.prefab == "buoy.glb" || lm.prefab == "ferry_boat.glb" ||
+                                lm.prefab == "cruise_ship.glb")};
         const bool isBird{(lm.prefab == "seagull.glb" || lm.prefab == "hawk.glb")};
         const bool isTumble{(lm.prefab == "tumbleweed.glb")};
-        const bool isDynamic{isOceanAnim || isBird || isTumble};
+        const bool isFerris{(lm.prefab == "ferris_wheel.glb")};
+        const bool isDrone{(lm.prefab == "drone_cam.glb")};
+        const bool isDynamic{isOceanAnim || isBird || isTumble || isFerris || isDrone};
 
-        auto nodeRes{SpawnStaticLandmark(id, targetScene, pos, yawRad, lm.scale, 0.0f, isDynamic)};
+        float effScale{lm.scale};
+        // Arch-Clamp: enforce minimum clear width for road-spanning gantries and rock arches
+        if (lm.alignToTrack && (lm.prefab == "start_arch.glb" || lm.prefab == "rock_arch.glb" ||
+                                lm.prefab == "highway_gantry.glb")) {
+            const sim::TrackSample smp{track.EvaluateAtS(track.WrapS(lm.s))};
+            const float reqWidth{smp.width + 3.0f};
+            const float baseClear{(lm.prefab == "rock_arch.glb") ? 22.0f : 19.6f};
+            if (baseClear * effScale < reqWidth) {
+                effScale = reqWidth / baseClear;
+                BGL_LOG_WARN("Arch-Clamp upscaled '{}' at s={:.1f} to scale={:.2f} (clearWidth >= {:.1f} m)",
+                             lm.prefab, lm.s, effScale, reqWidth);
+            }
+        }
+
+        auto nodeRes{SpawnStaticLandmark(id, targetScene, pos, yawRad, effScale, 0.0f, isDynamic)};
         if (!nodeRes) {
             BGL_LOG_WARN("Failed spawning landmark '{}': {}", lm.prefab, nodeRes.error());
             continue;
         }
         auto node{*nodeRes};
         if (outAnims) {
+            if (lm.prefab == "waterfall_ribbon.glb") {
+                outAnims->waterfallPositions.push_back(pos);
+            }
             if (isOceanAnim) {
-                outAnims->oceanProps.push_back({node, pos, yawRad, nextFloat01() * 6.283f});
+                outAnims->oceanProps.push_back({node, nullptr, nullptr, nullptr, {}, pos, yawRad, nextFloat01() * 6.283f});
             } else if (isBird) {
-                outAnims->flyingBirds.push_back({node, pos, yawRad, nextFloat01() * 6.283f});
+                outAnims->flyingBirds.push_back({node, FindNode(node, "Wing_L"), FindNode(node, "Wing_R"), nullptr, {},
+                                                 pos, yawRad, nextFloat01() * 6.283f});
             } else if (isTumble) {
-                outAnims->tumbleweeds.push_back({node, pos, yawRad, nextFloat01() * 6.283f});
+                outAnims->tumbleweeds.push_back(
+                    {node, nullptr, nullptr, nullptr, {}, pos, yawRad, nextFloat01() * 6.283f});
+            } else if (isFerris) {
+                outAnims->rotatingProps.push_back(
+                    {node, nullptr, nullptr, FindNode(node, "Wheel_Rotor"), {}, pos, yawRad, 0.0f});
+            } else if (isDrone) {
+                AnimatedPropHandle dh{node, nullptr, nullptr, nullptr, {}, pos, yawRad, nextFloat01() * 6.283f};
+                for (size_t ri{0}; ri < 4u; ++ri) {
+                    dh.droneRotors[ri] = FindNode(node, std::format("Rotor_{}", ri));
+                }
+                outAnims->drones.push_back(std::move(dh));
             } else if (lm.prefab == "start_arch.glb") {
+                bgl::scene::Material greenLampMat{};
+                greenLampMat.name = "StartLamp_Green_Mat";
+                greenLampMat.baseColorFactor = {0.18f, 1.0f, 0.36f, 1.0f};
+                greenLampMat.roughnessFactor = 0.20f;
+                greenLampMat.emissiveFactor = {0.18f, 1.0f, 0.36f};
+                greenLampMat.emissiveStrength = 2.6f;
+                const int greenMatIdx{static_cast<int>(targetScene.materials.size())};
+                targetScene.materials.push_back(greenLampMat);
+
                 for (size_t li{0}; li < 4u; ++li) {
-                    outAnims->startLamps[li] = FindNode(node, std::format("StartLamp_{}", li));
+                    auto redLamp{FindNode(node, std::format("StartLamp_{}", li))};
+                    outAnims->startLamps[li] = redLamp;
+                    if (redLamp && redLamp->mesh) {
+                        auto greenMesh{std::make_shared<bgl::scene::Mesh>()};
+                        greenMesh->name = std::format("StartLampGreen_Mesh_{}", li);
+                        greenMesh->primitives = redLamp->mesh->primitives;
+                        for (auto& prim : greenMesh->primitives) {
+                            prim.materialIndex = greenMatIdx;
+                        }
+                        targetScene.meshes.push_back(greenMesh);
+
+                        auto greenNode{std::make_shared<bgl::scene::SceneNode>()};
+                        greenNode->name = std::format("StartLampGreen_{}", li);
+                        greenNode->translation = redLamp->translation;
+                        greenNode->rotation = redLamp->rotation;
+                        greenNode->scale = redLamp->scale;
+                        greenNode->mesh = greenMesh;
+                        greenNode->visible = false;
+                        greenNode->castsShadow = false;
+                        greenNode->canOcclude = false;
+                        greenNode->isDynamic = true;
+                        greenNode->nodeIndex = static_cast<int>(targetScene.allNodes.size());
+                        greenNode->UpdateLocalTransform();
+                        targetScene.allNodes.push_back(greenNode);
+                        if (auto parent{redLamp->parent.lock()}) {
+                            parent->children.push_back(greenNode);
+                        } else {
+                            node->children.push_back(greenNode);
+                        }
+                        outAnims->startLampGreens[li] = greenNode;
+                    }
                 }
                 if (targetScene.lights.size() + 2u <= 32u) {
+                    size_t archLightSlot{0};
                     for (float sx : {-5.5f, 5.5f}) {
                         bgl::scene::PunctualLight al{};
                         al.name = "StartArchGlow";
@@ -620,6 +885,7 @@ void RacerPrefabManager::PopulateTrackScenery(const sim::TrackDef& trackDef, con
                         al.range = 24.0f;
                         const int idx{static_cast<int>(targetScene.lights.size())};
                         targetScene.lights.push_back(al);
+                        outAnims->startArchLightIndices[archLightSlot++] = idx;
                         auto ln{std::make_shared<bgl::scene::SceneNode>()};
                         ln->name = "StartArchGlow_Node";
                         ln->translation = pos + glm::vec3{sx, 6.2f, 0.0f};

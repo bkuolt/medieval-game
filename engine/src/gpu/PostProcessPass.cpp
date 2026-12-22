@@ -165,6 +165,13 @@ void PostProcessPass::MoveFrom(PostProcessPass& other) noexcept {
     preparedLdrThisFrame_ = other.preparedLdrThisFrame_;
     preparedDepthThisFrame_ = other.preparedDepthThisFrame_;
     preparedGtaoThisFrame_ = other.preparedGtaoThisFrame_;
+    depthPreLinearized_ = other.depthPreLinearized_;
+    rainLensIntensity_ = other.rainLensIntensity_;
+    motionBlurIntensity_ = other.motionBlurIntensity_;
+    lightningFlash_ = other.lightningFlash_;
+    autoExposureKey_ = other.autoExposureKey_;
+    autoExposureMin_ = other.autoExposureMin_;
+    autoExposureMax_ = other.autoExposureMax_;
     externalAoView_ = std::exchange(other.externalAoView_, nullptr);
     suppressSsr_ = other.suppressSsr_;
 
@@ -195,17 +202,21 @@ void PostProcessPass::MoveFrom(PostProcessPass& other) noexcept {
 }
 
 void PostProcessPass::InvalidateBindGroup() noexcept {
-    tonemapBindGroup_.Reset();
+    InvalidateTonemapBindGroup();
     depthLinBindGroup_.Reset();
     autoExpBindGroup_.Reset();
     bloomBindGroups_[0].Reset();
+    cachedBloomHdrView_ = nullptr;
+    cachedDepthReadView_ = nullptr;
+    cachedAutoExpHdrView_ = nullptr;
+}
+
+void PostProcessPass::InvalidateTonemapBindGroup() noexcept {
+    tonemapBindGroup_.Reset();
     cachedHdrResolveView_ = nullptr;
     cachedLinearDepthView_ = nullptr;
     cachedBloomView_ = nullptr;
     cachedGtaoView_ = nullptr;
-    cachedBloomHdrView_ = nullptr;
-    cachedDepthReadView_ = nullptr;
-    cachedAutoExpHdrView_ = nullptr;
 }
 
 void PostProcessPass::ReleaseResolutionTargets() noexcept {

@@ -144,6 +144,7 @@ private:
     uint64_t lastTransformVersion_{std::numeric_limits<uint64_t>::max()};
     glm::vec3 lastLightDir_{0.0f};
     float lastWindTime_{0.0f};
+    float lastWindStrength_{0.0f};
 };
 
 } // namespace bgl::gpu

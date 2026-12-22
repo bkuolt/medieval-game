@@ -81,6 +81,7 @@ void PipelineManager::Shutdown() noexcept {
     brdfLutTexture_.Reset();
 
     noMipSampler_.Reset();
+    clampLinearSampler_.Reset();
     defaultSampler_.Reset();
     envCubemapView_.Reset();
     envCubemapTexture_.Reset();
@@ -152,7 +153,7 @@ core::Result<void> PipelineManager::CreateSharedBindGroupLayouts() {
     // @group(1) PerDrawDynamic: 256-byte dynamic-offset PerDrawUniforms ring
     // @group(2) MaterialStatic: 256-byte MaterialUniforms + Sampler + 8 Textures + MorphDeltas SSBO
     // @group(3) SkinStorage: JointMatrices SSBO (reused across Shadow & Main passes)
-    const std::array<rhi::BindGroupLayoutEntry, 7> sgEntries{{
+    const std::array<rhi::BindGroupLayoutEntry, 8> sgEntries{{
         rhi::BindGroupLayoutEntry::UniformBuffer(0, rhi::ShaderStage::VertexFragment, false,
                                                  sizeof(SceneLightingUniforms)),
         rhi::BindGroupLayoutEntry::Texture(1, rhi::ShaderStage::Fragment, rhi::TextureSampleType::Float,
@@ -166,6 +167,7 @@ core::Result<void> PipelineManager::CreateSharedBindGroupLayouts() {
                                            rhi::TextureViewDimension::View2D),
         rhi::BindGroupLayoutEntry::Texture(6, rhi::ShaderStage::Fragment, rhi::TextureSampleType::Float,
                                            rhi::TextureViewDimension::View2D),
+        rhi::BindGroupLayoutEntry::Sampler(7, rhi::ShaderStage::Fragment, rhi::SamplerBindingType::Filtering),
     }};
     if (auto res{device_->CreateBindGroupLayout({.label = "SceneGlobals_BGL", .entries = sgEntries})}; res) {
         sceneGlobalsBgl_ = std::move(*res);
@@ -262,6 +264,22 @@ void PipelineManager::CreateSamplersAndLightingBuffer() {
         });
         res) {
         defaultSampler_ = std::move(*res);
+    }
+
+    if (auto res = device_->CreateSampler({
+            .label = "ClampLinearSampler",
+            .addressModeU = rhi::AddressMode::ClampToEdge,
+            .addressModeV = rhi::AddressMode::ClampToEdge,
+            .addressModeW = rhi::AddressMode::ClampToEdge,
+            .magFilter = rhi::FilterMode::Linear,
+            .minFilter = rhi::FilterMode::Linear,
+            .mipmapFilter = rhi::FilterMode::Linear,
+            .lodMinClamp = 0.0f,
+            .lodMaxClamp = 32.0f,
+            .maxAnisotropy = 1,
+        });
+        res) {
+        clampLinearSampler_ = std::move(*res);
     }
 
     if (auto res = device_->CreateSampler({
@@ -458,7 +476,7 @@ void PipelineManager::RebuildSceneGlobalsBindGroup() {
     cachedRtShadowView_ = activeRtShadowView;
     cachedRtShadowTargetGen_ = rtPass_.GetTargetGeneration();
 
-    const std::array<rhi::BindGroupEntry, 7> sgEntries{{
+    const std::array<rhi::BindGroupEntry, 8> sgEntries{{
         rhi::BindGroupEntry::Buffer(0, sceneLightingBuffer_.Get(), 0, sizeof(SceneLightingUniforms)),
         rhi::BindGroupEntry::TextureView(1, envCubemapView_.Get()),
         rhi::BindGroupEntry::TextureView(2, shadowPass_.GetShadowMapView()),
@@ -467,6 +485,7 @@ void PipelineManager::RebuildSceneGlobalsBindGroup() {
         rhi::BindGroupEntry::TextureView(5, opaqueColorCopyView_ ? opaqueColorCopyView_.Get()
                                                                  : defaultWhiteTextureView_.Get()),
         rhi::BindGroupEntry::TextureView(6, activeRtShadowView),
+        rhi::BindGroupEntry::Sampler(7, clampLinearSampler_ ? clampLinearSampler_.Get() : defaultSampler_.Get()),
     }};
     if (auto res = device_->CreateBindGroup({
             .label = "SceneGlobals_BindGroup",

@@ -13,6 +13,28 @@
 
 namespace bgl::engine {
 
+void MarkNonOpaqueNonOccluders(scene::Scene& scene) noexcept {
+    std::vector<bool> nonOpaqueMat(scene.materials.size(), false);
+    for (size_t i{0}; i < scene.materials.size(); ++i) {
+        const auto& m{scene.materials[i]};
+        if (m.alphaMode != scene::AlphaMode::Opaque || m.transmissionFactor > 0.0f || m.doubleSided) {
+            nonOpaqueMat[i] = true;
+        }
+    }
+    for (auto& node : scene.allNodes) {
+        if (!node || !node->mesh || !node->canOcclude) {
+            continue;
+        }
+        for (const auto& prim : node->mesh->primitives) {
+            if (prim.materialIndex >= 0 && static_cast<size_t>(prim.materialIndex) < nonOpaqueMat.size() &&
+                nonOpaqueMat[static_cast<size_t>(prim.materialIndex)]) {
+                node->canOcclude = false;
+                break;
+            }
+        }
+    }
+}
+
 void EngineCore::ActivateScene(std::shared_ptr<scene::Scene> scene, std::string_view sourceUri) {
     if (!scene) {
         return;
@@ -54,6 +76,7 @@ void EngineCore::ActivateScene(std::shared_ptr<scene::Scene> scene, std::string_
     const glm::vec3 margin{glm::max(glm::vec3{10.0f}, worldBounds.Extents() * 0.1f)};
     worldBounds.minBound -= margin;
     worldBounds.maxBound += margin;
+    MarkNonOpaqueNonOccluders(*activeScene_);
     quadtree_ = std::make_unique<scene::Quadtree>(worldBounds);
     quadtree_->InsertNodes(activeScene_->rootNodes);
     cachedQuadtreeNodeCount_ = quadtree_->GetNodeCount();

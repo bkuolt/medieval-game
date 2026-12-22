@@ -21,11 +21,11 @@ void AiRivalController::Reset(const CarConfig& baseConfig, const TrackSpline& tr
     scratchEvents_.reserve(16);
 
     static const std::array<AiRivalProfile, kNumRivals> kProfiles{{
-        {"Valkyrie", "assets/models/car/phantom_r.glb", {1.00f, 0.28f, 0.30f}, 0.96f, -2.6f},
-        {"Solaris",  "assets/models/car/apex_s.glb",    {1.00f, 0.80f, 0.16f}, 0.94f,  2.6f},
-        {"Cobalt",   "assets/models/car/coupe.glb",     {0.18f, 0.68f, 1.00f}, 0.91f, -2.4f},
-        {"Emerald",  "assets/models/car/apex_s.glb",    {0.22f, 0.88f, 0.45f}, 0.89f,  2.4f},
-        {"Violet",   "assets/models/car/coupe.glb",     {0.76f, 0.34f, 0.96f}, 0.87f, -2.0f},
+        {"Valkyrie", "assets/models/car/phantom_r.glb", {1.00f, 0.28f, 0.30f}, 0.96f, -2.6f, 0.8f},
+        {"Solaris", "assets/models/car/apex_s.glb", {1.00f, 0.80f, 0.16f}, 0.94f, 2.6f, 0.6f},
+        {"Cobalt", "assets/models/car/coupe.glb", {0.18f, 0.68f, 1.00f}, 0.91f, -2.4f, 0.5f},
+        {"Emerald", "assets/models/car/apex_s.glb", {0.22f, 0.88f, 0.45f}, 0.89f, 2.4f, 0.4f},
+        {"Violet", "assets/models/car/coupe.glb", {0.76f, 0.34f, 0.96f}, 0.87f, -2.0f, 0.3f},
     }};
 
     for (size_t i{0}; i < kNumRivals; ++i) {
@@ -33,6 +33,8 @@ void AiRivalController::Reset(const CarConfig& baseConfig, const TrackSpline& tr
         r.id = static_cast<int32_t>(i);
         r.profile = kProfiles[i];
         r.lap = 1;
+        r.sectorMask = 0u;
+        r.nearMissCooldown = 0.0f;
         // Grid positions: P1 at s = 28 m down to P5 at s = 8 m (Player is P6 at s = 2.0 m)
         const float gridS{28.0f - static_cast<float>(i) * 5.0f};
         const float gridD{(i % 2 == 0) ? -2.8f : 2.8f};
@@ -74,10 +76,18 @@ void AiRivalController::Step(float dt, const TrackSpline& track, bool controlsLo
                 const float apexShift{-std::clamp(farSample.curvature * 240.0f, -3.2f, 3.2f)};
                 r.targetLaneD = std::clamp(apexShift + r.profile.preferredLaneD * 0.35f, -3.8f, 3.8f);
             }
-            // Avoid player if close ahead/beside
+            // Avoid player or other AI rivals close ahead/beside
             const float dsToPlayer{static_cast<float>(playerProgressS - r.totalProgressS)};
             if (dsToPlayer > -3.0f && dsToPlayer < 14.0f && std::abs(r.prevState.d - playerD) < 2.6f) {
                 r.targetLaneD = (playerD >= 0.0f) ? -3.2f : 3.2f;
+            }
+            for (size_t j{0}; j < kNumRivals; ++j) {
+                if (j == i) continue;
+                const float dsOther{track.SignedDeltaS(r.prevState.s, rivals_[j].prevState.s)};
+                if (dsOther > 0.5f && dsOther < 12.0f && std::abs(r.prevState.d - rivals_[j].prevState.d) < 2.2f) {
+                    r.targetLaneD = (rivals_[j].prevState.d >= 0.0f) ? -3.0f : 3.0f;
+                    break;
+                }
             }
 
             const glm::vec3 targetPos{nearSample.pos + nearSample.right * r.targetLaneD};
@@ -95,14 +105,13 @@ void AiRivalController::Step(float dt, const TrackSpline& track, bool controlsLo
             }
 
             // Fair rubberbanding (disabled in final 300 m of last lap!)
-            const bool inFinalStretch{(totalRaceDist - playerProgressS) < 300.0 || (totalRaceDist - r.totalProgressS) < 300.0};
+            const bool inFinalStretch{(totalRaceDist - playerProgressS) < 300.0 ||
+                                      (totalRaceDist - r.totalProgressS) < 300.0};
             if (!inFinalStretch) {
                 const double gapM{r.totalProgressS - playerProgressS};
                 if (gapM > 85.0) {
-                    // Rival far ahead -> ease throttle slightly
                     input.throttle = 0.84f;
                 } else if (gapM < -75.0) {
-                    // Rival far behind -> use boost / full pace
                     if (r.prevState.boostPercent >= 35.0f) {
                         input.boostPressed = true;
                         input.boostHeld = true;
@@ -119,15 +128,28 @@ void AiRivalController::Step(float dt, const TrackSpline& track, bool controlsLo
         scratchEvents_.clear();
         r.car.Step(dt, input, track, controlsLocked, scratchEvents_);
 
-        // Track continuous total progress across laps
-        float deltaS{r.car.GetState().s - prevS};
+        // Track continuous total progress with sectorMask anti-false-lap protection
+        const float curS{r.car.GetState().s};
+        if (curS > trackLen * 0.30f && curS < trackLen * 0.45f) {
+            r.sectorMask |= 0b01u;
+        }
+        if ((r.sectorMask & 0b01u) != 0u && curS > trackLen * 0.62f && curS < trackLen * 0.80f) {
+            r.sectorMask |= 0b10u;
+        }
+        float deltaS{curS - prevS};
         if (deltaS < -trackLen * 0.5f) {
             deltaS += trackLen;
-            ++r.lap;
+            if ((r.sectorMask & 0b11u) == 0b11u) {
+                ++r.lap;
+                r.sectorMask = 0u;
+            }
         } else if (deltaS > trackLen * 0.5f) {
             deltaS -= trackLen;
         }
         r.totalProgressS += static_cast<double>(deltaS);
+        if (r.nearMissCooldown > 0.0f) {
+            r.nearMissCooldown = std::max(0.0f, r.nearMissCooldown - dt);
+        }
     }
 }
 

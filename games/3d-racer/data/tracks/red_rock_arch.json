@@ -37,9 +37,20 @@
     { "sStart": 635.0, "sEnd": 650.0, "dCenter": 0.0, "halfWidth": 1.6 },
     { "sStart": 1475.0, "sEnd": 1490.0, "dCenter": 0.0, "halfWidth": 1.6 }
   ],
+  "medals": {
+    "bronzeSec": 225.0,
+    "silverSec": 205.0,
+    "goldSec": 188.0,
+    "platinumSec": 176.0,
+    "driftBronze": 8500,
+    "driftSilver": 17000,
+    "driftGold": 29000
+  },
   "sectors": [0.33, 0.66],
   "landmarks": [
     { "prefab": "start_arch.glb", "s": 12.0, "d": 0.0, "alignToTrack": true },
+    { "prefab": "hot_air_balloon.glb", "pos": [125.0, 32.0, -340.0], "yawDeg": 15.0, "scale": 1.35 },
+    { "prefab": "hot_air_balloon.glb", "pos": [290.0, 40.0, -210.0], "yawDeg": 65.0, "scale": 1.15 },
     { "prefab": "rock_arch.glb", "s": 680.0, "d": 0.0, "alignToTrack": true },
     { "prefab": "rock_arch.glb", "s": 1520.0, "d": 0.0, "alignToTrack": true },
     { "prefab": "mesa_butte_a.glb", "pos": [-95.0, 0.0, -290.0], "yawDeg": 25.0, "scale": 1.3 },

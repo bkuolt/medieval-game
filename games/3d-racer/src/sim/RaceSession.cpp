@@ -96,7 +96,7 @@ void RaceSession::Step(float dt, float prevS, const ArcadeCarState& carState, co
     bool crossedFinish{false};
     double finishCarrySec{0.0};
 
-    if (delta > 1e-5f) {
+    if (delta > 1e-5f && !carState.isReversing) {
         const float gateS1{sectorFractions_[0] * L};
         const float gateS2{sectorFractions_[1] * L};
 

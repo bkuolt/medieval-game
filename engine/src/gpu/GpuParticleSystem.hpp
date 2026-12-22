@@ -44,6 +44,7 @@ public:
 
     void Emit(std::span<const GpuParticle> spawns);
     void Simulate(rhi::CommandEncoder& encoder, float dt);
+    void SetLinearDepthView(rhi::TextureViewHandle linearDepthView) noexcept;
     void Render(rhi::RenderPassEncoder& pass, const glm::mat4& viewProj, const glm::vec3& camRight,
                 const glm::vec3& camUp);
 
@@ -58,17 +59,24 @@ private:
         glm::mat4 viewProj{1.0f};
         glm::vec4 camRight{1.0f, 0.0f, 0.0f, 0.0f};
         glm::vec4 camUp{0.0f, 1.0f, 0.0f, 0.0f};
+        glm::vec4 renderParams{1.0f, 0.65f, 0.0f, 0.0f}; // x = isAdditive, y = softFadeDistM
     };
+
+    void RebuildRenderBindGroup(rhi::TextureViewHandle depthView) noexcept;
 
     rhi::Device* device_{nullptr};
     uint32_t maxParticles_{kDefaultMaxParticles};
     uint32_t writeCursor_{0};
     float elapsedSec_{0.0f};
+    bool additiveBlend_{true};
     bool initialized_{false};
 
     rhi::UniqueBuffer particleBuffer_{};
     rhi::UniqueBuffer simUniformBuffer_{};
     rhi::UniqueBuffer renderUniformBuffer_{};
+    rhi::UniqueTexture fallbackDepthTex_{};
+    rhi::UniqueTextureView fallbackDepthView_{};
+    rhi::TextureViewHandle boundDepthView_{};
 
     rhi::UniqueBindGroupLayout simBgl_{};
     rhi::UniqueBindGroup simBg_{};

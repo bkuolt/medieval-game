@@ -303,12 +303,23 @@ fn fs_terrain(in : TerrainVsOut) -> @location(0) vec4<f32> {
         let cliffBlend = clamp(cliffW + smoothstep(5.0, 12.0, in.worldPos.y) * 0.65, 0.0, 1.0);
         albedo = mix(desertSand, canyonRock, cliffBlend);
         baseRoughness = 0.86;
+    } else if (biomeId == 3) {
+        // CITY: concrete harbor seawall, urban asphalt plaza & green boulevard parks
+        let plazaNoise = valueNoise(in.worldPos.xz * 0.09);
+        let parkMask = smoothstep(0.60, 0.72, macroNoise);
+        let asphaltCol = vec3<f32>(0.15, 0.16, 0.19) * (0.92 + 0.12 * plazaNoise);
+        let parkCol = vec3<f32>(0.16, 0.39, 0.15) * (0.90 + 0.16 * microNoise * microRollOff);
+        let quayWall = vec3<f32>(0.42, 0.44, 0.47) * (0.88 + 0.18 * sin(in.worldPos.y * 1.4));
+        let topCol = mix(asphaltCol, parkCol, parkMask);
+        albedo = mix(quayWall, topCol, smoothstep(0.55, 0.85, nSmooth.y));
+        baseRoughness = mix(0.84, 0.68, smoothstep(0.55, 0.85, nSmooth.y));
     } else {
-        // BEACH: clean golden sand ripples + glossy wet shoreline sand + stratified ochre cliffs + sunny grass
+        // BEACH: clean golden sand ripples + pulsing swash zone + stratified ochre cliffs + sunny grass
         let ripple = sin(in.worldPos.x * 1.1 + in.worldPos.z * 0.45 + macroNoise * 3.0) * 0.5 + 0.5;
         let drySand = vec3<f32>(0.72, 0.58, 0.37) * (0.94 + 0.06 * ripple * microRollOff + 0.05 * microNoise * microRollOff);
         let wetSand = vec3<f32>(0.36, 0.28, 0.18) * (0.95 + 0.05 * microNoise * microRollOff);
-        wetSandMask = (1.0 - smoothstep(-0.25, 0.65, shoreY)) * sandW;
+        let swashWave = sin(terrainUbo.params.x * 1.15 - in.worldPos.z * 0.06) * 0.55;
+        wetSandMask = (1.0 - smoothstep(-0.30, 1.15 + swashWave, shoreY)) * sandW;
         let sandCol = mix(drySand, wetSand, wetSandMask);
 
         let strata = sin(in.worldPos.y * 1.35 + macroNoise * 2.8) * 0.5 + 0.5;
@@ -322,7 +333,16 @@ fn fs_terrain(in : TerrainVsOut) -> @location(0) vec4<f32> {
 
         let totalW = max(sandW + cliffW + grassW, 0.001);
         albedo = (sandCol * sandW + cliffCol * cliffW + grassCol * grassW) / totalW;
-        baseRoughness = mix(0.84, 0.10, wetSandMask);
+        baseRoughness = mix(0.84, 0.04, wetSandMask);
+    }
+
+    // Procedural rock micro-normal perturbation on steep cliff walls
+    let steepMask = smoothstep(0.22, 0.58, 1.0 - nSmooth.y) * (1.0 - smoothstep(40.0, 140.0, camDist));
+    if (steepMask > 0.02) {
+        let hA = valueNoise(in.worldPos.xy * 0.42 + in.worldPos.zy * 0.31);
+        let hB = valueNoise(in.worldPos.xy * 0.42 + vec2<f32>(0.18, 0.0) + in.worldPos.zy * 0.31);
+        let hC = valueNoise(in.worldPos.xy * 0.42 + vec2<f32>(0.0, 0.18) + in.worldPos.zy * 0.31);
+        N = normalize(N + vec3<f32>(hA - hB, hA - hC, (hB - hC) * 0.5) * (0.45 * steepMask));
     }
 
     // Rain storm puddles & ripples

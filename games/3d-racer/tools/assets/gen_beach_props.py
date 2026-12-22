@@ -19,7 +19,8 @@ GAME_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 OUT_DIR = os.path.join(GAME_DIR, "assets", "models", "beach")
 sys.path.insert(0, SCRIPT_DIR)
 
-from normalize_glb import make_pbr_mat, prepare_and_export_glb, reset_scene
+from normalize_glb import make_pbr_mat, make_textured_pbr_mat, prepare_and_export_glb, reset_scene
+from tex_gen import get_tex_paths
 
 
 def new_mesh_obj(name: str, materials: list, parent=None):
@@ -89,17 +90,17 @@ def finish_mesh(bm, mesh, ground_to_zero=True):
 
 
 def build_palm(filename: str, height: float, bend_x: float, frond_count: int):
-    """High-poly palm (~4,200 tris): 24-seg ringed trunk + 16-18 pinnate fronds with individual leaflets + coconuts."""
+    """High-poly palm (~4,000-5,000 tris): 24-seg ringed trunk + 16-20 pinnate fronds with double leaflets."""
     reset_scene()
-    mat_trunk = make_pbr_mat("Palm_Bark", "#8A6542", roughness=0.84)
+    mat_trunk = make_textured_pbr_mat("Palm_Bark", get_tex_paths("bark_palm"), normal_strength=1.2, uv_scale=2.0)
     mat_leaf = make_pbr_mat("Palm_Leaf_Foliage", "#2E8A28", roughness=0.52, double_sided=True)
     mat_coconut = make_pbr_mat("Palm_Coconut", "#5C3D22", roughness=0.72)
 
     obj, mesh = new_mesh_obj("Palm", [mat_trunk, mat_leaf, mat_coconut])
     bm = bmesh.new()
 
-    segs = 20
-    ring_sides = 16
+    segs = 24
+    ring_sides = 18
     prev_ring = None
     top_pos = Vector((0.0, 0.0, 0.0))
     for i in range(segs + 1):
@@ -107,8 +108,8 @@ def build_palm(filename: str, height: float, bend_x: float, frond_count: int):
         cx = bend_x * (t ** 1.65)
         cy = 0.28 * math.sin(t * math.pi)
         cz = t * height
-        # Bark ridge ring undulation
-        ridge = 1.0 + 0.08 * math.sin(t * segs * math.pi)
+        # Enhanced bark ridge rings (2 extra undulation harmonics)
+        ridge = 1.0 + 0.09 * math.sin(t * segs * math.pi) + 0.035 * math.cos(t * (segs + 4) * math.pi)
         r = 0.28 * (1.0 - 0.56 * t) * ridge
         ring = []
         for k in range(ring_sides):
@@ -124,15 +125,15 @@ def build_palm(filename: str, height: float, bend_x: float, frond_count: int):
         top_pos = Vector((cx, cy, cz))
 
     # Coconuts cluster
-    for ci in range(4):
-        a = ci * (math.tau / 4.0) + 0.3
-        sph = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.14)
+    for ci in range(5):
+        a = ci * (math.tau / 5.0) + 0.3
+        sph = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.14)
         bmesh.ops.translate(bm, verts=sph["verts"], vec=top_pos + Vector((math.cos(a) * 0.22, math.sin(a) * 0.22, -0.20)))
         for f in {f for v in sph["verts"] for f in v.link_faces}:
             f.material_index = 2
             f.smooth = True
 
-    # 16-18 arching pinnate fronds with spine + individual wide leaflets (>= 6 cm wide)
+    # 16-20 arching pinnate fronds with spine + 12 segments & double-layered wide leaflets
     for fi in range(frond_count):
         az = (fi / frond_count) * math.tau + (0.17 if fi % 2 else 0.0)
         tier = fi % 3
@@ -141,8 +142,7 @@ def build_palm(filename: str, height: float, bend_x: float, frond_count: int):
         dir_xy = Vector((math.cos(az), math.sin(az), 0.0))
         side_xy = Vector((-math.sin(az), math.cos(az), 0.0))
 
-        # Central rib + 8 pairs of pinnate leaflets along 10 segments
-        n_seg = 10
+        n_seg = 12
         rib_pts = []
         for si in range(n_seg + 1):
             u = si / n_seg
@@ -150,11 +150,10 @@ def build_palm(filename: str, height: float, bend_x: float, frond_count: int):
             z_off = math.sin(u * math.pi * 0.72) * (0.95 + pitch) - (u ** 2.15) * (1.25 + 0.35 * pitch)
             rib_pts.append(top_pos + dir_xy * rad_xy + Vector((0.0, 0.0, z_off)))
 
-        # Emit central rachis strip
         for si in range(n_seg):
             p0, p1 = rib_pts[si], rib_pts[si + 1]
             u0 = si / n_seg
-            w0 = 0.05 * (1.0 - 0.6 * u0)
+            w0 = 0.055 * (1.0 - 0.55 * u0)
             v0 = bm.verts.new(p0 - side_xy * w0)
             v1 = bm.verts.new(p0 + side_xy * w0)
             v2 = bm.verts.new(p1 + side_xy * (w0 * 0.85))
@@ -163,11 +162,10 @@ def build_palm(filename: str, height: float, bend_x: float, frond_count: int):
             f.material_index = 1
             f.smooth = True
 
-            # Pair of wide arching leaflets per segment
             if 1 <= si <= n_seg - 1:
                 env = math.sin(u0 * math.pi)
-                lf_len = (0.35 + 0.48 * env)
-                lf_w = 0.085  # >= 8 cm wide for zero-aliasing
+                lf_len = (0.36 + 0.50 * env)
+                lf_w = 0.082  # >= 8 cm wide for zero-aliasing
                 mid_p = (p0 + p1) * 0.5
                 fwd_dir = (p1 - p0).normalized()
                 for sgn in (-1.0, 1.0):
@@ -193,8 +191,8 @@ def build_palm(filename: str, height: float, bend_x: float, frond_count: int):
 def build_cliff(filename: str, sx: float, sy: float, sz: float, seed: float, subdivisions: int = 3):
     """High-poly terraced coastal cliff (~5k-8k tris) with rounded grass cap."""
     reset_scene()
-    mat_rock = make_pbr_mat("Cliff_Ochre", "#C68E5E", roughness=0.86)
-    mat_strata = make_pbr_mat("Cliff_Strata_Warm", "#AE7448", roughness=0.88)
+    mat_rock = make_textured_pbr_mat("Cliff_Ochre", get_tex_paths("cliff_strata"), tint_hex="#DCAD80", normal_strength=1.35, uv_scale=2.5)
+    mat_strata = make_textured_pbr_mat("Cliff_Strata_Warm", get_tex_paths("cliff_strata"), tint_hex="#BD8456", normal_strength=1.45, uv_scale=2.0)
     mat_grass = make_pbr_mat("Cliff_Grass_Top", "#4E9434", roughness=0.78)
     obj, mesh = new_mesh_obj("Cliff", [mat_rock, mat_strata, mat_grass])
     bm = bmesh.new()
@@ -396,18 +394,24 @@ def build_lighthouse():
     mat_glow = make_pbr_mat("Lighthouse_Lantern", "#FFF1B8", roughness=0.14, emissive_hex="#FFE89C", emissive_strength=2.4)
     obj, mesh = new_mesh_obj("Lighthouse", [mat_white, mat_red, mat_dark, mat_glow])
     bm = bmesh.new()
-    add_cone(bm, (0, 0, 3.0), 2.85, 2.42, 6.0, segments=28, mat_idx=0)
-    add_cone(bm, (0, 0, 8.5), 2.42, 2.05, 5.0, segments=28, mat_idx=1)
-    add_cone(bm, (0, 0, 14.0), 2.05, 1.72, 6.0, segments=28, mat_idx=0)
-    add_cone(bm, (0, 0, 18.2), 1.72, 1.55, 2.4, segments=28, mat_idx=1)
-    add_cone(bm, (0, 0, 19.65), 2.25, 2.25, 0.55, segments=28, mat_idx=2)
-    # Gallery railing posts
-    for ri in range(16):
-        a = ri * (math.tau / 16.0)
-        add_cone(bm, (math.cos(a) * 2.10, math.sin(a) * 2.10, 20.35), 0.04, 0.04, 0.9, segments=8, mat_idx=2)
-    add_cone(bm, (0, 0, 21.0), 1.38, 1.38, 2.2, segments=24, mat_idx=3)
-    add_cone(bm, (0, 0, 23.0), 1.62, 0.08, 2.1, segments=24, mat_idx=2)
-    add_box(bm, (3.6, 0.0, 2.0), (4.4, 3.8, 4.0), mat_idx=0, bevel_w=0.08)
+    add_cone(bm, (0, 0, 3.0), 2.85, 2.42, 6.0, segments=36, mat_idx=0)
+    add_cone(bm, (0, 0, 8.5), 2.42, 2.05, 5.0, segments=36, mat_idx=1)
+    add_cone(bm, (0, 0, 14.0), 2.05, 1.72, 6.0, segments=36, mat_idx=0)
+    add_cone(bm, (0, 0, 18.2), 1.72, 1.55, 2.4, segments=36, mat_idx=1)
+    add_cone(bm, (0, 0, 19.65), 2.25, 2.25, 0.55, segments=36, mat_idx=2)
+    # Gallery railing posts + top rail segments + tower windows
+    for ri in range(24):
+        a = ri * (math.tau / 24.0)
+        an = (ri + 1) * (math.tau / 24.0)
+        add_cone(bm, (math.cos(a) * 2.10, math.sin(a) * 2.10, 20.35), 0.045, 0.045, 0.9, segments=10, mat_idx=2)
+        mid_a = 0.5 * (a + an)
+        add_box(bm, (math.cos(mid_a) * 2.10, math.sin(mid_a) * 2.10, 20.80), (0.58, 0.06, 0.06), mat_idx=2, rot_euler=(0, 0, mid_a + math.pi * 0.5), bevel_w=0.01)
+    for wz, wr in ((5.5, 2.48), (11.5, 2.12), (16.5, 1.80)):
+        add_box(bm, (0.0, -wr, wz), (0.62, 0.14, 0.92), mat_idx=2, bevel_w=0.02)
+        add_box(bm, (0.0, -wr - 0.06, wz), (0.42, 0.06, 0.68), mat_idx=3)
+    add_cone(bm, (0, 0, 21.0), 1.38, 1.38, 2.2, segments=36, mat_idx=3)
+    add_cone(bm, (0, 0, 23.0), 1.62, 0.08, 2.1, segments=36, mat_idx=2)
+    add_box(bm, (3.6, 0.0, 2.0), (4.4, 3.8, 4.0), mat_idx=0, bevel_w=0.10, segments=3)
     add_cone(bm, (3.6, 0.0, 4.9), 3.3, 0.2, 1.9, segments=4, mat_idx=1, rot_euler=(0, 0, math.pi / 4), smooth=False)
     finish_mesh(bm, mesh)
     prepare_and_export_glb(os.path.join(OUT_DIR, "lighthouse.glb"))
@@ -553,7 +557,7 @@ def build_beach_towel_set():
 def build_wooden_pier():
     """28 m coastal wooden pier with pilings, crossbeams, deck planks, and mooring bollards."""
     reset_scene()
-    mat_deck = make_pbr_mat("Pier_Deck_Wood", "#B88C5A", roughness=0.76)
+    mat_deck = make_textured_pbr_mat("Pier_Deck_Wood", get_tex_paths("wood_plank"), tint_hex="#D2A97A", normal_strength=1.25, uv_scale=3.0)
     mat_piling = make_pbr_mat("Pier_Piling_Dark", "#6B4E34", roughness=0.85)
     mat_post = make_pbr_mat("Pier_Post", "#D6B080", roughness=0.70)
     obj, mesh = new_mesh_obj("WoodenPier", [mat_deck, mat_piling, mat_post])
@@ -639,19 +643,145 @@ def build_buoy():
 
 
 def build_seagull():
+    """Animated coastal seagull with separate Wing_L / Wing_R child nodes for live flapping."""
     reset_scene()
     mat_white = make_pbr_mat("Seagull_White", "#F5F7FA", roughness=0.55)
     mat_tip = make_pbr_mat("Seagull_WingTip", "#3A4452", roughness=0.55)
     mat_beak = make_pbr_mat("Seagull_Beak", "#F2A828", roughness=0.45)
-    obj, mesh = new_mesh_obj("Seagull", [mat_white, mat_tip, mat_beak])
+
+    root = bpy.data.objects.new("Seagull_Root", None)
+    bpy.context.collection.objects.link(root)
+
+    body_obj, body_mesh = new_mesh_obj("Seagull_Body", [mat_white, mat_beak], parent=root)
     bm = bmesh.new()
-    add_box(bm, (0, 0, 0.18), (0.20, 0.62, 0.18), mat_idx=0, bevel_w=0.06)
-    add_cone(bm, (0, 0.38, 0.18), 0.04, 0.008, 0.16, segments=8, mat_idx=2, rot_euler=(math.radians(-90.0), 0, 0))
-    for sx in (-1.0, 1.0):
-        add_box(bm, (sx * 0.42, 0.02, 0.28), (0.68, 0.26, 0.05), mat_idx=0, rot_euler=(0.0, -sx * 0.24, -sx * 0.12), bevel_w=0.015)
-        add_box(bm, (sx * 0.92, -0.06, 0.24), (0.42, 0.20, 0.04), mat_idx=1, rot_euler=(0.0, sx * 0.18, -sx * 0.22), bevel_w=0.01)
-    finish_mesh(bm, mesh)
+    add_box(bm, (0, 0, 0.09), (0.20, 0.62, 0.18), mat_idx=0, bevel_w=0.06)
+    add_box(bm, (0, -0.36, 0.11), (0.24, 0.22, 0.04), mat_idx=0, bevel_w=0.01)
+    add_cone(bm, (0, 0.38, 0.09), 0.04, 0.008, 0.16, segments=8, mat_idx=1, rot_euler=(math.radians(-90.0), 0, 0))
+    finish_mesh(bm, body_mesh, ground_to_zero=False)
+
+    for tag, sx in (("L", -1.0), ("R", 1.0)):
+        w_obj, w_mesh = new_mesh_obj(f"Wing_{tag}", [mat_white, mat_tip], parent=root)
+        w_obj.location = (sx * 0.09, 0.02, 0.13)
+        bm_w = bmesh.new()
+        add_box(bm_w, (sx * 0.34, 0.0, 0.04), (0.68, 0.26, 0.05), mat_idx=0, rot_euler=(0.0, -sx * 0.12, -sx * 0.08), bevel_w=0.015)
+        add_box(bm_w, (sx * 0.82, -0.08, 0.01), (0.44, 0.20, 0.04), mat_idx=1, rot_euler=(0.0, sx * 0.12, -sx * 0.20), bevel_w=0.01)
+        finish_mesh(bm_w, w_mesh, ground_to_zero=False)
+
     prepare_and_export_glb(os.path.join(OUT_DIR, "seagull.glb"))
+
+
+def build_ferris_wheel():
+    """Illuminated coastal skyline Ferris Wheel with separate Wheel_Rotor node for rotation."""
+    reset_scene()
+    mat_white = make_pbr_mat("Ferris_White", "#F4F7FA", roughness=0.35, metallic=0.35)
+    mat_cyan = make_pbr_mat("Ferris_LED_Cyan", "#28E8FF", roughness=0.18, emissive_hex="#28E8FF", emissive_strength=3.8)
+    mat_pink = make_pbr_mat("Ferris_LED_Pink", "#FF4CC8", roughness=0.18, emissive_hex="#FF4CC8", emissive_strength=3.6)
+    mat_pod = make_pbr_mat("Ferris_Gondola", "#F8C832", roughness=0.30)
+
+    root = bpy.data.objects.new("FerrisWheel_Root", None)
+    bpy.context.collection.objects.link(root)
+
+    base_obj, base_mesh = new_mesh_obj("Ferris_Base", [mat_white], parent=root)
+    bm_b = bmesh.new()
+    add_box(bm_b, (0.0, 0.0, 0.8), (22.0, 14.0, 1.6), mat_idx=0, bevel_w=0.15)
+    for sy in (-3.2, 3.2):
+        add_box(bm_b, (-7.2, sy, 14.5), (1.3, 1.3, 29.0), mat_idx=0, rot_euler=(0.0, math.radians(-22.0), 0.0), bevel_w=0.08)
+        add_box(bm_b, (7.2, sy, 14.5), (1.3, 1.3, 29.0), mat_idx=0, rot_euler=(0.0, math.radians(22.0), 0.0), bevel_w=0.08)
+    finish_mesh(bm_b, base_mesh, ground_to_zero=False)
+
+    rotor_obj, rotor_mesh = new_mesh_obj("Wheel_Rotor", [mat_white, mat_cyan, mat_pink, mat_pod], parent=root)
+    rotor_obj.location = (0.0, 0.0, 27.5)
+    bm_r = bmesh.new()
+    n_spokes = 16
+    rad = 22.0
+    for i in range(n_spokes):
+        a = (i / n_spokes) * math.tau
+        an = ((i + 1) / n_spokes) * math.tau
+        mid_a = 0.5 * (a + an)
+        seg_len = 2.0 * rad * math.sin(math.pi / n_spokes) + 0.35
+        for sy in (-2.0, 2.0):
+            add_box(bm_r, (math.cos(mid_a) * rad, sy, math.sin(mid_a) * rad), (seg_len, 0.45, 0.65), mat_idx=1 if i % 2 == 0 else 2, rot_euler=(0.0, -mid_a + math.pi * 0.5, 0.0))
+            add_cone(bm_r, (math.cos(a) * rad * 0.5, sy, math.sin(a) * rad * 0.5), 0.16, 0.16, rad, segments=8, mat_idx=0, rot_euler=(0.0, -a + math.pi * 0.5, 0.0))
+        add_box(bm_r, (math.cos(a) * (rad + 0.4), 0.0, math.sin(a) * (rad + 0.4)), (1.9, 2.6, 2.1), mat_idx=3, bevel_w=0.22)
+    finish_mesh(bm_r, rotor_mesh, ground_to_zero=False)
+    prepare_and_export_glb(os.path.join(OUT_DIR, "ferris_wheel.glb"))
+
+
+def build_cruise_ship():
+    """Illuminated ocean cruise liner for Coral Coast bay horizon."""
+    reset_scene()
+    mat_hull = make_pbr_mat("Cruise_Hull_White", "#F4F8FC", roughness=0.28, clearcoat=0.6)
+    mat_navy = make_pbr_mat("Cruise_Navy", "#18385E", roughness=0.35)
+    mat_win = make_pbr_mat("Cruise_Window_Glow", "#FFE6A0", roughness=0.16, emissive_hex="#FFD878", emissive_strength=3.6)
+    mat_nav = make_pbr_mat("Cruise_Beacon", "#FF3838", roughness=0.20, emissive_hex="#FF3838", emissive_strength=4.0)
+    obj, mesh = new_mesh_obj("CruiseShip", [mat_hull, mat_navy, mat_win, mat_nav])
+    bm = bmesh.new()
+    add_box(bm, (0.0, 0.0, 3.2), (16.0, 74.0, 6.4), mat_idx=1, bevel_w=1.8, segments=3)
+    for deck in range(4):
+        dz = 7.4 + deck * 3.1
+        dl = 62.0 - deck * 5.0
+        dw = 15.2 - deck * 0.8
+        add_box(bm, (0.0, -1.0, dz), (dw, dl, 2.7), mat_idx=0, bevel_w=0.45)
+        add_box(bm, (0.0, -1.0, dz), (dw + 0.22, dl * 0.88, 0.95), mat_idx=2)
+    add_box(bm, (0.0, -8.0, 22.0), (5.5, 9.0, 6.5), mat_idx=1, bevel_w=0.4)
+    add_box(bm, (0.0, 18.0, 21.0), (2.2, 2.2, 6.0), mat_idx=0)
+    add_box(bm, (0.0, 18.0, 24.4), (0.8, 0.8, 0.8), mat_idx=3)
+    finish_mesh(bm, mesh)
+    prepare_and_export_glb(os.path.join(OUT_DIR, "cruise_ship.glb"))
+
+
+def build_grandstand():
+    """Spectator grandstand with tiered seats, canopy roof & waving flags."""
+    reset_scene()
+    mat_conc = make_pbr_mat("Grandstand_Concrete", "#B8C0C8", roughness=0.72)
+    mat_roof = make_pbr_mat("Grandstand_Roof", "#F0F4F8", roughness=0.42)
+    mat_cyan = make_pbr_mat("Grandstand_Accent", "#12BCE4", roughness=0.35)
+    mat_flag = make_pbr_mat("Grandstand_Banner_Foliage", "#F24C60", roughness=0.45, double_sided=True)
+    obj, mesh = new_mesh_obj("Grandstand", [mat_conc, mat_roof, mat_cyan, mat_flag])
+    bm = bmesh.new()
+    # 5 stepped seating tiers
+    for ti in range(5):
+        add_box(bm, (0.0, ti * 1.15, 0.6 + ti * 0.85), (26.0, 1.35, 0.85), mat_idx=0 if ti % 2 == 0 else 2, bevel_w=0.04)
+    # Canopy pillars & overhanging roof
+    for px in (-12.0, -4.0, 4.0, 12.0):
+        add_box(bm, (px, 5.2, 4.8), (0.55, 0.55, 9.6), mat_idx=0, bevel_w=0.05)
+    add_box(bm, (0.0, 2.8, 9.4), (27.5, 8.8, 0.55), mat_idx=1, rot_euler=(math.radians(8.0), 0.0, 0.0), bevel_w=0.08)
+    for fx in (-10.0, 0.0, 10.0):
+        add_cone(bm, (fx, 6.2, 11.2), 0.06, 0.05, 3.2, segments=8, mat_idx=0)
+        add_box(bm, (fx + 0.7, 6.2, 12.2), (1.4, 0.05, 0.8), mat_idx=3)
+    finish_mesh(bm, mesh)
+    prepare_and_export_glb(os.path.join(OUT_DIR, "grandstand.glb"))
+
+
+def build_drone_cam():
+    """Animated broadcast quadcopter drone with separate Rotor_0..3 child nodes."""
+    reset_scene()
+    mat_body = make_pbr_mat("Drone_Carbon", "#1E242E", roughness=0.35, metallic=0.45)
+    mat_led = make_pbr_mat("Drone_LED_Red", "#FF2E38", roughness=0.18, emissive_hex="#FF2E38", emissive_strength=3.5)
+    mat_prop = make_pbr_mat("Drone_Rotor", "#C4D0DC", roughness=0.28, metallic=0.72)
+
+    root = bpy.data.objects.new("Drone_Root", None)
+    bpy.context.collection.objects.link(root)
+
+    body_obj, body_mesh = new_mesh_obj("Drone_Body", [mat_body, mat_led], parent=root)
+    bm = bmesh.new()
+    add_box(bm, (0.0, 0.0, 0.22), (0.65, 0.75, 0.22), mat_idx=0, bevel_w=0.05)
+    add_box(bm, (0.0, 0.36, 0.08), (0.20, 0.24, 0.16), mat_idx=0, bevel_w=0.03)
+    add_box(bm, (0.0, 0.48, 0.08), (0.09, 0.04, 0.09), mat_idx=1)
+    offsets = [(-0.75, 0.65), (0.75, 0.65), (-0.75, -0.65), (0.75, -0.65)]
+    for ox, oy in offsets:
+        add_box(bm, (ox * 0.5, oy * 0.5, 0.26), (math.hypot(ox, oy), 0.10, 0.08), mat_idx=0, rot_euler=(0.0, 0.0, math.atan2(oy, ox)))
+    finish_mesh(bm, body_mesh, ground_to_zero=False)
+
+    for ri, (ox, oy) in enumerate(offsets):
+        r_obj, r_mesh = new_mesh_obj(f"Rotor_{ri}", [mat_prop], parent=root)
+        r_obj.location = (ox, oy, 0.36)
+        bm_r = bmesh.new()
+        add_box(bm_r, (0.0, 0.0, 0.0), (0.95, 0.09, 0.025), mat_idx=0, bevel_w=0.005)
+        add_box(bm_r, (0.0, 0.0, 0.0), (0.09, 0.95, 0.025), mat_idx=0, bevel_w=0.005)
+        finish_mesh(bm_r, r_mesh, ground_to_zero=False)
+
+    prepare_and_export_glb(os.path.join(OUT_DIR, "drone_cam.glb"))
 
 
 def build_coastal_house(filename: str, w: float, d: float, h: float, roof_hex: str):
@@ -715,13 +845,13 @@ def build_shrub_flower():
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
-    build_palm("palm_a.glb", height=9.6, bend_x=1.55, frond_count=17)
+    build_palm("palm_a.glb", height=9.6, bend_x=1.55, frond_count=18)
     build_palm("palm_b.glb", height=7.6, bend_x=-1.20, frond_count=16)
-    build_palm("palm_c.glb", height=11.4, bend_x=0.85, frond_count=18)
-    build_cliff("cliff_a.glb", sx=13.0, sy=10.0, sz=9.0, seed=1.4, subdivisions=3)
-    build_cliff("cliff_b.glb", sx=18.5, sy=12.5, sz=11.5, seed=4.2, subdivisions=3)
-    build_cliff("cliff_c.glb", sx=15.0, sy=11.0, sz=13.5, seed=9.1, subdivisions=3)
-    build_cliff("rock_islet.glb", sx=9.0, sy=7.5, sz=6.0, seed=7.3, subdivisions=3)
+    build_palm("palm_c.glb", height=11.4, bend_x=0.85, frond_count=20)
+    build_cliff("cliff_a.glb", sx=13.0, sy=10.0, sz=9.0, seed=1.4, subdivisions=4)
+    build_cliff("cliff_b.glb", sx=18.5, sy=12.5, sz=11.5, seed=4.2, subdivisions=4)
+    build_cliff("cliff_c.glb", sx=15.0, sy=11.0, sz=13.5, seed=9.1, subdivisions=4)
+    build_cliff("rock_islet.glb", sx=9.0, sy=7.5, sz=6.0, seed=7.3, subdivisions=4)
     build_coastal_boulder_cluster()
     build_beach_grass_clump()
     build_hibiscus_bush()
@@ -744,9 +874,13 @@ def main():
     build_yacht()
     build_buoy()
     build_seagull()
+    build_ferris_wheel()
+    build_cruise_ship()
+    build_grandstand()
+    build_drone_cam()
     build_chevron_sign()
     build_streetlamp()
-    print(f"Generated 31 high-poly Beach & Ocean props in {OUT_DIR}")
+    print(f"Generated 35 high-poly Beach & Ocean props in {OUT_DIR}")
 
 
 if __name__ == "__main__":

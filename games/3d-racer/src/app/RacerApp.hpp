@@ -87,6 +87,8 @@ private:
     void SpawnAllVehicles();
     void SyncVisualCars(float alpha);
     void AnimateScenery(float dt);
+    void UpdatePhotoCamera(float rawDt);
+    void CycleGameMode();
     void ResetRaceSession();
     void ReloadTrackAssets();
     void SwitchTrack(const std::string& newTrackRelPath);
@@ -108,6 +110,11 @@ private:
     std::array<render::CarVisualRig, sim::AiRivalController::kNumRivals> rivalRigs_{};
     render::CarVisualRig ghostRig_{};
     render::SceneryAnimHandles sceneryAnims_{};
+    struct DynamicSpotSlot {
+        std::shared_ptr<bgl::scene::SceneNode> node{};
+        int lightIndex{-1};
+    };
+    std::array<DynamicSpotSlot, 3> rivalSpotPool_{};
 
     render::TrackPass trackPass_{};
     render::BeachTerrainPass terrainPass_{};
@@ -125,6 +132,16 @@ private:
     TimeOfDayMode timeMode_{TimeOfDayMode::Day};
     bool isRain_{false};
     bool photoDofMode_{false};
+    bool photoMode_{false};
+    float photoYaw_{0.65f};
+    float photoPitch_{0.18f};
+    float photoDist_{6.2f};
+    float photoDofFocusDist_{6.2f};
+    bool photoDragging_{false};
+    float lightningTimer_{6.5f};
+    float lightningFlash_{0.0f};
+    float thunderDelayTimer_{-1.0f};
+    float baseBloomIntensity_{0.28f};
     bool paused_{false};
     bool showTelemetry_{false};
     bool showTuning_{false};

@@ -363,6 +363,8 @@ bgl::core::Result<TrackDef> ConfigLoader::LoadTrackDef(const std::filesystem::pa
                 cp.barrierLeft = ParseBarrierType(cpJson.value("barrierLeft", std::string{"ConcreteCyanWhite"}));
                 cp.barrierRight = ParseBarrierType(cpJson.value("barrierRight", std::string{"ConcreteCyanWhite"}));
                 cp.isElevatedBridge = cpJson.value("isElevatedBridge", cp.isElevatedBridge);
+                cp.isTunnel = cpJson.value("isTunnel", cp.isTunnel);
+                cp.runoffWidthM = std::max(0.0f, cpJson.value("runoffWidthM", cp.runoffWidthM));
                 track.controlPoints.push_back(cp);
             }
         }
@@ -416,6 +418,17 @@ bgl::core::Result<TrackDef> ConfigLoader::LoadTrackDef(const std::filesystem::pa
                 }
                 track.propZones.push_back(std::move(pz));
             }
+        }
+
+        if (j.contains("medals") && j.at("medals").is_object()) {
+            const auto& m = j.at("medals");
+            track.medals.bronzeSec = m.value("bronzeSec", track.medals.bronzeSec);
+            track.medals.silverSec = m.value("silverSec", track.medals.silverSec);
+            track.medals.goldSec = m.value("goldSec", track.medals.goldSec);
+            track.medals.platinumSec = m.value("platinumSec", track.medals.platinumSec);
+            track.medals.driftBronze = m.value("driftBronze", track.medals.driftBronze);
+            track.medals.driftSilver = m.value("driftSilver", track.medals.driftSilver);
+            track.medals.driftGold = m.value("driftGold", track.medals.driftGold);
         }
 
         if (j.contains("minimapContextRoads") && j.at("minimapContextRoads").is_array()) {

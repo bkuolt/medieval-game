@@ -83,18 +83,32 @@ void ChaseCamController::Update(bgl::core::Camera& camera, const sim::CarCameraC
     glm::vec3 eye{0.0f};
     glm::vec3 target{0.0f};
 
-    if (mode_ == CameraViewMode::HoodCam && !lookBack && session.phase != sim::RacePhase::Finished) {
+    const float distMult{(mode_ == CameraViewMode::ChaseFar) ? 1.28f : 1.0f};
+    const float heightMult{(mode_ == CameraViewMode::ChaseFar) ? 1.22f : 1.0f};
+    const float targetY{car.worldPos.y + cfg.chaseHeightM * heightMult};
+    smoothCamY_ += (targetY - smoothCamY_) * (1.0f - std::exp(-9.5f * safeDt));
+
+    if (session.phase == sim::RacePhase::Countdown && !lookBack && mode_ != CameraViewMode::HoodCam &&
+        mode_ != CameraViewMode::BumperCam) {
+        // Cinematic low-angle front-3/4 flyby (2.7 s -> 0.0 s) swinging behind car on GO!
+        const float u{std::clamp(1.0f - session.countdownTimer / 2.7f, 0.0f, 1.0f)};
+        const float s{u * u * (3.0f - 2.0f * u)};
+        const glm::vec3 cRight{sim::ArcadeCar::RightXZ(car.yawRad)};
+        const glm::vec3 introEye{car.worldPos + carFwd * 5.2f + cRight * 3.8f + glm::vec3{0.0f, 1.48f, 0.0f}};
+        const glm::vec3 introTarget{car.worldPos + carFwd * 0.4f + glm::vec3{0.0f, 0.78f, 0.0f}};
+        const glm::vec3 chaseEye{car.worldPos - camFwd * (cfg.chaseDistM * distMult) +
+                                 glm::vec3{0.0f, cfg.chaseHeightM * heightMult, 0.0f}};
+        const glm::vec3 chaseTarget{car.worldPos + camFwd * cfg.lookAheadM + glm::vec3{0.0f, cfg.lookHeightM, 0.0f}};
+        eye = glm::mix(introEye, chaseEye, s * s);
+        target = glm::mix(introTarget, chaseTarget, s * s);
+        eye.y = std::max(eye.y, std::max(car.trackGroundY, floorSurfaceY) + 0.72f);
+    } else if (mode_ == CameraViewMode::HoodCam && !lookBack && session.phase != sim::RacePhase::Finished) {
         eye = car.worldPos + carFwd * 0.45f + glm::vec3{0.0f, 1.24f, 0.0f};
         target = eye + carFwd * 24.0f + glm::vec3{0.0f, -0.35f, 0.0f};
     } else if (mode_ == CameraViewMode::BumperCam && !lookBack && session.phase != sim::RacePhase::Finished) {
         eye = car.worldPos + carFwd * 2.15f + glm::vec3{0.0f, 0.62f, 0.0f};
         target = eye + carFwd * 26.0f + glm::vec3{0.0f, -0.15f, 0.0f};
     } else {
-        const float distMult{(mode_ == CameraViewMode::ChaseFar) ? 1.28f : 1.0f};
-        const float heightMult{(mode_ == CameraViewMode::ChaseFar) ? 1.22f : 1.0f};
-        const float targetY{car.worldPos.y + cfg.chaseHeightM * heightMult};
-        smoothCamY_ += (targetY - smoothCamY_) * (1.0f - std::exp(-9.5f * safeDt));
-
         eye = car.worldPos - camFwd * (cfg.chaseDistM * distMult) + camRight * smoothLatSwing_;
         eye.y = smoothCamY_;
         const float minFloorY{std::max(car.trackGroundY, floorSurfaceY) + 0.85f};

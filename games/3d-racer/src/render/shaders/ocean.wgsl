@@ -1,4 +1,4 @@
-// Next-Gen Stylized Coastal Ocean Shader: 3 Gerstner Waves, Beer-Lambert Absorption, Shallow Caustics,
+// Next-Gen Stylized Coastal Ocean Shader: 5 Gerstner Waves, Beer-Lambert Absorption, Shallow Caustics,
 // Organic Surf Foam, Specular AA, HDR Sun Glitter (*4.2), and Rain Storm Waves/Ripples.
 
 struct OceanUniforms {
@@ -40,14 +40,16 @@ fn vs_ocean(in : OceanVertexInput) -> OceanVsOut {
     let stormScale = 1.0 + rain * 1.15;
     let depthScale = clamp(in.shoreDepth * 0.16, 0.0, 1.0);
 
-    // 3 directional Gerstner swells
-    let g1 = gerstnerOffset(in.position.xz, normalize(vec2<f32>(-0.85, 0.52)), 0.055, 1.45, 0.14 * depthScale * stormScale, t);
-    let g2 = gerstnerOffset(in.position.xz, normalize(vec2<f32>(-0.35, -0.94)), 0.085, 1.95, 0.08 * depthScale * stormScale, t);
-    let g3 = gerstnerOffset(in.position.xz, normalize(vec2<f32>(0.72, 0.69)), 0.140, 2.55, 0.045 * depthScale * stormScale, t);
+    // 5 directional Gerstner swells
+    let g1 = gerstnerOffset(in.position.xz, normalize(vec2<f32>(-0.85, 0.52)), 0.055, 1.45, 0.15 * depthScale * stormScale, t);
+    let g2 = gerstnerOffset(in.position.xz, normalize(vec2<f32>(-0.35, -0.94)), 0.085, 1.95, 0.085 * depthScale * stormScale, t);
+    let g3 = gerstnerOffset(in.position.xz, normalize(vec2<f32>(0.72, 0.69)), 0.140, 2.55, 0.048 * depthScale * stormScale, t);
+    let g4 = gerstnerOffset(in.position.xz, normalize(vec2<f32>(-0.18, 0.98)), 0.210, 3.05, 0.026 * depthScale * stormScale, t);
+    let g5 = gerstnerOffset(in.position.xz, normalize(vec2<f32>(0.94, -0.34)), 0.295, 3.60, 0.015 * depthScale * stormScale, t);
 
-    let wp = vec3<f32>(in.position.x + g1.x + g2.x + g3.x,
-                       ubo.oceanParams.y + g1.y + g2.y + g3.y,
-                       in.position.z + g1.z + g2.z + g3.z);
+    let wp = vec3<f32>(in.position.x + g1.x + g2.x + g3.x + g4.x + g5.x,
+                       ubo.oceanParams.y + g1.y + g2.y + g3.y + g4.y + g5.y,
+                       in.position.z + g1.z + g2.z + g3.z + g4.z + g5.z);
     out.clipPos = ubo.viewProj * vec4<f32>(wp, 1.0);
     out.worldPos = wp;
     out.shoreDepth = in.shoreDepth;
@@ -118,9 +120,13 @@ fn fs_ocean(in : OceanVsOut) -> @location(0) vec4<f32> {
         waterCol += vec3<f32>(0.24, 0.62, 0.60) * caustic * causticMask * 0.55;
     }
 
-    // Diurnal tint for sunset/night
+    // Diurnal tint for sunset/night + Subsurface-Scattering (SSS) emerald-turquoise wave crest translucency
     let dayFactor = smoothstep(-0.08, 0.25, solarElev);
     let diurnalScale = mix(vec3<f32>(0.18, 0.25, 0.44), vec3<f32>(1.0, 1.0, 1.0), dayFactor);
+    let waveH = in.worldPos.y - ubo.oceanParams.y;
+    let backLit = pow(clamp(dot(-V, sunL), 0.0, 1.0), 3.0);
+    let sssMask = smoothstep(0.08, 0.24, waveH) * (0.28 + 0.72 * backLit) * dayFactor;
+    waterCol += vec3<f32>(0.10, 0.92, 0.84) * sssMask * 0.52;
     waterCol *= diurnalScale;
 
     // Fresnel environment reflection (cubemap mip driven by Specular AA roughness)

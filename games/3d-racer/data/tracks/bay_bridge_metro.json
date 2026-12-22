@@ -1,0 +1,83 @@
+{
+  "id": "bay_bridge_metro",
+  "name": "Bay Bridge Metro",
+  "biome": "city",
+  "theme": {
+    "skyZenith": [0.07, 0.28, 0.78],
+    "skyHorizon": [0.68, 0.80, 0.94],
+    "cloudCoverage": 0.34,
+    "fogColor": [0.68, 0.78, 0.90],
+    "fogStartM": 190.0,
+    "fogDensity": 0.0008,
+    "fogMaxBlend": 0.80,
+    "sunAzimuthDeg": 138.0,
+    "sunElevationDeg": 20.0,
+    "hasOcean": true,
+    "oceanLevelY": 0.0
+  },
+  "medals": {
+    "bronzeSec": 215.0,
+    "silverSec": 198.0,
+    "goldSec": 185.0,
+    "platinumSec": 174.0,
+    "driftBronze": 8000,
+    "driftSilver": 16000,
+    "driftGold": 28000
+  },
+  "controlPoints": [
+    { "pos": [0.0, 2.6, 0.0], "width": 16.0, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [0.0, 2.6, -180.0], "width": 16.0, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [0.0, 2.6, -370.0], "width": 15.5, "bankDeg": 0.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [55.0, 3.0, -520.0], "width": 15.0, "bankDeg": 4.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [185.0, 4.5, -565.0], "width": 15.0, "bankDeg": 3.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteWithRail", "barrierRight": "ConcreteWithRail", "isElevatedBridge": false },
+    { "pos": [315.0, 10.5, -555.0], "width": 15.0, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteWithRail", "barrierRight": "ConcreteWithRail", "isElevatedBridge": true },
+    { "pos": [445.0, 14.0, -490.0], "width": 15.0, "bankDeg": 2.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteWithRail", "barrierRight": "ConcreteWithRail", "isElevatedBridge": true },
+    { "pos": [535.0, 14.5, -340.0], "width": 15.0, "bankDeg": 3.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteWithRail", "barrierRight": "ConcreteWithRail", "isElevatedBridge": true },
+    { "pos": [535.0, 14.5, -160.0], "width": 15.0, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteWithRail", "barrierRight": "ConcreteWithRail", "isElevatedBridge": true },
+    { "pos": [475.0, 11.0, 15.0], "width": 15.0, "bankDeg": 2.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteWithRail", "barrierRight": "ConcreteWithRail", "isElevatedBridge": true },
+    { "pos": [365.0, 5.2, 130.0], "width": 15.0, "bankDeg": 4.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [220.0, 3.2, 175.0], "width": 15.5, "bankDeg": 4.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [85.0, 2.8, 175.0], "width": 16.0, "bankDeg": 2.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [-45.0, 2.6, 155.0], "width": 16.0, "bankDeg": 3.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [-75.0, 2.6, 75.0], "width": 16.0, "bankDeg": 2.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [-14.0, 2.6, 65.0], "width": 16.0, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false }
+  ],
+  "boostPads": [
+    { "sStart": 310.0, "sEnd": 326.0, "dCenter": 0.0, "halfWidth": 1.8 },
+    { "sStart": 1060.0, "sEnd": 1076.0, "dCenter": 0.0, "halfWidth": 1.8 },
+    { "sStart": 1480.0, "sEnd": 1496.0, "dCenter": 0.0, "halfWidth": 1.8 },
+    { "sStart": 2120.0, "sEnd": 2136.0, "dCenter": 0.0, "halfWidth": 1.8 }
+  ],
+  "sectors": [0.33, 0.66],
+  "landmarks": [
+    { "prefab": "start_arch.glb", "s": 12.0, "d": 0.0, "alignToTrack": true },
+    { "prefab": "highway_gantry.glb", "s": 240.0, "d": 0.0, "alignToTrack": true },
+    { "prefab": "highway_gantry.glb", "s": 1260.0, "d": 0.0, "alignToTrack": true },
+    { "prefab": "suspension_bridge.glb", "pos": [690.0, 0.0, -240.0], "yawDeg": 78.0, "scale": 1.85 },
+    { "prefab": "skyscraper_a.glb", "pos": [-85.0, 2.0, -140.0], "yawDeg": 0.0, "scale": 1.0 },
+    { "prefab": "skyscraper_b.glb", "pos": [-110.0, 2.0, -225.0], "yawDeg": 90.0, "scale": 1.1 },
+    { "prefab": "skyscraper_c.glb", "pos": [-92.0, 2.0, -320.0], "yawDeg": 15.0, "scale": 1.05 },
+    { "prefab": "skyscraper_a.glb", "pos": [-155.0, 2.0, -400.0], "yawDeg": 45.0, "scale": 1.15 },
+    { "prefab": "skyscraper_b.glb", "pos": [125.0, 2.5, -420.0], "yawDeg": -20.0, "scale": 1.0 },
+    { "prefab": "skyscraper_c.glb", "pos": [-70.0, 2.0, -40.0], "yawDeg": 0.0, "scale": 0.9 },
+    { "prefab": "skyscraper_a.glb", "pos": [185.0, 2.2, 65.0], "yawDeg": 10.0, "scale": 0.95 },
+    { "prefab": "skyscraper_b.glb", "pos": [295.0, 2.2, 35.0], "yawDeg": -30.0, "scale": 0.85 },
+    { "prefab": "container_crane.glb", "pos": [340.0, 0.0, -340.0], "yawDeg": 90.0, "scale": 1.15 },
+    { "prefab": "container_crane.glb", "pos": [345.0, 0.0, -260.0], "yawDeg": 90.0, "scale": 1.05 },
+    { "prefab": "ferry_boat.glb", "pos": [615.0, -0.2, -260.0], "yawDeg": 12.0, "scale": 1.0 },
+    { "prefab": "ferry_boat.glb", "pos": [445.0, -0.2, -170.0], "yawDeg": -165.0, "scale": 0.9 }
+  ],
+  "propZones": [
+    { "sMin": 0.0, "sMax": 660.0, "side": "left", "surface": "terrain", "dOffsetMin": 4.5, "dOffsetMax": 9.0, "prefabs": ["city_tree.glb"], "spacingM": 22.0 },
+    { "sMin": 1820.0, "sMax": 2550.0, "side": "both", "surface": "terrain", "dOffsetMin": 4.5, "dOffsetMax": 9.0, "prefabs": ["city_tree.glb"], "spacingM": 22.0 },
+    { "sMin": 0.0, "sMax": 700.0, "side": "right", "surface": "terrain", "dOffsetMin": 2.2, "dOffsetMax": 2.8, "prefabs": ["streetlamp.glb"], "spacingM": 36.0 },
+    { "sMin": 1800.0, "sMax": 2550.0, "side": "right", "surface": "terrain", "dOffsetMin": 2.2, "dOffsetMax": 2.8, "prefabs": ["streetlamp.glb"], "spacingM": 36.0 },
+    { "sMin": 120.0, "sMax": 2400.0, "side": "outerCurve", "surface": "terrain", "curvatureThreshold": 0.008, "dOffsetMin": 1.5, "dOffsetMax": 1.8, "prefabs": ["chevron_sign.glb"], "spacingM": 16.0 }
+  ],
+  "minimapContextRoads": [
+    [[-160.0, -450.0], [-160.0, -250.0], [-160.0, -50.0], [-160.0, 160.0]],
+    [[-240.0, -300.0], [-160.0, -300.0], [0.0, -300.0], [180.0, -300.0]],
+    [[-240.0, -120.0], [-160.0, -120.0], [0.0, -120.0], [200.0, -120.0]],
+    [[210.0, -520.0], [210.0, -260.0], [210.0, 20.0], [210.0, 170.0]]
+  ]
+}

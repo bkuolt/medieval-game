@@ -51,8 +51,8 @@ float RacerVfx::NextRand01() noexcept {
 
 void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu::GpuParticleSystem& smokeGpu,
                              bgl::gpu::SpriteRenderer& spriteRenderer, const sim::ArcadeCarState& car,
-                             const CarVisualRig& rig, std::span<const sim::SimEvent> events, bool isRain,
-                             std::string_view biome, float dt) {
+                             const CarVisualRig& rig, std::span<const sim::SimEvent> events, bool isRain, bool isNight,
+                             std::string_view biome, std::span<const glm::vec3> waterfallPositions, float dt) {
     if (dt <= 0.0f) {
         return;
     }
@@ -66,14 +66,47 @@ void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu:
     const glm::vec3 smokeRR{NodeWorldPos(rig.smokeRR, car.worldPos - carFwd * 1.4f + carRight * 0.83f)};
     const glm::vec3 wheelFL{NodeWorldPos(rig.wheelFL, car.worldPos + carFwd * 1.31f - carRight * 0.83f)};
     const glm::vec3 wheelFR{NodeWorldPos(rig.wheelFR, car.worldPos + carFwd * 1.31f + carRight * 0.83f)};
-    const glm::vec3 exhL{NodeWorldPos(rig.exhaustL, car.worldPos - carFwd * 2.18f - carRight * 0.46f)};
-    const glm::vec3 exhR{NodeWorldPos(rig.exhaustR, car.worldPos - carFwd * 2.18f + carRight * 0.46f)};
+    const glm::vec3 exhL{NodeWorldPos(rig.flameL ? rig.flameL : rig.exhaustL,
+                                      car.worldPos - carFwd * 2.22f - carRight * 0.46f)};
+    const glm::vec3 exhR{NodeWorldPos(rig.flameR ? rig.flameR : rig.exhaustR,
+                                      car.worldPos - carFwd * 2.22f + carRight * 0.46f)};
 
-    // 1. Event-driven bursts (Impacts, CarBump, BoostPad ring, AirborneLand shockwave)
+    // 1. Event-driven bursts (Impacts, CarBump, BoostPad ring, AirborneLand shockwave, Backfire, Splash, Fireworks)
     for (const auto& ev : events) {
         if (ev.type == sim::SimEventType::GearShift || ev.type == sim::SimEventType::StartBoost ||
-            ev.type == sim::SimEventType::ExitBoost) {
-            backfireTimer_ = std::max(backfireTimer_, 0.24f);
+            ev.type == sim::SimEventType::ExitBoost || ev.type == sim::SimEventType::ThrottleLiftPop ||
+            ev.type == sim::SimEventType::OverdriveIgnite) {
+            backfireTimer_ = std::max(backfireTimer_, (ev.type == sim::SimEventType::OverdriveIgnite) ? 0.35f : 0.22f);
+        } else if (ev.type == sim::SimEventType::PuddleSplash) {
+            for (const glm::vec3& wp : {wheelFL, wheelFR}) {
+                for (int i{0}; i < 14; ++i) {
+                    const float sideSgn{(i % 2 == 0) ? -1.0f : 1.0f};
+                    const glm::vec3 vel{-carFwd * (4.0f + 5.0f * NextRand01()) +
+                                        carRight * (sideSgn * (3.5f + 4.5f * NextRand01())) +
+                                        glm::vec3{0.0f, 3.2f + 4.0f * NextRand01(), 0.0f}};
+                    addBatch_.push_back(bgl::gpu::GpuParticle{
+                        .posSize = {wp.x, car.trackGroundY + 0.14f, wp.z, 0.28f},
+                        .velLife = {vel.x, vel.y, vel.z, 0.42f},
+                        .color = {0.86f, 0.96f, 1.15f, 0.58f},
+                        .params = {0.42f, 1.1f, 1.2f, car.trackGroundY + 0.04f},
+                    });
+                }
+            }
+        } else if (ev.type == sim::SimEventType::RaceFinish) {
+            for (int i{0}; i < 48; ++i) {
+                const float ang{(static_cast<float>(i) / 48.0f) * glm::two_pi<float>()};
+                const glm::vec3 vel{std::cos(ang) * (8.0f + 6.0f * NextRand01()), 10.0f + 8.0f * NextRand01(),
+                                    std::sin(ang) * (8.0f + 6.0f * NextRand01())};
+                const glm::vec4 col{(i % 3 == 0) ? glm::vec4{3.2f, 0.8f, 1.6f, 0.95f}
+                                                 : ((i % 3 == 1) ? glm::vec4{0.4f, 2.8f, 3.6f, 0.95f}
+                                                                 : glm::vec4{3.6f, 2.8f, 0.4f, 0.95f})};
+                addBatch_.push_back(bgl::gpu::GpuParticle{
+                    .posSize = {car.worldPos.x, car.worldPos.y + 3.5f, car.worldPos.z, 0.34f},
+                    .velLife = {vel.x, vel.y, vel.z, 1.2f},
+                    .color = col,
+                    .params = {1.2f, 0.65f, 1.1f, car.trackGroundY + 0.05f},
+                });
+            }
         } else if (ev.type == sim::SimEventType::WallHardImpact || ev.type == sim::SimEventType::WallSoftScrape ||
                    ev.type == sim::SimEventType::CarBump) {
             const int burst{(ev.type == sim::SimEventType::WallSoftScrape) ? 6 : 28};
@@ -127,7 +160,25 @@ void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu:
         }
     }
 
-    // 2. Drift tire smoke (Alpha-Blend 6k GPU clouds) + Drift sparks (Additive 16k GPU streaks with floorY bounce)
+    // 2. Micro-slip screech haze (|slip| in [5.5, 13 deg]) + Drift smoke + sparks
+    const bool microSlip{!car.isAirborne && car.speedKmh > 65.0f &&
+                         ((std::abs(car.slipAngleDeg) >= 5.5f && std::abs(car.slipAngleDeg) <= 13.0f) ||
+                          car.isBraking)};
+    if (microSlip) {
+        slipAccum_ += safeDt * 28.0f;
+        while (slipAccum_ >= 1.0f) {
+            slipAccum_ -= 1.0f;
+            for (const glm::vec3& origin : {smokeRL, smokeRR}) {
+                smokeBatch_.push_back(bgl::gpu::GpuParticle{
+                    .posSize = {origin.x, std::max(origin.y, car.trackGroundY + 0.14f), origin.z, 0.42f},
+                    .velLife = {-carFwd.x * 2.5f, 0.65f, -carFwd.z * 2.5f, 0.36f},
+                    .color = isRain ? glm::vec4{0.82f, 0.90f, 1.0f, 0.24f} : glm::vec4{0.88f, 0.89f, 0.92f, 0.20f},
+                    .params = {0.36f, -0.05f, 1.2f, car.trackGroundY + 0.10f},
+                });
+            }
+        }
+    }
+
     const bool drifting{!car.isAirborne &&
                         (car.driftState == sim::DriftState::ActiveDrift || std::abs(car.slipAngleDeg) > 13.0f) &&
                         car.speedKmh > 55.0f};
@@ -179,7 +230,10 @@ void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu:
         flameAccum_ += safeDt * (nitroOn ? 140.0f : 70.0f);
         while (flameAccum_ >= 1.0f) {
             flameAccum_ -= 1.0f;
-            const glm::vec4 col{nitroOn ? glm::vec4{0.45f, 2.8f, 4.6f, 0.95f} : glm::vec4{4.2f, 1.45f, 0.25f, 0.95f}};
+            const glm::vec4 col{car.isOverdrive
+                                    ? glm::vec4{1.65f, 0.65f, 4.8f, 0.95f}
+                                    : (nitroOn ? glm::vec4{0.45f, 2.8f, 4.6f, 0.95f}
+                                               : glm::vec4{4.2f, 1.45f, 0.25f, 0.95f})};
             for (const glm::vec3& origin : {exhL, exhR}) {
                 const float life{nitroOn ? 0.13f : 0.09f};
                 const glm::vec3 vel{-carFwd * (nitroOn ? 18.0f : 9.5f) +
@@ -248,6 +302,30 @@ void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu:
         });
     }
 
+    // 5b. Waterfall base mist & sparkling spray
+    for (const glm::vec3& wfPos : waterfallPositions) {
+        if (glm::distance(car.worldPos, wfPos) < 260.0f) {
+            const glm::vec3 basePos{wfPos.x, wfPos.y + 0.5f, wfPos.z};
+            const float life{1.15f + 0.45f * NextRand01()};
+            smokeBatch_.push_back(bgl::gpu::GpuParticle{
+                .posSize = {basePos.x + (NextRand01() - 0.5f) * 5.0f, basePos.y + NextRand01() * 1.6f,
+                            basePos.z + (NextRand01() - 0.5f) * 5.0f, 1.8f + 1.2f * NextRand01()},
+                .velLife = {(NextRand01() - 0.5f) * 2.2f, 1.8f + 1.6f * NextRand01(), (NextRand01() - 0.5f) * 2.2f,
+                            life},
+                .color = {0.90f, 0.96f, 1.0f, 0.36f},
+                .params = {life, -0.04f, 1.8f, basePos.y},
+            });
+            addBatch_.push_back(bgl::gpu::GpuParticle{
+                .posSize = {basePos.x + (NextRand01() - 0.5f) * 4.2f, basePos.y + 0.35f,
+                            basePos.z + (NextRand01() - 0.5f) * 4.2f, 0.22f},
+                .velLife = {(NextRand01() - 0.5f) * 4.5f, 3.2f + 2.8f * NextRand01(), (NextRand01() - 0.5f) * 4.5f,
+                            0.55f},
+                .color = {0.95f, 1.25f, 1.45f, 0.55f},
+                .params = {0.55f, 0.85f, 0.9f, wfPos.y},
+            });
+        }
+    }
+
     if (!addBatch_.empty() && additiveGpu.IsInitialized()) {
         additiveGpu.Emit(addBatch_);
     }
@@ -255,18 +333,35 @@ void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu:
         smokeGpu.Emit(smokeBatch_);
     }
 
-    // 6. Soft SpriteRenderer halos ONLY for taillight & headlight glow accents
+    // 6. Soft subtle SpriteRenderer halos for taillight & headlight glow accents (no bumper whiteout!)
     if (haloTex_) {
         const glm::vec3 tailPos{NodeWorldPos(rig.taillightCenter, car.worldPos - carFwd * 2.20f + glm::vec3{0, 0.70f, 0})};
         bgl::core::Billboard tailHalo{};
         tailHalo.texture = haloTex_;
-        tailHalo.position = tailPos - carFwd * 0.05f;
-        tailHalo.size = car.isBraking ? glm::vec2{1.55f, 0.55f} : glm::vec2{1.35f, 0.42f};
-        tailHalo.color = car.isBraking ? glm::vec4{2.2f, 0.22f, 0.24f, 0.42f} : glm::vec4{0.20f, 1.35f, 1.65f, 0.32f};
+        tailHalo.position = tailPos - carFwd * 0.06f;
+        tailHalo.size = car.isBraking ? glm::vec2{1.05f, 0.30f} : glm::vec2{0.82f, 0.22f};
+        tailHalo.color = car.isBraking ? glm::vec4{1.45f, 0.16f, 0.18f, 0.24f} : glm::vec4{0.16f, 0.85f, 1.05f, 0.16f};
         tailHalo.mode = bgl::core::BillboardMode::Spherical;
         tailHalo.blend = bgl::core::SpriteBlendMode::Alpha;
         tailHalo.depthTest = true;
         spriteRenderer.SubmitBillboard(tailHalo);
+
+        const glm::vec3 hlPosL{
+            NodeWorldPos(rig.headlightL, car.worldPos + carFwd * 2.15f - carRight * 0.72f + glm::vec3{0, 0.62f, 0})};
+        const glm::vec3 hlPosR{
+            NodeWorldPos(rig.headlightR, car.worldPos + carFwd * 2.15f + carRight * 0.72f + glm::vec3{0, 0.62f, 0})};
+        const float hlAlpha{isNight ? 0.36f : 0.14f};
+        for (const glm::vec3& hp : {hlPosL, hlPosR}) {
+            bgl::core::Billboard hlHalo{};
+            hlHalo.texture = haloTex_;
+            hlHalo.position = hp + carFwd * 0.08f;
+            hlHalo.size = {0.95f, 0.44f};
+            hlHalo.color = {1.15f, 1.35f, 1.75f, hlAlpha};
+            hlHalo.mode = bgl::core::BillboardMode::Spherical;
+            hlHalo.blend = bgl::core::SpriteBlendMode::Alpha;
+            hlHalo.depthTest = true;
+            spriteRenderer.SubmitBillboard(hlHalo);
+        }
     }
 }
 

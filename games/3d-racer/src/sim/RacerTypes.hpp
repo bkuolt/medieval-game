@@ -46,6 +46,25 @@ struct TrackControlPoint {
     BarrierType barrierLeft{BarrierType::ConcreteCyanWhite};
     BarrierType barrierRight{BarrierType::ConcreteCyanWhite};
     bool isElevatedBridge{false};
+    bool isTunnel{false};
+    float runoffWidthM{0.0f};
+};
+
+struct TrackMedalsDef {
+    double bronzeSec{220.0};
+    double silverSec{200.0};
+    double goldSec{182.0};
+    double platinumSec{170.0};
+    int32_t driftBronze{8000};
+    int32_t driftSilver{16000};
+    int32_t driftGold{28000};
+};
+
+enum class GameMode : uint8_t {
+    ArcadeRace = 0,
+    TimeTrial,
+    DriftAttack,
+    GrandPrix,
 };
 
 struct BoostPadDef {
@@ -103,6 +122,7 @@ struct TrackDef {
     std::vector<TrackPropPlacement> landmarks{};
     std::vector<TrackPropZoneDef> propZones{};
     std::vector<std::vector<glm::vec2>> minimapContextRoads{};
+    TrackMedalsDef medals{};
 };
 
 struct CarPhysicsConfig {
@@ -237,6 +257,15 @@ struct ArcadeCarState {
     bool inWallSlide{false};
     bool closeToWall{false};
     bool isBraking{false};
+    bool isReversing{false};
+    bool isOverdrive{false};
+    bool inTunnel{false};
+    float activeAeroPitchRad{0.0f};
+    float brakeHeat01{0.0f};
+    float backfireTimer{0.0f};
+    float airPitchRad{0.0f};
+    int32_t nearMissCount{0};
+    int32_t apexCount{0};
     float wallHitAngleDeg{0.0f};
     int32_t lastBoostPadId{-1};
 };
@@ -263,6 +292,13 @@ enum class SimEventType : uint8_t {
     AirborneLand,
     CarBump,
     SlipstreamActive,
+    ApexHit,
+    NearMiss,
+    OverdriveIgnite,
+    TrackProgressMilestone,
+    PuddleSplash,
+    ThrottleLiftPop,
+    DestructibleHit,
 };
 
 struct SimEvent {

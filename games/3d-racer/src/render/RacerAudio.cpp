@@ -38,6 +38,7 @@ bgl::core::Result<void> RacerAudio::Initialize(bgl::audio::SoundEngine& engine, 
     EnsureLoop("ocean", "ocean_surf_loop.wav", 0.14f * masterVol_ * sfxVol_, 1.0f);
     EnsureLoop("rain", "rain_loop.wav", 0.0f, 1.0f);
     EnsureLoop("slipstream", "slipstream_loop.wav", 0.0f, 1.0f);
+    EnsureLoop("tunnel", "tunnel_ambience_loop.wav", 0.0f, 1.0f);
     BGL_LOG_INFO("RacerAudio initialized from '{}'.", audioDir_);
     return {};
 }
@@ -66,6 +67,10 @@ void RacerAudio::PlayOneShot(std::string_view id, std::string_view filename, flo
     (void)engine_->PlaySound2D(id, path, false, volume * masterVol_, pitch);
 }
 
+void RacerAudio::PlayThunder() {
+    PlayOneShot("thunder", "thunder_crack.wav", 0.65f * sfxVol_, 0.96f);
+}
+
 void RacerAudio::SetVolumes(float master, float engine, float sfx, float ui) noexcept {
     masterVol_ = std::clamp(master, 0.0f, 2.0f);
     engineVol_ = std::clamp(engine, 0.0f, 2.0f);
@@ -75,7 +80,7 @@ void RacerAudio::SetVolumes(float master, float engine, float sfx, float ui) noe
 
 void RacerAudio::Update(const sim::ArcadeCarState& car, const sim::RaceSessionState& session,
                         std::span<const sim::SimEvent> events, float throttleInput, bool paused, bool isRain,
-                        std::span<const glm::vec3> rivalPositions, float dt) {
+                        bool hasOcean, std::span<const glm::vec3> rivalPositions, float dt) {
     if (!ready_ || !engine_ || dt <= 0.0f) {
         return;
     }
@@ -87,8 +92,10 @@ void RacerAudio::Update(const sim::ArcadeCarState& car, const sim::RaceSessionSt
         engine_->SetVolume("boost_loop", 0.0f);
         engine_->SetVolume("curb", 0.0f);
         engine_->SetVolume("wind", 0.0f);
+        engine_->SetVolume("ocean", 0.0f);
         engine_->SetVolume("rain", 0.0f);
         engine_->SetVolume("slipstream", 0.0f);
+        engine_->SetVolume("tunnel", 0.0f);
         return;
     }
 
@@ -118,7 +125,24 @@ void RacerAudio::Update(const sim::ArcadeCarState& car, const sim::RaceSessionSt
             if (gearShiftCd_ <= 0.0f) {
                 gearShiftCd_ = 0.25f;
                 PlayOneShot("gear", "gear_shift.wav", 0.30f * sfxVol_, 0.92f + 0.04f * static_cast<float>(ev.intVal));
+                PlayOneShot("exh_pop", "exhaust_pop.wav", 0.28f * sfxVol_, 0.95f + 0.05f * static_cast<float>(ev.intVal));
             }
+            break;
+        case sim::SimEventType::ThrottleLiftPop:
+            PlayOneShot("flutter", "turbo_flutter.wav", 0.44f * sfxVol_, 1.0f);
+            PlayOneShot("exh_pop", "exhaust_pop.wav", 0.38f * sfxVol_, 1.04f);
+            break;
+        case sim::SimEventType::NearMiss:
+            PlayOneShot("nm_whoosh", "near_miss_whoosh.wav", 0.62f * sfxVol_, 1.0f);
+            break;
+        case sim::SimEventType::PuddleSplash:
+            PlayOneShot("splash", "puddle_splash.wav", 0.56f * sfxVol_, 1.0f);
+            break;
+        case sim::SimEventType::DestructibleHit:
+            PlayOneShot("debris", "rubber_debris.wav", 0.50f * sfxVol_, 1.0f);
+            break;
+        case sim::SimEventType::OverdriveIgnite:
+            PlayOneShot("boost_ig", "boost_ignite.wav", 0.85f * sfxVol_, 1.18f);
             break;
         case sim::SimEventType::BoostIgnite:
             if (boostIgniteCd_ <= 0.0f) {
@@ -197,7 +221,8 @@ void RacerAudio::Update(const sim::ArcadeCarState& car, const sim::RaceSessionSt
     // 2. Continuous EMA-smoothed 2D loops
     const float ema{1.0f - std::exp(-safeDt / 0.04f)};
     const bool boostOn{car.boostActive || car.boostPadTimer > 0.0f};
-    const float targetPitch{0.70f + 1.18f * car.rpm01 + (boostOn ? 0.14f : 0.0f)};
+    const float targetPitch{(0.70f + 1.18f * car.rpm01 + (boostOn ? 0.14f : 0.0f)) *
+                            (car.inTunnel ? 1.22f : 1.0f)};
     const float duck{(engineDuckTimer_ > 0.0f) ? 0.85f : 1.0f};
     const float targetEngVol{(0.34f + 0.32f * std::clamp(throttleInput, 0.0f, 1.0f) + (boostOn ? 0.12f : 0.0f)) * duck};
 
@@ -226,14 +251,16 @@ void RacerAudio::Update(const sim::ArcadeCarState& car, const sim::RaceSessionSt
     const float windVol{(car.speedKmh > 140.0f) ? (SmoothStep(140.0f, 295.0f, car.speedKmh) * 0.30f) : 0.0f};
     engine_->SetVolume("wind", windVol * masterVol_ * sfxVol_);
 
-    // Subtle coastal surf ambience (slightly attenuated when climbing inland cliff section)
+    // Subtle coastal surf ambience (disabled on ocean-less tracks like Canyon)
     const float coastalFactor{1.0f - SmoothStep(4.0f, 16.0f, car.trackGroundY) * 0.65f};
-    engine_->SetVolume("ocean", 0.14f * coastalFactor * masterVol_ * sfxVol_);
+    const float oceanVol{hasOcean ? (0.14f * coastalFactor * masterVol_ * sfxVol_) : 0.0f};
+    engine_->SetVolume("ocean", oceanVol);
 
     // Rain storm loop & slipstream whoosh loop
     engine_->SetVolume("rain", (isRain ? 0.34f : 0.0f) * masterVol_ * sfxVol_);
     engine_->SetVolume("slipstream", car.slipstreamStrength * 0.38f * masterVol_ * sfxVol_);
     engine_->SetPitch("slipstream", 0.88f + 0.35f * car.slipstreamStrength);
+    engine_->SetVolume("tunnel", (car.inTunnel ? 0.36f : 0.0f) * masterVol_ * sfxVol_);
 
     // 3D spatial rival pass-by audio for the 2 closest rivals
     if (!rivalPositions.empty() && rivalWhooshCd_ <= 0.0f) {

@@ -22,6 +22,7 @@ struct AiRivalProfile {
     glm::vec3 tint{1.0f};
     float baseSkill{0.92f};
     float preferredLaneD{0.0f};
+    float aggression{0.5f};
 };
 
 struct AiRivalEntity {
@@ -30,9 +31,11 @@ struct AiRivalEntity {
     ArcadeCar car{};
     ArcadeCarState prevState{};
     int32_t lap{1};
+    uint8_t sectorMask{0};
     double totalProgressS{0.0};
     float targetLaneD{0.0f};
     float laneChangeTimer{0.0f};
+    float nearMissCooldown{0.0f};
 };
 
 class AiRivalController {

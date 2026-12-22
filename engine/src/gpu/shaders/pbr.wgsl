@@ -32,6 +32,7 @@ struct SceneLightingUniforms {
 @group(0) @binding(4) var brdfLutTexture : texture_2d<f32>;
 @group(0) @binding(5) var opaqueColorTexture : texture_2d<f32>;
 @group(0) @binding(6) var rtShadowTex : texture_2d<f32>;
+@group(0) @binding(7) var clampLinearSampler : sampler;
 
 @group(1) @binding(0) var<uniform> drawUbo : PerDrawUniforms;
 
@@ -945,7 +946,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     let R = rotateY(reflect(-V, bentN), envRot);
 
     let shIrradiance = evaluateSHIrradiance(rotN);
-    let brdfSample = textureSampleLevel(brdfLutTexture, defaultSampler, vec2<f32>(NdotV, roughness), 0.0).rg;
+    let brdfSample = textureSampleLevel(brdfLutTexture, clampLinearSampler, vec2<f32>(NdotV, roughness), 0.0).rg;
     let F_ibl = fresnelSchlickRoughness(NdotV, F0, roughness);
     let kD_ibl = (vec3<f32>(1.0) - F_ibl) * (1.0 - metallic);
 
@@ -957,15 +958,17 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
         let specMip = clamp(roughness * maxMip, 0.0, maxMip);
         let prefilteredEnv = textureSampleLevel(envCubemap, defaultSampler, R, specMip).rgb;
         let specBrdf = F_ibl * brdfSample.x + vec3<f32>(brdfSample.y);
-        ambientSpecular = prefilteredEnv * specBrdf * matUbo.reflectionIntensity * ao;
+        let energySum = max(brdfSample.x + brdfSample.y, 0.15);
+        let multiScatter = clamp(vec3<f32>(1.0) + F0 * ((1.0 - energySum) / energySum), vec3<f32>(1.0), vec3<f32>(1.65));
+        ambientSpecular = prefilteredEnv * specBrdf * multiScatter * matUbo.reflectionIntensity * ao;
 
         if (ccFactor > 0.001) {
             let R_cc = rotateY(reflect(-V, geomN), envRot);
             let ccMip = clamp(ccRoughness * maxMip, 0.0, maxMip);
             let ccEnv = textureSampleLevel(envCubemap, defaultSampler, R_cc, ccMip).rgb;
-            let ccBrdf = textureSampleLevel(brdfLutTexture, defaultSampler, vec2<f32>(NdotV, ccRoughness), 0.0).rg;
+            let ccBrdf = textureSampleLevel(brdfLutTexture, clampLinearSampler, vec2<f32>(NdotV, ccRoughness), 0.0).rg;
             let ccFresnel = vec3<f32>(0.04) * ccBrdf.x + vec3<f32>(ccBrdf.y);
-            ambientSpecular = ambientSpecular * (1.0 - ccFresnel * ccFactor) + ccEnv * ccFresnel * ccFactor * matUbo.reflectionIntensity;
+            ambientSpecular = ambientSpecular * (1.0 - ccFresnel * ccFactor) + ccEnv * ccFresnel * ccFactor * matUbo.reflectionIntensity * ao;
         }
     } else {
         ambientSpecular = (F_ibl * brdfSample.x + vec3<f32>(brdfSample.y)) * shIrradiance * (1.0 - roughness) * 0.25 * ao;
@@ -1011,7 +1014,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
         let refrUV = clamp(screenUV + refrOffset, vec2<f32>(0.001), vec2<f32>(0.999));
         let maxOpaqueMip = max(sceneLighting.renderParams.w, 0.0);
         let frostedLod = clamp(roughness * maxOpaqueMip, 0.0, maxOpaqueMip);
-        var bgSample = textureSampleLevel(opaqueColorTexture, defaultSampler, refrUV, frostedLod).rgb;
+        var bgSample = textureSampleLevel(opaqueColorTexture, clampLinearSampler, refrUV, frostedLod).rgb;
 
         // Beer-Lambert volume attenuation (KHR_materials_volume)
         if (matUbo.thicknessFactor > 0.0 && matUbo.attenuationDistance < 1e8) {
@@ -1025,7 +1028,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
 
         let transmittedColor = bgSample * baseColor.rgb;
         let transMix = (1.0 - fresnelGlass) * transFactor;
-        finalColor = mix(directLighting + ambientSpecular, transmittedColor, transMix) + emissive;
+        finalColor = directLighting + ambientSpecular + transmittedColor * transMix * (1.0 - fresnelGlass * 0.5) + emissive;
         outAlpha = 1.0;
     }
 

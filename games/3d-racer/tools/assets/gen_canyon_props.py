@@ -14,7 +14,8 @@ GAME_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 OUT_DIR = os.path.join(GAME_DIR, "assets", "models", "canyon")
 sys.path.insert(0, SCRIPT_DIR)
 
-from normalize_glb import make_pbr_mat, prepare_and_export_glb, reset_scene
+from normalize_glb import make_pbr_mat, make_textured_pbr_mat, prepare_and_export_glb, reset_scene
+from tex_gen import get_tex_paths
 
 
 def new_mesh_obj(name: str, materials: list, parent=None):
@@ -86,13 +87,13 @@ def finish_mesh(bm, mesh, ground_to_zero=True):
 def build_rock_arch():
     """Hero sandstone rock arch (~7k tris): 22 m clear width x 14 m height over the track!"""
     reset_scene()
-    mat_red = make_pbr_mat("Canyon_Sandstone_Red", "#C45430", roughness=0.86)
-    mat_ochre = make_pbr_mat("Canyon_Sandstone_Ochre", "#DC844A", roughness=0.84)
+    mat_red = make_textured_pbr_mat("Canyon_Sandstone_Red", get_tex_paths("cliff_strata"), tint_hex="#DC6842", normal_strength=1.45, uv_scale=3.0)
+    mat_ochre = make_textured_pbr_mat("Canyon_Sandstone_Ochre", get_tex_paths("cliff_strata"), tint_hex="#EE9D62", normal_strength=1.35, uv_scale=2.5)
     obj, mesh = new_mesh_obj("RockArch", [mat_red, mat_ochre])
     bm = bmesh.new()
 
     n_arc = 28
-    n_prof = 18
+    n_prof = 20
     rings = []
     # Arch spans X in [-15, +15] (clear inner width >= 22 m, inner height >= 14.2 m)
     for ai in range(n_arc + 1):
@@ -130,24 +131,41 @@ def build_rock_arch():
             cz = f.calc_center_median().z
             f.material_index = 1 if (math.sin(cz * 0.85) > 0.25) else 0
 
-    finish_mesh(bm, mesh)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(mesh)
+    bm.free()
+    sub = obj.modifiers.new(name="Subsurf", type="SUBSURF")
+    sub.levels = 1
+    sub.render_levels = 1
+    deps = bpy.context.evaluated_depsgraph_get()
+    eval_obj = obj.evaluated_get(deps)
+    smesh = bpy.data.meshes.new_from_object(eval_obj, preserve_all_data_layers=True, depsgraph=deps)
+    old_m = obj.data
+    obj.modifiers.clear()
+    obj.data = smesh
+    bpy.data.meshes.remove(old_m)
+    min_z = min(v.co.z for v in obj.data.vertices)
+    if abs(min_z) > 1e-5:
+        for v in obj.data.vertices:
+            v.co.z -= min_z
+    obj.data.update()
     prepare_and_export_glb(os.path.join(OUT_DIR, "rock_arch.glb"))
 
 
 def build_mesa(filename: str, sx: float, sy: float, sz: float, seed: float):
     """Terraced red sandstone mesa / canyon cliff."""
     reset_scene()
-    mat_red = make_pbr_mat("Mesa_RedRock", "#BC4E2C", roughness=0.86)
-    mat_band = make_pbr_mat("Mesa_OchreBand", "#DF884B", roughness=0.84)
+    mat_red = make_textured_pbr_mat("Mesa_RedRock", get_tex_paths("cliff_strata"), tint_hex="#D4603C", normal_strength=1.45, uv_scale=2.5)
+    mat_band = make_textured_pbr_mat("Mesa_OchreBand", get_tex_paths("cliff_strata"), tint_hex="#F09D60", normal_strength=1.35, uv_scale=2.0)
     mat_top = make_pbr_mat("Mesa_Cap", "#A64426", roughness=0.88)
     obj, mesh = new_mesh_obj("Mesa", [mat_red, mat_band, mat_top])
     bm = bmesh.new()
-    ret = bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
+    ret = bmesh.ops.create_icosphere(bm, subdivisions=4, radius=1.0)
     for v in ret["verts"]:
         p = v.co
         # Flat-topped mesa silhouette with terraced horizontal strata
         z_norm = max(0.0, min(1.0, (p.z + 0.72) / 1.55))
-        step_z = z_norm - 0.04 * math.sin(z_norm * math.pi * 6.0)
+        step_z = z_norm - 0.05 * math.sin(z_norm * math.pi * 8.0)
         taper = 1.0 - 0.35 * (z_norm ** 1.4)
         crag = 0.86 + 0.16 * math.sin(math.atan2(p.y, p.x) * 5.0 + seed) * math.cos(z_norm * 4.0 + seed)
         v.co.x = p.x * sx * 0.5 * taper * crag
@@ -347,6 +365,35 @@ def build_canyon_start_arch():
     prepare_and_export_glb(os.path.join(OUT_DIR, "start_arch.glb"))
 
 
+def build_hot_air_balloon():
+    """Colorful desert hot-air balloon with glowing propane burner."""
+    reset_scene()
+    mat_a = make_pbr_mat("Balloon_Coral", "#F25838", roughness=0.62)
+    mat_b = make_pbr_mat("Balloon_Sun", "#F8CE32", roughness=0.62)
+    mat_basket = make_pbr_mat("Balloon_Basket", "#926036", roughness=0.82)
+    mat_burner = make_pbr_mat("Balloon_Burner_Glow", "#FFB840", roughness=0.20, emissive_hex="#FFA828", emissive_strength=4.5)
+    obj, mesh = new_mesh_obj("HotAirBalloon", [mat_a, mat_b, mat_basket, mat_burner])
+    bm = bmesh.new()
+    sph = bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=16, radius=6.8)
+    for v in sph["verts"]:
+        z_t = (v.co.z + 6.8) / 13.6
+        taper = 0.55 + 0.60 * math.sin(z_t * math.pi * 0.85)
+        v.co.x *= taper
+        v.co.y *= taper
+        v.co.z = z_t * 14.5 + 5.8
+    for f in {f for v in sph["verts"] for f in v.link_faces}:
+        ang = math.atan2(f.calc_center_median().y, f.calc_center_median().x)
+        f.material_index = 0 if (int((ang + math.pi) / (math.pi / 4.0)) % 2 == 0) else 1
+        f.smooth = True
+    add_box(bm, (0.0, 0.0, 1.4), (2.2, 2.2, 2.1), mat_idx=2, bevel_w=0.14)
+    add_box(bm, (0.0, 0.0, 4.1), (0.95, 0.95, 1.1), mat_idx=3, bevel_w=0.18)
+    for sx in (-0.95, 0.95):
+        for sy in (-0.95, 0.95):
+            add_cone(bm, (sx, sy, 4.0), 0.05, 0.05, 3.6, segments=6, mat_idx=2)
+    finish_mesh(bm, mesh)
+    prepare_and_export_glb(os.path.join(OUT_DIR, "hot_air_balloon.glb"))
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     build_rock_arch()
@@ -362,8 +409,9 @@ def main():
     build_desert_shrub()
     build_desert_wildflower()
     build_tumbleweed()
+    build_hot_air_balloon()
     build_canyon_start_arch()
-    print(f"Generated 14 high-poly Canyon props in {OUT_DIR}")
+    print(f"Generated 15 high-poly Canyon props in {OUT_DIR}")
 
 
 if __name__ == "__main__":

@@ -14,7 +14,8 @@ GAME_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 OUT_DIR = os.path.join(GAME_DIR, "assets", "models", "alpine")
 sys.path.insert(0, SCRIPT_DIR)
 
-from normalize_glb import make_pbr_mat, prepare_and_export_glb, reset_scene
+from normalize_glb import make_pbr_mat, make_textured_pbr_mat, prepare_and_export_glb, reset_scene
+from tex_gen import get_tex_paths
 
 
 def new_mesh_obj(name: str, materials: list, parent=None):
@@ -84,44 +85,67 @@ def finish_mesh(bm, mesh, ground_to_zero=True):
 
 
 def build_pine(filename: str, height: float, tiers: int, radius_base: float, leaf_hex: str):
-    """High-poly alpine spruce/pine: 14-seg trunk + 5-7 overlapping serrated bough tiers (Pine_Leaf_Foliage)."""
+    """High-poly alpine spruce/pine (3.0k-4.8k tris): 16-seg trunk + dense layered bough fans (Pine_Leaf_Foliage)."""
     reset_scene()
-    mat_trunk = make_pbr_mat("Pine_Bark", "#5E432C", roughness=0.88)
+    mat_trunk = make_textured_pbr_mat("Pine_Bark", get_tex_paths("bark_pine"), normal_strength=1.25, uv_scale=2.0)
     mat_leaf = make_pbr_mat("Pine_Leaf_Foliage", leaf_hex, roughness=0.60, double_sided=True)
     obj, mesh = new_mesh_obj("Pine", [mat_trunk, mat_leaf])
     bm = bmesh.new()
 
-    add_cone(bm, (0.0, 0.0, height * 0.45), 0.32, 0.06, height * 0.90, segments=14, mat_idx=0)
+    add_cone(bm, (0.0, 0.0, height * 0.45), 0.34, 0.06, height * 0.90, segments=16, mat_idx=0)
 
     for ti in range(tiers):
         u = ti / max(1, tiers - 1)
-        z_base = height * (0.18 + 0.72 * u)
-        tier_h = (height * 0.28) * (1.0 - 0.45 * u)
-        rad = radius_base * (1.0 - 0.68 * u)
-        n_boughs = 10 if ti < 3 else 8
-        # Inner solid foliage cone + serrated outer bough fans
-        add_cone(bm, (0.0, 0.0, z_base + tier_h * 0.45), rad * 0.85, rad * 0.14, tier_h, segments=14, mat_idx=1)
-        for bi in range(n_boughs):
-            az = (bi / n_boughs) * math.tau + ti * 0.45
-            dx, dy = math.cos(az), math.sin(az)
-            sx, sy = -dy, dx
-            b_len = rad * 1.18
-            p0 = Vector((dx * rad * 0.18, dy * rad * 0.18, z_base + tier_h * 0.55))
-            p1 = Vector((dx * b_len * 0.65, dy * b_len * 0.65, z_base + tier_h * 0.12))
-            p2 = Vector((dx * b_len, dy * b_len, z_base - 0.18))
-            w0 = rad * 0.28
-            w1 = rad * 0.34
-            v0 = bm.verts.new(p0 - Vector((sx * w0, sy * w0, 0)))
-            v1 = bm.verts.new(p0 + Vector((sx * w0, sy * w0, 0)))
-            v2 = bm.verts.new(p1 + Vector((sx * w1, sy * w1, -0.06)))
-            v3 = bm.verts.new(p1 - Vector((sx * w1, sy * w1, -0.06)))
-            vt = bm.verts.new(p2)
-            f1 = bm.faces.new((v0, v1, v2, v3))
-            f2 = bm.faces.new((v3, v2, vt))
-            f1.material_index = 1
-            f2.material_index = 1
-            f1.smooth = True
-            f2.smooth = True
+        z_base = height * (0.16 + 0.74 * u)
+        tier_h = (height * 0.27) * (1.0 - 0.44 * u)
+        rad = radius_base * (1.0 - 0.66 * u)
+        n_boughs = 12 if ti < 3 else (10 if ti < 5 else 8)
+        add_cone(bm, (0.0, 0.0, z_base + tier_h * 0.45), rad * 0.78, rad * 0.14, tier_h, segments=16, mat_idx=1)
+        # Double-layered dense star-like bough fans + lateral needle sub-sprigs (>= 6 cm wide against moire)
+        for sub_layer in (0, 1):
+            layer_z = z_base + sub_layer * (tier_h * 0.34)
+            layer_r = rad * (1.16 if sub_layer == 0 else 0.88)
+            for bi in range(n_boughs):
+                az = (bi / n_boughs) * math.tau + ti * 0.45 + sub_layer * (math.pi / n_boughs)
+                dx, dy = math.cos(az), math.sin(az)
+                sx, sy = -dy, dx
+                p0 = Vector((dx * rad * 0.14, dy * rad * 0.14, layer_z + tier_h * 0.48))
+                p1 = Vector((dx * layer_r * 0.56, dy * layer_r * 0.56, layer_z + tier_h * 0.12))
+                p2 = Vector((dx * layer_r, dy * layer_r, layer_z - 0.18))
+                w0 = max(0.08, rad * 0.22)
+                w1 = max(0.10, rad * 0.30)
+                v0 = bm.verts.new(p0 - Vector((sx * w0, sy * w0, 0)))
+                v1 = bm.verts.new(p0 + Vector((sx * w0, sy * w0, 0)))
+                v2 = bm.verts.new(p1 + Vector((sx * w1, sy * w1, -0.05)))
+                v3 = bm.verts.new(p1 - Vector((sx * w1, sy * w1, -0.05)))
+                vt = bm.verts.new(p2)
+                f1 = bm.faces.new((v0, v1, v2, v3))
+                f2 = bm.faces.new((v3, v2, vt))
+                f1.material_index = 1
+                f2.material_index = 1
+                f1.smooth = True
+                f2.smooth = True
+                # 3 pairs of angled needle tufts per bough for lush volumetric silhouette
+                for sp_u in (0.35, 0.62, 0.82):
+                    base_sp = p0.lerp(p2, sp_u)
+                    sp_len = max(0.24, layer_r * (0.42 - 0.18 * sp_u))
+                    sp_w = max(0.055, sp_len * 0.34)
+                    for sgn in (-1.0, 1.0):
+                        od = Vector((dx * 0.55 + sx * sgn * 0.82, dy * 0.55 + sy * sgn * 0.82, -0.26)).normalized()
+                        mid_sp = base_sp + od * (sp_len * 0.55) + Vector((0.0, 0.0, 0.03))
+                        tip_sp = base_sp + od * sp_len
+                        fwd = Vector((dx, dy, -0.15)).normalized()
+                        a0 = bm.verts.new(base_sp - fwd * sp_w)
+                        a1 = bm.verts.new(base_sp + fwd * sp_w)
+                        b0 = bm.verts.new(mid_sp - fwd * (sp_w * 0.72))
+                        b1 = bm.verts.new(mid_sp + fwd * (sp_w * 0.72))
+                        tp = bm.verts.new(tip_sp)
+                        fa = bm.faces.new((a0, a1, b1, b0))
+                        fb = bm.faces.new((b0, b1, tp))
+                        fa.material_index = 1
+                        fb.material_index = 1
+                        fa.smooth = True
+                        fb.smooth = True
 
     finish_mesh(bm, mesh)
     prepare_and_export_glb(os.path.join(OUT_DIR, filename))
@@ -201,16 +225,17 @@ def build_fern_mountain():
 
 def build_alpine_cliff(filename: str, sx: float, sy: float, sz: float, seed: float, snow_thresh: float = 0.52):
     reset_scene()
-    mat_granite = make_pbr_mat("Alpine_Granite", "#747C88", roughness=0.84)
-    mat_dark = make_pbr_mat("Alpine_Slate", "#545C68", roughness=0.86)
+    mat_granite = make_textured_pbr_mat("Alpine_Granite", get_tex_paths("cliff_strata"), tint_hex="#929BA8", normal_strength=1.35, uv_scale=2.5)
+    mat_dark = make_textured_pbr_mat("Alpine_Slate", get_tex_paths("cliff_strata"), tint_hex="#687280", normal_strength=1.40, uv_scale=2.0)
     mat_snow = make_pbr_mat("Alpine_Snow", "#F2F6FC", roughness=0.45)
     obj, mesh = new_mesh_obj("AlpineCliff", [mat_granite, mat_dark, mat_snow])
     bm = bmesh.new()
-    ret = bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
+    ret = bmesh.ops.create_icosphere(bm, subdivisions=4, radius=1.0)
     for v in ret["verts"]:
         p = v.co
         ridge = abs(math.sin(p.x * 3.2 + seed) * math.cos(p.y * 2.8 - seed))
-        disp = 0.78 + 0.28 * ridge + 0.10 * math.sin(p.z * 5.0 + seed)
+        strata = 0.05 * math.sin(p.z * 12.0 + seed)
+        disp = 0.78 + 0.28 * ridge + 0.10 * math.sin(p.z * 5.0 + seed) + strata
         v.co.x = p.x * sx * 0.5 * disp
         v.co.y = p.y * sy * 0.5 * disp
         v.co.z = max(-0.15, (p.z + 0.78) * sz * 0.58 * disp)
@@ -244,7 +269,7 @@ def build_wooden_fence():
 def build_chalet():
     reset_scene()
     mat_stone = make_pbr_mat("Chalet_Stone", "#848A92", roughness=0.85)
-    mat_wood = make_pbr_mat("Chalet_Timber", "#7A4F2B", roughness=0.72)
+    mat_wood = make_textured_pbr_mat("Chalet_Timber", get_tex_paths("wood_plank"), tint_hex="#A87444", normal_strength=1.2, uv_scale=2.5)
     mat_roof = make_pbr_mat("Chalet_SnowRoof", "#EDF4FA", roughness=0.48)
     mat_glow = make_pbr_mat("Chalet_Window", "#FFD484", roughness=0.20, emissive_hex="#FFC868", emissive_strength=1.2)
     obj, mesh = new_mesh_obj("Chalet", [mat_stone, mat_wood, mat_roof, mat_glow])
@@ -284,17 +309,58 @@ def build_waterfall_ribbon():
 
 
 def build_hawk():
+    """Animated alpine hawk with separate Wing_L / Wing_R child nodes for live flapping."""
     reset_scene()
     mat_body = make_pbr_mat("Hawk_Brown", "#5A3C24", roughness=0.62)
     mat_tip = make_pbr_mat("Hawk_Dark", "#2A1C12", roughness=0.65)
-    obj, mesh = new_mesh_obj("Hawk", [mat_body, mat_tip])
+    root = bpy.data.objects.new("Hawk_Root", None)
+    bpy.context.collection.objects.link(root)
+
+    body_obj, body_mesh = new_mesh_obj("Hawk_Body", [mat_body, mat_tip], parent=root)
     bm = bmesh.new()
-    add_box(bm, (0, 0, 0.22), (0.24, 0.78, 0.20), mat_idx=0, bevel_w=0.06)
-    for sx in (-1.0, 1.0):
-        add_box(bm, (sx * 0.55, 0.04, 0.30), (0.95, 0.34, 0.06), mat_idx=0, rot_euler=(0, -sx * 0.14, -sx * 0.10), bevel_w=0.02)
-        add_box(bm, (sx * 1.18, -0.05, 0.32), (0.48, 0.26, 0.05), mat_idx=1, rot_euler=(0, sx * 0.10, -sx * 0.18), bevel_w=0.015)
-    finish_mesh(bm, mesh)
+    add_box(bm, (0, 0, 0.10), (0.24, 0.78, 0.20), mat_idx=0, bevel_w=0.06)
+    add_box(bm, (0, -0.44, 0.10), (0.30, 0.26, 0.05), mat_idx=1, bevel_w=0.015)
+    finish_mesh(bm, body_mesh, ground_to_zero=False)
+
+    for tag, sx in (("L", -1.0), ("R", 1.0)):
+        w_obj, w_mesh = new_mesh_obj(f"Wing_{tag}", [mat_body, mat_tip], parent=root)
+        w_obj.location = (sx * 0.11, 0.04, 0.14)
+        bm_w = bmesh.new()
+        add_box(bm_w, (sx * 0.48, 0.0, 0.04), (0.95, 0.34, 0.06), mat_idx=0, rot_euler=(0, -sx * 0.10, -sx * 0.08), bevel_w=0.02)
+        add_box(bm_w, (sx * 1.08, -0.09, 0.02), (0.48, 0.26, 0.05), mat_idx=1, rot_euler=(0, sx * 0.08, -sx * 0.18), bevel_w=0.015)
+        finish_mesh(bm_w, w_mesh, ground_to_zero=False)
+
     prepare_and_export_glb(os.path.join(OUT_DIR, "hawk.glb"))
+
+
+def build_alpine_gondola_tower():
+    reset_scene()
+    mat_steel = make_pbr_mat("Gondola_Tower_Steel", "#76808C", roughness=0.42, metallic=0.72)
+    mat_red = make_pbr_mat("Gondola_Tower_Red", "#D8382C", roughness=0.38)
+    obj, mesh = new_mesh_obj("AlpineGondolaTower", [mat_steel, mat_red])
+    bm = bmesh.new()
+    add_box(bm, (0.0, 0.0, 1.0), (4.4, 4.4, 2.0), mat_idx=0, bevel_w=0.12)
+    add_cone(bm, (0.0, 0.0, 13.5), 1.05, 0.52, 25.0, segments=14, mat_idx=0)
+    add_box(bm, (0.0, 0.0, 24.5), (9.8, 1.1, 1.0), mat_idx=1, bevel_w=0.08)
+    for sx in (-4.4, 4.4):
+        add_cone(bm, (sx, 0.0, 25.4), 0.72, 0.72, 0.45, segments=16, mat_idx=0, rot_euler=(0.0, math.radians(90.0), 0.0))
+    finish_mesh(bm, mesh)
+    prepare_and_export_glb(os.path.join(OUT_DIR, "alpine_gondola_tower.glb"))
+
+
+def build_cable_car():
+    reset_scene()
+    mat_red = make_pbr_mat("CableCar_Red", "#E02E2E", roughness=0.25, clearcoat=0.8)
+    mat_glass = make_pbr_mat("CableCar_Glass", "#1C3A56", roughness=0.10, metallic=0.35)
+    mat_steel = make_pbr_mat("CableCar_Steel", "#8E98A4", roughness=0.35, metallic=0.78)
+    obj, mesh = new_mesh_obj("CableCar", [mat_red, mat_glass, mat_steel])
+    bm = bmesh.new()
+    add_box(bm, (0.0, 0.0, 1.2), (2.6, 4.2, 2.3), mat_idx=0, bevel_w=0.28, segments=3)
+    add_box(bm, (0.0, 0.0, 1.45), (2.68, 3.6, 1.05), mat_idx=1, bevel_w=0.05)
+    add_box(bm, (0.0, 0.0, 3.35), (0.35, 0.45, 2.2), mat_idx=2)
+    add_box(bm, (0.0, 0.0, 4.55), (0.55, 1.65, 0.45), mat_idx=2, bevel_w=0.05)
+    finish_mesh(bm, mesh)
+    prepare_and_export_glb(os.path.join(OUT_DIR, "cable_car.glb"))
 
 
 def build_alpine_start_arch():
@@ -345,8 +411,10 @@ def main():
     build_chalet()
     build_waterfall_ribbon()
     build_hawk()
+    build_alpine_gondola_tower()
+    build_cable_car()
     build_alpine_start_arch()
-    print(f"Generated 15 high-poly Alpine props in {OUT_DIR}")
+    print(f"Generated 17 high-poly Alpine props in {OUT_DIR}")
 
 
 if __name__ == "__main__":

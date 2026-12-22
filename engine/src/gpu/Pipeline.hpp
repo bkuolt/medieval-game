@@ -875,6 +875,7 @@ private:
 
     // Samplers (Trilinear 16x Aniso vs Nearest Mip-0)
     SamplerHandle defaultSampler_{};
+    SamplerHandle clampLinearSampler_{};
     SamplerHandle noMipSampler_{};
 
     // Modular Extracted Passes & Compute Engines

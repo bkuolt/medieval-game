@@ -43,9 +43,10 @@ struct alignas(16) PostProcessExtraUniforms {
     glm::vec4 godRayParams{1.0f, 0.55f, 0.94f, 0.85f};   // x: enabled, y: intensity, z: decay, w: density
     glm::vec4 gradingParams{0.0f, 0.25f, 0.22f, 0.20f};  // x: presetId, y: vignette, z: chromaAberr, w: filmGrain
     glm::vec4 screenParams{1280.0f, 720.0f, 0.0f, 0.0f}; // x: width, y: height, z: timeSec, w: autoExposureEnabled
+    glm::vec4 extraEffects{0.0f, 0.0f, 0.0f, 0.0f}; // x: rainLens, y: radialBlur, z: lightningFlash01, w: unused
 };
 
-static_assert(sizeof(PostProcessExtraUniforms) == 208, "PostProcessExtraUniforms must be 208 bytes");
+static_assert(sizeof(PostProcessExtraUniforms) == 224, "PostProcessExtraUniforms must be 224 bytes");
 
 class PostProcessPass {
 public:
@@ -60,6 +61,12 @@ public:
     core::Result<void> Initialize(rhi::Device* device, rhi::Format surfaceFormat);
     core::Result<void> ReloadShader();
     void Shutdown() noexcept;
+
+    void PreLinearizeDepth(rhi::CommandEncoder& encoder, rhi::TextureViewHandle depthReadView, uint32_t sampleCount,
+                           const glm::mat4& projMatrix, uint32_t viewportW, uint32_t viewportH);
+    [[nodiscard]] rhi::TextureViewHandle GetLinearDepthView() const noexcept {
+        return (preparedDepthThisFrame_ && linearDepthView_) ? linearDepthView_.Get() : nullptr;
+    }
 
     /**
      * @brief Executes pre-swapchain GPU passes (Depth Linearize, GTAO + blur, 5-Mip Bloom,
@@ -155,6 +162,15 @@ public:
     void SetFilmGrainIntensity(float g) noexcept { filmGrainIntensity_ = std::clamp(g, 0.0f, 2.0f); }
     [[nodiscard]] float GetFilmGrainIntensity() const noexcept { return filmGrainIntensity_; }
 
+    void SetRainLensIntensity(float r) noexcept { rainLensIntensity_ = std::clamp(r, 0.0f, 1.0f); }
+    void SetMotionBlurIntensity(float m) noexcept { motionBlurIntensity_ = std::clamp(m, 0.0f, 1.0f); }
+    void SetLightningFlash(float f) noexcept { lightningFlash_ = std::clamp(f, 0.0f, 2.0f); }
+    void SetAutoExposureParams(float key, float minExp, float maxExp) noexcept {
+        autoExposureKey_ = std::clamp(key, 0.05f, 1.0f);
+        autoExposureMin_ = std::clamp(minExp, 0.05f, 4.0f);
+        autoExposureMax_ = std::clamp(maxExp, autoExposureMin_, 8.0f);
+    }
+
     /**
      * @brief Deterministic CPU helper computing Circle of Confusion [0..1] matching tonemap.wgsl DoF curve.
      */
@@ -166,6 +182,7 @@ public:
      * @brief Invalidates cached HDR/depth bind groups (e.g., after swapchain/HDR resize).
      */
     void InvalidateBindGroup() noexcept;
+    void InvalidateTonemapBindGroup() noexcept;
 
 private:
     static constexpr uint32_t kMaxBloomMips{5u};
@@ -283,6 +300,7 @@ private:
     bool preparedLdrThisFrame_{false};
     bool preparedDepthThisFrame_{false};
     bool preparedGtaoThisFrame_{false};
+    bool depthPreLinearized_{false};
     rhi::TextureViewHandle externalAoView_{};
     bool suppressSsr_{false};
 
@@ -312,6 +330,12 @@ private:
     float vignetteIntensity_{0.25f};
     float chromaAberration_{0.22f};
     float filmGrainIntensity_{0.20f};
+    float rainLensIntensity_{0.0f};
+    float motionBlurIntensity_{0.0f};
+    float lightningFlash_{0.0f};
+    float autoExposureKey_{0.24f};
+    float autoExposureMin_{0.25f};
+    float autoExposureMax_{4.0f};
 };
 
 } // namespace bgl::gpu

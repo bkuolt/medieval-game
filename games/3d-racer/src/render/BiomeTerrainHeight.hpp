@@ -60,6 +60,9 @@ namespace detail {
     if (biomeName == "canyon") {
         return 2;
     }
+    if (biomeName == "city") {
+        return 3;
+    }
     return 0; // "beach"
 }
 
@@ -106,6 +109,11 @@ namespace detail {
                              detail::SmoothStep(0.15f, 0.85f, std::fmod(std::max(0.0f, rawMesa), 6.0f) / 6.0f) * 6.0f};
         const float desertFloor{0.8f + 2.4f * detailNoise};
         y = desertFloor + terraced;
+    } else if (biomeName == "city") {
+        // Bay Bridge Metro: flat urban quay west of x = 250 m dropping sharply into harbor bay (-6.5 m)
+        const float quayEdge{x - (250.0f + std::sin(z * 0.005f) * 32.0f)};
+        const float bayMask{detail::SmoothStep(-6.0f, 10.0f, quayEdge)};
+        y = glm::mix(1.9f + 0.35f * detailNoise, -6.5f, bayMask);
     } else {
         // Beach: curved bay dropping sharply to -7.5 m for vivid turquoise water, terraced west cliffs, distant mountains (+45..75 m)
         const float bayCurve{std::sin(z * 0.0045f) * 24.0f};

@@ -25,8 +25,8 @@ public:
 
     void UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu::GpuParticleSystem& smokeGpu,
                        bgl::gpu::SpriteRenderer& spriteRenderer, const sim::ArcadeCarState& car,
-                       const CarVisualRig& rig, std::span<const sim::SimEvent> events, bool isRain,
-                       std::string_view biome, float dt);
+                       const CarVisualRig& rig, std::span<const sim::SimEvent> events, bool isRain, bool isNight,
+                       std::string_view biome, std::span<const glm::vec3> waterfallPositions, float dt);
 
 private:
     [[nodiscard]] float NextRand01() noexcept;

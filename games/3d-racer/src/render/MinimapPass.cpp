@@ -208,6 +208,21 @@ bgl::core::Result<void> MinimapPass::RebuildGeometry(const sim::TrackSpline& tra
     AppendRibbon(verts, indices, trackPts, 11.5f, {0.16f, 0.22f, 0.28f, 0.92f}, 2.0f, true);
     AppendRibbon(verts, indices, trackPts, 7.2f, {0.97f, 0.98f, 1.00f, 0.98f}, 2.0f, true);
 
+    // 3b. Boost-pad cyan markers along the track loop (mode = 2)
+    for (const auto& pad : trackDef.boostPads) {
+        const float sMid{0.5f * (pad.sStart + pad.sEnd)};
+        const sim::TrackSample smp{track.EvaluateAtS(sMid)};
+        const glm::vec2 p{smp.pos.x + smp.right.x * pad.dCenter, smp.pos.z + smp.right.z * pad.dCenter};
+        const float r{7.5f};
+        const uint32_t b{static_cast<uint32_t>(verts.size())};
+        const glm::vec4 cyan{0.10f, 0.94f, 1.0f, 0.95f};
+        verts.push_back({{p.x, p.y - r}, cyan, 2.0f});
+        verts.push_back({{p.x + r, p.y}, cyan, 2.0f});
+        verts.push_back({{p.x, p.y + r}, cyan, 2.0f});
+        verts.push_back({{p.x - r, p.y}, cyan, 2.0f});
+        indices.insert(indices.end(), {b, b + 1u, b + 2u, b, b + 2u, b + 3u});
+    }
+
     // 4. Centered player arrow (mode = 3): dark outline + bright white chevron pointing UP (-Y)
     auto addArrow = [&](float scale, const glm::vec4& col) {
         const uint32_t b{static_cast<uint32_t>(verts.size())};

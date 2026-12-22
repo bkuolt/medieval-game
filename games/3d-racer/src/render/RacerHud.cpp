@@ -1,11 +1,12 @@
 /**
  * @file RacerHud.cpp
- * @brief Arcade racing HUD implementation matching Coral Coast Loop screenshot styling.
+ * @brief Arcade racing HUD implementation with RPM/slip/boost bars, rival gap tower, game modes, and medals.
  */
 #include "render/RacerHud.hpp"
 #include "core/Log.hpp"
 #include "render/RacerPaths.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -39,6 +40,38 @@ const char* DriftStateName(sim::DriftState s) noexcept {
         return "Airborne";
     }
     return "Grip";
+}
+
+const char* GameModeName(sim::GameMode m) noexcept {
+    switch (m) {
+    case sim::GameMode::ArcadeRace:
+        return "Arcade Race";
+    case sim::GameMode::TimeTrial:
+        return "Time Trial";
+    case sim::GameMode::DriftAttack:
+        return "Drift Attack";
+    case sim::GameMode::GrandPrix:
+        return "Grand Prix";
+    }
+    return "Arcade Race";
+}
+
+const char* ComputeMedalLabel(sim::GameMode mode, double totalTimeSec, int32_t driftPts,
+                              const sim::TrackMedalsDef* medals) noexcept {
+    if (!medals) {
+        return "FINISH";
+    }
+    if (mode == sim::GameMode::DriftAttack) {
+        if (driftPts >= medals->driftGold) return "GOLD";
+        if (driftPts >= medals->driftSilver) return "SILVER";
+        if (driftPts >= medals->driftBronze) return "BRONZE";
+        return "FINISH";
+    }
+    if (totalTimeSec <= medals->platinumSec) return "PLATINUM";
+    if (totalTimeSec <= medals->goldSec) return "GOLD";
+    if (totalTimeSec <= medals->silverSec) return "SILVER";
+    if (totalTimeSec <= medals->bronzeSec) return "BRONZE";
+    return "FINISH";
 }
 
 std::string ResolveHudFontPath() {
@@ -89,17 +122,23 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
         .outlineColor = {0.0f, 0.0f, 0.0f, 0.95f},
         .outlineWidth = 3.2f,
     };
+    const bgl::ui::TextStyle outlinedGap{
+        .wordWrap = false,
+        .tabularDigits = true,
+        .outlineColor = {0.0f, 0.0f, 0.0f, 0.95f},
+        .outlineWidth = 2.1f,
+    };
     const bgl::ui::WidgetStyle transparentCard{
         .backgroundColor = glm::vec4{0.0f, 0.0f, 0.0f, 0.0f},
         .borderColor = glm::vec4{0.0f, 0.0f, 0.0f, 0.0f},
         .borderWidth = 0.0f,
     };
 
-    // 1. Top-Left: Transparent floating LAP 1/3 + TIME 0:42.18 (matches image.png)
+    // 1. Top-Left: Transparent floating POS / LAP / TIME + 3-line Rival Gap Tower
     topLeftPanel_ = ui_.CreatePanel(bgl::ui::PanelDesc{
         .x = 22.0f,
         .y = 18.0f,
-        .width = 240.0f,
+        .width = 290.0f,
         .anchor = bgl::ui::Anchor::TopLeft,
         .frosted = false,
         .showShadow = false,
@@ -112,12 +151,13 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
     lapValLbl_ = topLeftPanel_.AddLabel({.text = "1/3", .color = {1.0f, 1.0f, 1.0f, 1.0f}, .style = outlinedBig});
     timeTagLbl_ = topLeftPanel_.AddLabel({.text = "TIME", .color = {0.90f, 0.95f, 1.0f, 0.95f}, .style = outlinedTag});
     timeValLbl_ = topLeftPanel_.AddLabel({.text = "0:00.00", .color = {1.0f, 1.0f, 1.0f, 1.0f}, .style = outlinedBig});
+    gapTowerLbl_ = topLeftPanel_.AddLabel({.text = "", .color = {0.86f, 0.94f, 1.0f, 0.95f}, .style = outlinedGap});
 
-    // 2. Bottom-Right: Transparent floating Speed / Gear + -12 deg skewed cyan BOOST bar
+    // 2. Bottom-Right: Speed / Gear + RPM Bar + Slip Angle Bar + -12 deg skewed cyan BOOST/OVERDRIVE bar
     bottomRightPanel_ = ui_.CreatePanel(bgl::ui::PanelDesc{
         .x = 24.0f,
         .y = 20.0f,
-        .width = 260.0f,
+        .width = 276.0f,
         .anchor = bgl::ui::Anchor::BottomRight,
         .frosted = false,
         .showShadow = false,
@@ -141,14 +181,30 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
                                     .outlineColor = {0.0f, 0.0f, 0.0f, 0.95f},
                                     .outlineWidth = 2.6f},
     });
+    rpmBar_ = bottomRightPanel_.AddProgress(bgl::ui::ProgressDesc{
+        .fraction = 0.0f,
+        .label = "",
+        .height = 12.0f,
+        .smoothAnimation = false,
+        .fillColor = {0.20f, 0.94f, 0.45f, 1.0f},
+    });
+    rpmBar_.SetStyle(bgl::ui::WidgetStyle{.skewX = -0.212f});
+    slipBar_ = bottomRightPanel_.AddProgress(bgl::ui::ProgressDesc{
+        .fraction = 0.0f,
+        .label = "",
+        .height = 10.0f,
+        .smoothAnimation = false,
+        .fillColor = {1.0f, 0.72f, 0.18f, 1.0f},
+    });
+    slipBar_.SetStyle(bgl::ui::WidgetStyle{.skewX = -0.212f});
     boostBar_ = bottomRightPanel_.AddProgress(bgl::ui::ProgressDesc{
         .fraction = 0.0f,
-        .label = "BOOST",
+        .label = "",
         .height = 16.0f,
         .smoothAnimation = true,
         .fillColor = {0.14f, 0.92f, 1.0f, 1.0f},
     });
-    boostBar_.SetStyle(bgl::ui::WidgetStyle{.skewX = -0.212f}); // -12 deg parallelogram skew (UI-3)
+    boostBar_.SetStyle(bgl::ui::WidgetStyle{.skewX = -0.212f});
 
     // 3. World-Space Floating DRIFT +1,250 PTS next to rear right quarter
     driftWorldPanel_ = ui_.CreatePanel(bgl::ui::PanelDesc{
@@ -169,11 +225,11 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
         .style = outlinedBig,
     });
 
-    // 4. Dynamic Action Popup (CLOSE! / CURB! / DRIFT SWITCH / EXIT BOOST!)
+    // 4. Dynamic Action Popup
     actionPopupPanel_ = ui_.CreatePanel(bgl::ui::PanelDesc{
         .x = 0.0f,
         .y = 110.0f,
-        .width = 340.0f,
+        .width = 360.0f,
         .anchor = bgl::ui::Anchor::Custom,
         .frosted = false,
         .showShadow = false,
@@ -191,24 +247,26 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
                                     .outlineWidth = 3.0f},
     });
 
-    // 5. Top-Center Banner (Countdown / GO! / Wrong Way / Split Delta)
+    // 5. Top-Center Banner (Countdown / GO! / Wrong Way / Split Delta / Photo Hint)
     centerBannerPanel_ = ui_.CreatePanel(bgl::ui::PanelDesc{
         .x = 0.0f,
         .y = 26.0f,
-        .width = 360.0f,
+        .width = 480.0f,
         .anchor = bgl::ui::Anchor::Custom,
-        .frosted = true,
+        .frosted = false,
+        .showShadow = false,
         .hoverable = false,
-        .accentBar = true,
+        .accentBar = false,
         .visible = false,
     });
+    centerBannerPanel_.SetStyle(transparentCard);
     centerBannerLbl_ = centerBannerPanel_.AddLabel({
         .text = "READY",
         .color = {1.0f, 0.90f, 0.25f, 1.0f},
         .style = bgl::ui::TextStyle{.align = bgl::ui::TextAlign::Center,
                                     .tabularDigits = true,
                                     .outlineColor = {0.0f, 0.0f, 0.0f, 0.95f},
-                                    .outlineWidth = 2.8f},
+                                    .outlineWidth = 3.6f},
     });
 
     // 6. Finish Summary Card
@@ -216,7 +274,7 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
         .title = "RACE COMPLETE!",
         .x = 0.0f,
         .y = 0.0f,
-        .width = 380.0f,
+        .width = 400.0f,
         .anchor = bgl::ui::Anchor::Center,
         .frosted = true,
         .accentBar = true,
@@ -306,12 +364,12 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
         }
     });
 
-    // 9. Pause / Track / Car / Weather / Time / Ghost Menu
+    // 9. Pause / Track / Car / Mode / Weather / Time / Ghost Menu
     pausePanel_ = ui_.CreatePanel(bgl::ui::PanelDesc{
         .title = "RACE MENU [ESC]",
         .x = 0.0f,
         .y = 0.0f,
-        .width = 320.0f,
+        .width = 340.0f,
         .anchor = bgl::ui::Anchor::Center,
         .frosted = true,
         .accentBar = true,
@@ -323,6 +381,9 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
     pausePanel_.AddButton("Restart [R]", [this]() {
         if (cb_.onRestart) cb_.onRestart();
     });
+    gameModeBtn_ = pausePanel_.AddButton("Mode: Arcade Race", [this]() {
+        if (cb_.onCycleGameMode) cb_.onCycleGameMode();
+    });
     pausePanel_.AddButton("Track: Coral Coast (Beach)", [this]() {
         if (cb_.onSelectTrack) cb_.onSelectTrack("data/tracks/coral_coast.json");
     });
@@ -331,6 +392,9 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
     });
     pausePanel_.AddButton("Track: Red Rock (Canyon)", [this]() {
         if (cb_.onSelectTrack) cb_.onSelectTrack("data/tracks/red_rock_arch.json");
+    });
+    pausePanel_.AddButton("Track: Bay Bridge Metro (City)", [this]() {
+        if (cb_.onSelectTrack) cb_.onSelectTrack("data/tracks/bay_bridge_metro.json");
     });
     pausePanel_.AddButton("Car: Azure GT Coupe", [this]() {
         if (cb_.onSelectCar) cb_.onSelectCar("data/cars/coupe.json");
@@ -376,21 +440,104 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
                       const sim::ArcadeCarState& car, const sim::RaceSessionState& session,
                       std::span<const sim::SimEvent> events, const glm::mat4& viewProj,
                       const RacerHudTelemetry& telemetry, bool paused, bool showTelemetry, bool showTuning,
-                      bool newRecordAchieved, const app::TrackRecord* trackRecord) {
+                      bool newRecordAchieved, const app::TrackRecord* trackRecord, const RacerHudExtra& extra) {
     if (!ready_) {
         return;
     }
 
+    if (extra.photoMode && !paused) {
+        topLeftPanel_.SetVisible(false);
+        bottomRightPanel_.SetVisible(false);
+        driftWorldPanel_.SetVisible(false);
+        actionPopupPanel_.SetVisible(false);
+        finishPanel_.SetVisible(false);
+        telemetryPanel_.SetVisible(showTelemetry);
+        tuningPanel_.SetVisible(false);
+        pausePanel_.SetVisible(false);
+        const float bannerX{std::max(0.0f, (static_cast<float>(vpW) - 480.0f) * 0.5f)};
+        centerBannerPanel_.SetPosition(bannerX, static_cast<float>(vpH) - 68.0f);
+        centerBannerLbl_.SetText(
+            std::format("PHOTO MODE [H]  [/] DoF  [G] {}  [F12] Shot", extra.photoGradeName));
+        centerBannerLbl_.SetColor({0.88f, 0.96f, 1.0f, 1.0f});
+        centerBannerPanel_.SetVisible(true);
+        ui_.Update(dt, vpW, vpH, uiInput);
+        uiInput.BeginFrame();
+        return;
+    }
+
+    topLeftPanel_.SetVisible(true);
+    bottomRightPanel_.SetVisible(true);
+
     const int speedInt{static_cast<int>(std::lround(car.speedKmh))};
-    posValLbl_.SetText(std::format("POS {}/{}", session.racePosition, session.totalRacers));
+    if (extra.gameMode == sim::GameMode::DriftAttack) {
+        posValLbl_.SetText(std::format("DRIFT {} PTS", car.totalDriftPts));
+    } else if (extra.gameMode == sim::GameMode::TimeTrial) {
+        posValLbl_.SetText("TIME TRIAL");
+    } else {
+        posValLbl_.SetText(std::format("POS {}/{}", session.racePosition, session.totalRacers));
+    }
     lapValLbl_.SetText(std::format("{}/{}", session.currentLap, session.totalLaps));
     timeValLbl_.SetText(FormatRaceTime(session.totalRaceTimeSec));
-    speedValLbl_.SetText(std::format("{:03d} KM/H", speedInt));
-    gearLbl_.SetText(std::format("GEAR {}", car.gear));
 
+    // Compact 3-line Rival Gap Tower
+    if (!extra.gaps.empty() && extra.gameMode != sim::GameMode::TimeTrial &&
+        extra.gameMode != sim::GameMode::DriftAttack) {
+        std::string tower{};
+        const size_t n{std::min<size_t>(extra.gaps.size(), 3u)};
+        for (size_t i{0}; i < n; ++i) {
+            const auto& g{extra.gaps[i]};
+            if (i > 0) tower.push_back('\n');
+            tower += std::format("{} {} {:+.1f}s", g.ahead ? "^" : "v", g.name, g.ahead ? g.gapSec : -g.gapSec);
+        }
+        gapTowerLbl_.SetText(tower);
+        gapTowerLbl_.SetVisible(true);
+    } else {
+        gapTowerLbl_.SetVisible(false);
+    }
+
+    speedValLbl_.SetText(std::format("{:03d} KM/H", speedInt));
+    if (car.isReversing) {
+        gearLbl_.SetText("GEAR R");
+        gearLbl_.SetColor({1.0f, 0.45f, 0.35f, 1.0f});
+    } else if (car.rpm01 > 0.92f && car.gear < 6) {
+        gearLbl_.SetText(std::format("GEAR {}  SHIFT!", car.gear));
+        gearLbl_.SetColor({1.0f, 0.32f, 0.24f, 1.0f});
+    } else {
+        gearLbl_.SetText(std::format("GEAR {}", car.gear));
+        gearLbl_.SetColor({0.82f, 0.94f, 1.0f, 1.0f});
+    }
+
+    // RPM progress bar with dynamic color ramp (green -> cyan -> yellow -> red)
+    const float rpmClamped{std::clamp(car.rpm01, 0.0f, 1.0f)};
+    glm::vec4 rpmCol{0.20f, 0.92f, 0.42f, 1.0f};
+    if (rpmClamped > 0.90f) {
+        rpmCol = {1.0f, 0.24f, 0.20f, 1.0f};
+    } else if (rpmClamped > 0.72f) {
+        rpmCol = {1.0f, 0.84f, 0.16f, 1.0f};
+    } else if (rpmClamped > 0.48f) {
+        rpmCol = {0.16f, 0.90f, 1.0f, 1.0f};
+    }
+    rpmBar_.SetColor(rpmCol);
+    rpmBar_.SetProgress(rpmClamped, rpmClamped > 0.92f ? "SHIFT!" : std::format("RPM {:3.0f}%", rpmClamped * 100.0f));
+
+    // Drift Slip Angle bar
+    const float slip01{std::clamp(std::abs(car.slipAngleDeg) / 40.0f, 0.0f, 1.0f)};
+    const bool activeDrift{car.driftState == sim::DriftState::ActiveDrift};
+    slipBar_.SetColor(activeDrift ? glm::vec4{1.0f, 0.76f, 0.18f, 1.0f} : glm::vec4{0.46f, 0.72f, 0.95f, 0.85f});
+    slipBar_.SetProgress(slip01, activeDrift ? std::format("SLIP {:.0f} deg", std::abs(car.slipAngleDeg)) : "SLIP");
+
+    // Boost / Overdrive bar
     const bool boostReady{car.boostPercent >= 33.3f};
-    const std::string boostStatus{car.boostActive ? "NITRO!" : (boostReady ? "READY [SHIFT]" : "")};
-    boostBar_.SetProgress(std::clamp(car.boostPercent / 100.0f, 0.0f, 1.0f), boostStatus);
+    if (car.isOverdrive) {
+        boostBar_.SetColor({0.72f, 0.28f, 1.0f, 1.0f});
+        boostBar_.SetProgress(std::clamp(car.boostPercent / 100.0f, 0.0f, 1.0f), "OVERDRIVE!");
+    } else {
+        boostBar_.SetColor({0.14f, 0.92f, 1.0f, 1.0f});
+        const std::string boostStatus{car.boostActive ? "NITRO!" : (boostReady ? "BOOST READY" : "BOOST")};
+        boostBar_.SetProgress(std::clamp(car.boostPercent / 100.0f, 0.0f, 1.0f), boostStatus);
+    }
+
+    gameModeBtn_.SetText(std::format("Mode: {}", GameModeName(extra.gameMode)));
 
     // Event popups & tweens
     for (const auto& ev : events) {
@@ -418,6 +565,26 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
             actionPopupLbl_.SetText("CURB! +150");
             actionPopupLbl_.SetColor({1.0f, 0.65f, 0.22f, 1.0f});
             actionPopupTimer_ = 0.9f;
+            break;
+        case sim::SimEventType::ApexHit:
+            actionPopupLbl_.SetText("APEX! +200");
+            actionPopupLbl_.SetColor({0.30f, 1.0f, 0.56f, 1.0f});
+            actionPopupTimer_ = 1.0f;
+            break;
+        case sim::SimEventType::NearMiss:
+            actionPopupLbl_.SetText("NEAR MISS! +350");
+            actionPopupLbl_.SetColor({1.0f, 0.92f, 0.28f, 1.0f});
+            actionPopupTimer_ = 1.05f;
+            break;
+        case sim::SimEventType::OverdriveIgnite:
+            actionPopupLbl_.SetText("OVERDRIVE!!");
+            actionPopupLbl_.SetColor({0.78f, 0.36f, 1.0f, 1.0f});
+            actionPopupTimer_ = 1.2f;
+            break;
+        case sim::SimEventType::PuddleSplash:
+            actionPopupLbl_.SetText("AQUAPLANE!");
+            actionPopupLbl_.SetColor({0.35f, 0.85f, 1.0f, 1.0f});
+            actionPopupTimer_ = 0.7f;
             break;
         case sim::SimEventType::ExitBoost: {
             const char* tierName{(ev.intVal >= 3) ? "ULTRA EXIT BOOST!"
@@ -449,7 +616,7 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
 
     if (actionPopupTimer_ > 0.0f) {
         actionPopupTimer_ = std::max(0.0f, actionPopupTimer_ - dt);
-        const float px{std::max(0.0f, (static_cast<float>(vpW) - 340.0f) * 0.5f)};
+        const float px{std::max(0.0f, (static_cast<float>(vpW) - 360.0f) * 0.5f)};
         actionPopupPanel_.SetPosition(px, 108.0f);
         actionPopupPanel_.SetVisible(true);
     } else {
@@ -481,7 +648,7 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
     }
 
     // Center Banner (Countdown / GO! / Wrong Way / Split)
-    const float bannerX{std::max(0.0f, (static_cast<float>(vpW) - 360.0f) * 0.5f)};
+    const float bannerX{std::max(0.0f, (static_cast<float>(vpW) - 480.0f) * 0.5f)};
     std::string bannerText{};
     glm::vec4 bannerCol{1.0f, 0.90f, 0.25f, 1.0f};
     if (session.phase == sim::RacePhase::Countdown) {
@@ -508,16 +675,24 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
         centerBannerPanel_.SetVisible(true);
     }
 
-    // Finish Summary Card
+    // Finish Summary Card with Medal + NearMiss + Apex + GP Points
     if (session.phase == sim::RacePhase::Finished && !paused) {
         const std::string bestStr{(trackRecord && trackRecord->bestTotalTimeSec > 0.0)
                                       ? FormatRaceTime(trackRecord->bestTotalTimeSec)
                                       : FormatRaceTime(session.totalRaceTimeSec)};
+        const char* medal{ComputeMedalLabel(extra.gameMode, session.totalRaceTimeSec, car.totalDriftPts, extra.medals)};
+        std::string extraLine{};
+        if (extra.gameMode == sim::GameMode::GrandPrix) {
+            extraLine = std::format("\nGrand Prix Round {}  |  Total GP Points: {}", extra.grandPrixRound,
+                                    extra.grandPrixPts);
+        }
         finishBodyLbl_.SetText(std::format(
-            "{}\nTotal Time: {}\nLap 1: {}   Lap 2: {}   Lap 3: {}\nBest Time: {}\nTotal Drift Score: {} PTS",
-            newRecordAchieved ? "NEW RECORD!" : "CORAL COAST LOOP", FormatRaceTime(session.totalRaceTimeSec),
+            "{}  [{}]\nTotal Time: {}\nLap 1: {}   Lap 2: {}   Lap 3: {}\nBest Time: {}\nDrift: {} PTS  |  Apex: {}  |  "
+            "Near Miss: {}{}",
+            newRecordAchieved ? "NEW RECORD!" : trackName_, medal, FormatRaceTime(session.totalRaceTimeSec),
             FormatRaceTime(session.lapTimesSec[0]), FormatRaceTime(session.lapTimesSec[1]),
-            FormatRaceTime(session.lapTimesSec[2]), bestStr, car.totalDriftPts));
+            FormatRaceTime(session.lapTimesSec[2]), bestStr, car.totalDriftPts, car.apexCount, car.nearMissCount,
+            extraLine));
         finishPanel_.SetVisible(true);
     } else {
         finishPanel_.SetVisible(false);

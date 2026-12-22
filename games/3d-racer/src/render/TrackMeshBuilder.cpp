@@ -4,6 +4,7 @@
  * pads.
  */
 #include "render/TrackMeshBuilder.hpp"
+#include "render/BiomeTerrainHeight.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -382,6 +383,91 @@ std::vector<TrackChunkGeometry> TrackMeshBuilder::Build(const sim::TrackSpline& 
         const sim::BarrierType rightB{ringSamples[ringSamples.size() / 2].barrierRight};
         EmitBarrierSide(chunk, ringSamples, ringS, false, leftB);
         EmitBarrierSide(chunk, ringSamples, ringS, true, rightB);
+
+        // 4b. Elevated Viaduct deck underside & concrete support piers every 32 m down to terrain/seabed
+        for (size_t ri{0}; ri + 1 < ringSamples.size(); ++ri) {
+            if (!ringSamples[ri].isElevatedBridge) {
+                continue;
+            }
+            const auto& s0{ringSamples[ri]};
+            const auto& s1{ringSamples[ri + 1]};
+            const float hw0{s0.width * 0.5f + 0.55f};
+            const float hw1{s1.width * 0.5f + 0.55f};
+            const glm::vec3 bl0{s0.pos - s0.right * hw0 - s0.up * 1.15f};
+            const glm::vec3 br0{s0.pos + s0.right * hw0 - s0.up * 1.15f};
+            const glm::vec3 bl1{s1.pos - s1.right * hw1 - s1.up * 1.15f};
+            const glm::vec3 br1{s1.pos + s1.right * hw1 - s1.up * 1.15f};
+            const uint32_t vb{static_cast<uint32_t>(chunk.vertices.size())};
+            chunk.vertices.push_back({bl0, -s0.up, {0.0f, ringS[ri]}, {2.0f, 0.0f, 0.0f, 0.65f}});
+            chunk.vertices.push_back({br0, -s0.up, {1.0f, ringS[ri]}, {2.0f, 0.0f, 0.0f, 0.65f}});
+            chunk.vertices.push_back({bl1, -s1.up, {0.0f, ringS[ri + 1]}, {2.0f, 0.0f, 0.0f, 0.65f}});
+            chunk.vertices.push_back({br1, -s1.up, {1.0f, ringS[ri + 1]}, {2.0f, 0.0f, 0.0f, 0.65f}});
+            chunk.indices.insert(chunk.indices.end(), {vb, vb + 2u, vb + 1u, vb + 1u, vb + 2u, vb + 3u});
+            chunk.shadowIndices.insert(chunk.shadowIndices.end(), {vb, vb + 2u, vb + 1u, vb + 1u, vb + 2u, vb + 3u});
+            chunk.bounds.Expand(bl0);
+            chunk.bounds.Expand(br0);
+            if (static_cast<int>(std::floor(ringS[ri])) % 32 == 0) {
+                for (float latFrac : {-0.34f, 0.34f}) {
+                    const glm::vec3 topCtr{s0.pos + s0.right * (s0.width * latFrac) - s0.up * 1.10f};
+                    const float groundY{EvaluateBiomeTerrainHeight(topCtr.x, topCtr.z, track, "city") - 2.0f};
+                    if (topCtr.y <= groundY + 0.5f) continue;
+                    const glm::vec3 botCtr{topCtr.x, groundY, topCtr.z};
+                    constexpr float kPr{1.15f};
+                    const std::array<glm::vec3, 4> corners{
+                        glm::vec3{-kPr, 0.0f, -kPr}, glm::vec3{kPr, 0.0f, -kPr},
+                        glm::vec3{kPr, 0.0f, kPr}, glm::vec3{-kPr, 0.0f, kPr}};
+                    for (size_t k{0}; k < 4u; ++k) {
+                        const glm::vec3 cA{corners[k]};
+                        const glm::vec3 cB{corners[(k + 1u) % 4u]};
+                        const glm::vec3 p0{botCtr + cA};
+                        const glm::vec3 p1{botCtr + cB};
+                        const glm::vec3 p2{topCtr + cA};
+                        const glm::vec3 p3{topCtr + cB};
+                        const glm::vec3 n{glm::normalize(glm::cross(p1 - p0, p2 - p0))};
+                        const uint32_t pb{static_cast<uint32_t>(chunk.vertices.size())};
+                        chunk.vertices.push_back({p0, n, {0.0f, 0.0f}, {2.0f, 0.0f, 0.0f, 0.72f}});
+                        chunk.vertices.push_back({p1, n, {1.0f, 0.0f}, {2.0f, 0.0f, 0.0f, 0.72f}});
+                        chunk.vertices.push_back({p2, n, {0.0f, 1.0f}, {2.0f, 0.0f, 0.0f, 0.85f}});
+                        chunk.vertices.push_back({p3, n, {1.0f, 1.0f}, {2.0f, 0.0f, 0.0f, 0.85f}});
+                        chunk.indices.insert(chunk.indices.end(), {pb, pb + 1u, pb + 2u, pb + 1u, pb + 3u, pb + 2u});
+                        chunk.shadowIndices.insert(chunk.shadowIndices.end(),
+                                                   {pb, pb + 1u, pb + 2u, pb + 1u, pb + 3u, pb + 2u});
+                        chunk.bounds.Expand(p0);
+                    }
+                }
+            }
+        }
+
+        // 4c. Chamfered Tunnel Vault (6.2 m height) when isTunnel == true
+        {
+            size_t tStart{0};
+            while (tStart + 1 < ringSamples.size()) {
+                if (!ringSamples[tStart].isTunnel) {
+                    ++tStart;
+                    continue;
+                }
+                size_t tEnd{tStart + 1};
+                while (tEnd < ringSamples.size() && ringSamples[tEnd].isTunnel) {
+                    ++tEnd;
+                }
+                std::vector<sim::TrackSample> tSamples(ringSamples.begin() + static_cast<ptrdiff_t>(tStart),
+                                                       ringSamples.begin() + static_cast<ptrdiff_t>(tEnd));
+                std::vector<float> tRingS(ringS.begin() + static_cast<ptrdiff_t>(tStart),
+                                          ringS.begin() + static_cast<ptrdiff_t>(tEnd));
+                const float hw{tSamples[0].width * 0.5f + 0.65f};
+                std::vector<ProfileNode> archProf{
+                    {-hw, 0.0f, 0.0f, 0.55f},
+                    {-hw, 3.8f, 0.25f, 0.65f},
+                    {-hw * 0.72f, 5.8f, 0.42f, 0.75f},
+                    {0.0f, 6.2f, 0.50f, 0.82f},
+                    {hw * 0.72f, 5.8f, 0.58f, 0.75f},
+                    {hw, 3.8f, 0.75f, 0.65f},
+                    {hw, 0.0f, 1.0f, 0.55f},
+                };
+                EmitStrip(chunk, tSamples, tRingS, archProf, 2.0f, 0.0f, true, true, false);
+                tStart = tEnd;
+            }
+        }
 
         // 5. Boost pads overlapping this chunk (surfaceId = 5)
         for (const auto& pad : boostPads) {

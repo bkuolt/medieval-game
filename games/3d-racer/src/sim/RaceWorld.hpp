@@ -34,8 +34,29 @@ public:
     }
 
     void SetWetWeather(bool isRain) noexcept {
-        wetGripFactor_ = isRain ? 0.86f : 1.0f;
-        car_.SetWetGripFactor(wetGripFactor_);
+        targetWetness_ = isRain ? 1.0f : 0.0f;
+        if (!dynamicWeather_) {
+            weatherWetness_ = targetWetness_;
+            wetGripFactor_ = 1.0f - 0.14f * weatherWetness_;
+            car_.SetWetGripFactor(wetGripFactor_);
+        }
+    }
+    void SetDynamicWeather(bool enabled) noexcept { dynamicWeather_ = enabled; }
+    [[nodiscard]] float GetWeatherWetness() const noexcept { return weatherWetness_; }
+
+    void SetGameMode(GameMode mode) noexcept { gameMode_ = mode; }
+    [[nodiscard]] GameMode GetGameMode() const noexcept { return gameMode_; }
+    [[nodiscard]] int32_t GetGrandPrixPoints() const noexcept { return gpPoints_; }
+    [[nodiscard]] int32_t GetGrandPrixRound() const noexcept { return gpRound_; }
+    void AdvanceGrandPrix(int32_t finishPos) noexcept {
+        static constexpr std::array<int32_t, 6> kPts{10, 6, 4, 3, 2, 1};
+        const size_t idx{static_cast<size_t>(std::clamp(finishPos - 1, 0, 5))};
+        gpPoints_ += kPts[idx];
+        ++gpRound_;
+    }
+    void ResetGrandPrix() noexcept {
+        gpPoints_ = 0;
+        gpRound_ = 0;
     }
 
     void SetGhostDirectory(const std::filesystem::path& dir) {
@@ -79,6 +100,12 @@ private:
     bool ghostEnabled_{true};
     RaceSession session_{};
     int32_t totalLaps_{3};
+    GameMode gameMode_{GameMode::ArcadeRace};
+    int32_t gpPoints_{0};
+    int32_t gpRound_{0};
+    bool dynamicWeather_{false};
+    float weatherWetness_{0.0f};
+    float targetWetness_{0.0f};
     float wetGripFactor_{1.0f};
     double playerProgressS_{2.0};
     float bumpCooldownSec_{0.0f};

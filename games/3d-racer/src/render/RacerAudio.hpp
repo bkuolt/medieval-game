@@ -19,10 +19,11 @@ public:
     bgl::core::Result<void> Initialize(bgl::audio::SoundEngine& engine, std::string_view audioDir);
 
     void Update(const sim::ArcadeCarState& car, const sim::RaceSessionState& session,
-                std::span<const sim::SimEvent> events, float throttleInput, bool paused, bool isRain,
+                std::span<const sim::SimEvent> events, float throttleInput, bool paused, bool isRain, bool hasOcean,
                 std::span<const glm::vec3> rivalPositions, float dt);
 
     void SetVolumes(float master, float engine, float sfx, float ui) noexcept;
+    void PlayThunder();
     void StopAllLoops() noexcept;
     void Shutdown();
 

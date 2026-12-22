@@ -78,6 +78,8 @@ bgl::core::Result<void> TrackSpline::Build(const std::vector<TrackControlPoint>&
         BarrierType barrierLeft{BarrierType::ConcreteCyanWhite};
         BarrierType barrierRight{BarrierType::ConcreteCyanWhite};
         bool isElevatedBridge{false};
+        bool isTunnel{false};
+        float runoffWidthM{0.0f};
     };
 
     std::vector<DensePoint> dense{};
@@ -108,6 +110,8 @@ bgl::core::Result<void> TrackSpline::Build(const std::vector<TrackControlPoint>&
                 .barrierLeft = nearestCp.barrierLeft,
                 .barrierRight = nearestCp.barrierRight,
                 .isElevatedBridge = nearestCp.isElevatedBridge,
+                .isTunnel = nearestCp.isTunnel,
+                .runoffWidthM = glm::mix(p1.runoffWidthM, p2.runoffWidthM, u),
             });
         }
     }
@@ -149,6 +153,8 @@ bgl::core::Result<void> TrackSpline::Build(const std::vector<TrackControlPoint>&
         s.barrierLeft = nearest.barrierLeft;
         s.barrierRight = nearest.barrierRight;
         s.isElevatedBridge = nearest.isElevatedBridge;
+        s.isTunnel = nearest.isTunnel;
+        s.runoffWidthM = glm::mix(a.runoffWidthM, b.runoffWidthM, t);
     }
 
     // Compute right-handed banked frames (T, R, U) and signed horizontal curvature kappa

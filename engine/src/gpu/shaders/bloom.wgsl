@@ -112,5 +112,6 @@ fn fs_bloom_upsample(in : VsOut) -> @location(0) vec4<f32> {
 
     var up = e * 4.0 + (b + d + f + h) * 2.0 + (a + c + g + i);
     up *= (1.0 / 16.0);
-    return vec4<f32>(max(up, vec3<f32>(0.0)), 1.0);
+    let safeUp = select(vec3<f32>(0.0), up, all(up >= vec3<f32>(0.0)) && all(up < vec3<f32>(65504.0)));
+    return vec4<f32>(safeUp, 1.0);
 }
