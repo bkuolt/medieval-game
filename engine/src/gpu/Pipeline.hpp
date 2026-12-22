@@ -83,7 +83,7 @@ struct FrameView {
 class PipelineManager {
 public:
     static constexpr uint32_t kShadowMapSize{2048};
-    static constexpr uint32_t kEnvCubemapSize{128};
+    static constexpr uint32_t kEnvCubemapSize{256};
     static constexpr uint32_t kBrdfLutSize{128};
     static constexpr uint32_t kClusterCountX{16};
     static constexpr uint32_t kClusterCountY{8};
@@ -249,7 +249,8 @@ public:
     void FlushAABBLines(rhi::RenderPassEncoder& pass, const glm::mat4& viewProj);
 
     // Environment & IBL Management
-    void SetEnvironmentPreset(EnvironmentPreset preset, scene::Scene* activeScene = nullptr);
+    void SetEnvironmentPreset(EnvironmentPreset preset, scene::Scene* activeScene = nullptr,
+                              const glm::vec3* customSunDir = nullptr);
     void CycleEnvironmentPreset(scene::Scene* activeScene = nullptr);
     [[nodiscard]] EnvironmentPreset GetEnvironmentPreset() const noexcept { return currentEnvPreset_; }
     [[nodiscard]] static constexpr std::string_view GetEnvironmentPresetName(EnvironmentPreset preset) noexcept {

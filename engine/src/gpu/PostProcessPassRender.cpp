@@ -63,7 +63,7 @@ void PostProcessPass::UploadTonemapUniforms(const glm::mat4& viewProj, const glm
         .proj = projMatrix_,
         .invProj = invProjMatrix_,
         .dofParams = glm::vec4{enableDof_ ? 1.0f : 0.0f, dofFocusDistance_, dofFocusRange_, dofMaxBlurPx_},
-        .ssrParams = glm::vec4{(enableSsr_ && !suppressSsr_) ? 1.0f : 0.0f, ssrIntensity_, 14.0f, 0.35f},
+        .ssrParams = glm::vec4{(enableSsr_ && !suppressSsr_) ? 1.0f : 0.0f, ssrIntensity_, 38.0f, 0.40f},
         .godRayParams = glm::vec4{enableGodRays_ ? 1.0f : 0.0f, godRaysIntensity_, 0.94f, 0.85f},
         .gradingParams = glm::vec4{static_cast<float>(std::to_underlying(colorGradingPreset_)), vignetteIntensity_,
                                    chromaAberration_, filmGrainIntensity_},
@@ -118,7 +118,8 @@ void PostProcessPass::EnsureTonemapBindGroup(rhi::TextureViewHandle hdrResolveVi
 
 void PostProcessPass::PrepareDepthAndGtaoPasses(rhi::CommandEncoder& encoder, rhi::TextureViewHandle depthReadView,
                                                 uint32_t sampleCount) {
-    const bool needsLinearDepth{(enableSsao_ && !externalAoView_) || enableDof_};
+    const bool needsLinearDepth{(enableSsao_ && !externalAoView_) || enableDof_ || (enableSsr_ && !suppressSsr_) ||
+                                enableGodRays_ || enableLensFlare_};
     if (!needsLinearDepth || !device_ || !device_->IsValid() || !depthReadView || !linearDepthView_ ||
         !depthLinUniformBuffer_) {
         return;
@@ -361,7 +362,7 @@ void PostProcessPass::Render(rhi::RenderPassEncoder& swapchainPass, rhi::Texture
     if (preparedLdrThisFrame_ && enableFxaa_ && fxaaPipeline_ && fxaaBindGroup_) {
         const FxaaUniformData fxData{
             .invScreenSize = glm::vec4{1.0f / static_cast<float>(std::max(1u, targetWidth_)),
-                                       1.0f / static_cast<float>(std::max(1u, targetHeight_)), 0.75f, 0.125f},
+                                       1.0f / static_cast<float>(std::max(1u, targetHeight_)), 0.85f, 0.0833f},
             .flags = glm::vec4{IsSrgbSwapchainFormat(surfaceFormat_) ? 1.0f : 0.0f, 0.0312f, 1.0f, 0.0f},
         };
         device_->WriteBufferValue(fxaaUniformBuffer_.Get(), fxData, 0);

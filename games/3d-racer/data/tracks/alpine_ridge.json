@@ -1,0 +1,63 @@
+{
+  "id": "alpine_ridge",
+  "name": "Alpine Ridge Pass",
+  "biome": "alpine",
+  "theme": {
+    "skyZenith": [0.08, 0.34, 0.86],
+    "skyHorizon": [0.62, 0.84, 0.98],
+    "cloudCoverage": 0.42,
+    "fogColor": [0.76, 0.88, 0.97],
+    "fogStartM": 150.0,
+    "fogDensity": 0.0009,
+    "fogMaxBlend": 0.84,
+    "sunAzimuthDeg": 135.0,
+    "sunElevationDeg": 28.0,
+    "hasOcean": true,
+    "oceanLevelY": -8.0
+  },
+  "controlPoints": [
+    { "pos": [0.0, 2.5, 0.0], "width": 14.5, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "MetalGuardrail", "barrierRight": "MetalGuardrail", "isElevatedBridge": false },
+    { "pos": [0.0, 3.0, -180.0], "width": 14.5, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "MetalGuardrail", "barrierRight": "MetalGuardrail", "isElevatedBridge": false },
+    { "pos": [22.0, 7.2, -330.0], "width": 14.0, "bankDeg": 3.0, "curbLeft": false, "curbRight": true, "barrierLeft": "MetalGuardrail", "barrierRight": "ConcreteWithRail", "isElevatedBridge": false },
+    { "pos": [85.0, 1.5, -450.0], "width": 13.5, "bankDeg": 7.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteWithRail", "barrierRight": "ConcreteWithRail", "isElevatedBridge": false },
+    { "pos": [210.0, 5.5, -530.0], "width": 13.5, "bankDeg": 7.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteWithRail", "barrierRight": "MetalGuardrail", "isElevatedBridge": false },
+    { "pos": [345.0, 12.0, -490.0], "width": 13.0, "bankDeg": 6.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteWithRail", "barrierRight": "MetalGuardrail", "isElevatedBridge": false },
+    { "pos": [440.0, 19.5, -365.0], "width": 13.0, "bankDeg": -6.0, "curbLeft": true, "curbRight": false, "barrierLeft": "MetalGuardrail", "barrierRight": "ConcreteWithRail", "isElevatedBridge": false },
+    { "pos": [520.0, 26.0, -230.0], "width": 13.0, "bankDeg": 5.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteWithRail", "barrierRight": "MetalGuardrail", "isElevatedBridge": false },
+    { "pos": [515.0, 31.5, -85.0], "width": 12.5, "bankDeg": 7.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteWithRail", "barrierRight": "ConcreteWithRail", "isElevatedBridge": false },
+    { "pos": [425.0, 35.5, 45.0], "width": 12.5, "bankDeg": 5.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteWithRail", "barrierRight": "ConcreteWithRail", "isElevatedBridge": false },
+    { "pos": [310.0, 29.0, 110.0], "width": 13.0, "bankDeg": -6.0, "curbLeft": true, "curbRight": true, "barrierLeft": "MetalGuardrail", "barrierRight": "ConcreteWithRail", "isElevatedBridge": false },
+    { "pos": [205.0, 24.0, 45.0], "width": 13.0, "bankDeg": -7.0, "curbLeft": true, "curbRight": true, "barrierLeft": "MetalGuardrail", "barrierRight": "ConcreteWithRail", "isElevatedBridge": false },
+    { "pos": [125.0, 19.5, 145.0], "width": 13.5, "bankDeg": 6.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteWithRail", "barrierRight": "MetalGuardrail", "isElevatedBridge": false },
+    { "pos": [25.0, 13.0, 230.0], "width": 14.0, "bankDeg": 5.0, "curbLeft": false, "curbRight": true, "barrierLeft": "MetalGuardrail", "barrierRight": "MetalGuardrail", "isElevatedBridge": false },
+    { "pos": [-95.0, 8.0, 235.0], "width": 14.0, "bankDeg": 5.0, "curbLeft": false, "curbRight": true, "barrierLeft": "MetalGuardrail", "barrierRight": "MetalGuardrail", "isElevatedBridge": false },
+    { "pos": [-145.0, 4.5, 145.0], "width": 14.5, "bankDeg": 6.0, "curbLeft": false, "curbRight": true, "barrierLeft": "MetalGuardrail", "barrierRight": "MetalGuardrail", "isElevatedBridge": false },
+    { "pos": [-75.0, 2.8, 85.0], "width": 14.5, "bankDeg": -3.0, "curbLeft": true, "curbRight": false, "barrierLeft": "MetalGuardrail", "barrierRight": "MetalGuardrail", "isElevatedBridge": false },
+    { "pos": [-12.0, 2.5, 65.0], "width": 14.5, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "MetalGuardrail", "barrierRight": "MetalGuardrail", "isElevatedBridge": false }
+  ],
+  "boostPads": [
+    { "sStart": 265.0, "sEnd": 280.0, "dCenter": 0.0, "halfWidth": 1.65 },
+    { "sStart": 1020.0, "sEnd": 1035.0, "dCenter": 0.0, "halfWidth": 1.65 },
+    { "sStart": 1820.0, "sEnd": 1835.0, "dCenter": 0.0, "halfWidth": 1.65 }
+  ],
+  "sectors": [0.33, 0.66],
+  "landmarks": [
+    { "prefab": "start_arch.glb", "s": 12.0, "d": 0.0, "alignToTrack": true },
+    { "prefab": "chalet_a.glb", "pos": [-34.0, 5.5, -145.0], "yawDeg": 82.0, "scale": 1.15 },
+    { "prefab": "chalet_a.glb", "pos": [155.0, 8.0, -455.0], "yawDeg": 25.0, "scale": 1.05 },
+    { "prefab": "waterfall_ribbon.glb", "pos": [295.0, -6.0, -345.0], "yawDeg": -35.0, "scale": 1.2 },
+    { "prefab": "snow_peak_distant.glb", "pos": [-210.0, 20.0, -680.0], "yawDeg": 15.0, "scale": 2.4 },
+    { "prefab": "snow_peak_distant.glb", "pos": [360.0, 25.0, -760.0], "yawDeg": 85.0, "scale": 2.8 },
+    { "prefab": "snow_peak_distant.glb", "pos": [680.0, 18.0, -280.0], "yawDeg": 140.0, "scale": 2.6 },
+    { "prefab": "hawk.glb", "pos": [140.0, 32.0, -390.0], "yawDeg": 45.0, "scale": 1.5 },
+    { "prefab": "hawk.glb", "pos": [380.0, 42.0, -140.0], "yawDeg": -20.0, "scale": 1.4 }
+  ],
+  "propZones": [
+    { "sMin": 0.0, "sMax": 2480.0, "side": "both", "surface": "terrain", "dOffsetMin": 4.2, "dOffsetMax": 16.0, "prefabs": ["pine_a.glb", "pine_b.glb", "pine_c.glb"], "spacingM": 8.5 },
+    { "sMin": 0.0, "sMax": 2480.0, "side": "both", "surface": "terrain", "dOffsetMin": 16.0, "dOffsetMax": 34.0, "prefabs": ["pine_a.glb", "pine_c.glb"], "spacingM": 13.0 },
+    { "sMin": 0.0, "sMax": 2480.0, "side": "both", "surface": "terrain", "dOffsetMin": 2.2, "dOffsetMax": 9.0, "prefabs": ["alpine_wildflower_patch.glb", "alpine_grass_clump.glb", "fern_mountain.glb"], "spacingM": 4.0 },
+    { "sMin": 60.0, "sMax": 2250.0, "side": "left", "surface": "terrain", "dOffsetMin": 12.0, "dOffsetMax": 28.0, "prefabs": ["alpine_cliff_a.glb", "alpine_cliff_b.glb", "alpine_boulder.glb"], "spacingM": 22.0 },
+    { "sMin": 120.0, "sMax": 1200.0, "side": "right", "surface": "terrain", "dOffsetMin": 2.4, "dOffsetMax": 3.2, "prefabs": ["wooden_fence.glb"], "spacingM": 9.0 }
+  ],
+  "minimapContextRoads": []
+}

@@ -126,6 +126,7 @@ private:
     std::vector<scene::QuadtreeItem> visibleItemsScratch_{};
     std::vector<ShadowDrawItem> drawItemsScratch_{};
     std::vector<PerDrawUniforms> perDrawScratch_{};
+    std::vector<PerDrawUniforms> cascadePerDrawScratch_{};
     std::vector<glm::mat4> instanceTransformsScratch_{};
     std::unordered_map<const scene::SceneNode*, InstanceSlice> nodeInstanceStartScratch_{};
 

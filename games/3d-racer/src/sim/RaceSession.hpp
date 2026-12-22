@@ -22,6 +22,10 @@ public:
 
     [[nodiscard]] const RaceSessionState& GetState() const noexcept { return state_; }
     [[nodiscard]] bool AreControlsLocked() const noexcept { return state_.phase == RacePhase::Countdown; }
+    void SetRacePosition(int32_t pos, int32_t total) noexcept {
+        state_.racePosition = pos;
+        state_.totalRacers = total;
+    }
 
 private:
     std::array<float, 2> sectorFractions_{0.33f, 0.66f};

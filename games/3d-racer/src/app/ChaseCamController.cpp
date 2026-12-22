@@ -1,6 +1,6 @@
 /**
  * @file ChaseCamController.cpp
- * @brief Arcade chase camera controller implementation.
+ * @brief Multi-mode arcade camera with drift lateral swing (-betaCam * 1.45), vertical damper, and banking roll.
  */
 #include "app/ChaseCamController.hpp"
 #include "sim/ArcadeCar.hpp"
@@ -27,6 +27,9 @@ void ChaseCamController::Reset(const sim::ArcadeCarState& car, const sim::TrackS
     const sim::TrackSample sample{track.EvaluateAtS(car.s)};
     const float tangentYaw{YawFromDirXZ(sample.tangent)};
     camYawRad_ = BlendAngles(tangentYaw, car.velAngleRad, 0.70f);
+    smoothCamY_ = car.worldPos.y + 2.15f;
+    smoothLatSwing_ = 0.0f;
+    smoothRollRad_ = 0.0f;
     boostBlend_ = 0.0f;
     trauma_ = 0.0f;
     shakePhase_ = 0.0f;
@@ -44,17 +47,19 @@ void ChaseCamController::Update(bgl::core::Camera& camera, const sim::CarCameraC
 
     const float safeDt{std::clamp(dt, 0.0005f, 0.1f)};
     for (const auto& ev : events) {
-        if (ev.type == sim::SimEventType::WallHardImpact) {
-            trauma_ = std::min(1.0f, trauma_ + 0.55f);
+        if (ev.type == sim::SimEventType::WallHardImpact || ev.type == sim::SimEventType::CarBump) {
+            trauma_ = std::min(1.0f, trauma_ + 0.50f);
+        } else if (ev.type == sim::SimEventType::AirborneLand) {
+            trauma_ = std::min(1.0f, trauma_ + 0.35f);
         } else if (ev.type == sim::SimEventType::StartBoost || ev.type == sim::SimEventType::BoostIgnite) {
-            trauma_ = std::min(1.0f, trauma_ + 0.25f);
+            trauma_ = std::min(1.0f, trauma_ + 0.24f);
         }
     }
     trauma_ = std::max(0.0f, trauma_ - 1.85f * safeDt);
 
     const sim::TrackSample sample{track.EvaluateAtS(car.s)};
     const float tangentYaw{YawFromDirXZ(sample.tangent)};
-    const float desiredYaw{BlendAngles(tangentYaw, car.velAngleRad, 0.70f)};
+    const float desiredYaw{BlendAngles(tangentYaw, car.velAngleRad, 0.72f)};
 
     if (session.phase == sim::RacePhase::Finished) {
         finishOrbitOffset_ += 0.35f * safeDt;
@@ -62,21 +67,43 @@ void ChaseCamController::Update(bgl::core::Camera& camera, const sim::CarCameraC
         finishOrbitOffset_ = 0.0f;
     }
 
-    const float yawAlpha{1.0f - std::exp(-7.5f * safeDt)};
+    const float yawAlpha{1.0f - std::exp(-7.8f * safeDt)};
     camYawRad_ = BlendAngles(camYawRad_, desiredYaw, yawAlpha);
 
     const float effYaw{lookBack ? sim::ArcadeCar::WrapAnglePi(camYawRad_ + glm::pi<float>())
                                 : sim::ArcadeCar::WrapAnglePi(camYawRad_ + finishOrbitOffset_)};
     const glm::vec3 camFwd{sim::ArcadeCar::ForwardXZ(effYaw)};
     const glm::vec3 camRight{sim::ArcadeCar::RightXZ(effYaw)};
+    const glm::vec3 carFwd{sim::ArcadeCar::ForwardXZ(car.yawRad)};
 
-    glm::vec3 eye{car.worldPos - camFwd * cfg.chaseDistM + glm::vec3{0.0f, cfg.chaseHeightM, 0.0f}};
-    const float minFloorY{std::max(car.trackGroundY, floorSurfaceY) + 0.85f};
-    eye.y = std::max(eye.y, minFloorY);
+    const float betaCam{sim::ArcadeCar::WrapAnglePi(car.yawRad - camYawRad_)};
+    const float targetSwing{lookBack ? 0.0f : std::clamp(-betaCam * 1.45f, -1.35f, 1.35f)};
+    smoothLatSwing_ += (targetSwing - smoothLatSwing_) * (1.0f - std::exp(-6.5f * safeDt));
 
-    glm::vec3 target{car.worldPos + camFwd * cfg.lookAheadM + glm::vec3{0.0f, cfg.lookHeightM, 0.0f}};
-    if (lookBack) {
-        target = car.worldPos + camFwd * 4.5f + glm::vec3{0.0f, cfg.lookHeightM, 0.0f};
+    glm::vec3 eye{0.0f};
+    glm::vec3 target{0.0f};
+
+    if (mode_ == CameraViewMode::HoodCam && !lookBack && session.phase != sim::RacePhase::Finished) {
+        eye = car.worldPos + carFwd * 0.45f + glm::vec3{0.0f, 1.24f, 0.0f};
+        target = eye + carFwd * 24.0f + glm::vec3{0.0f, -0.35f, 0.0f};
+    } else if (mode_ == CameraViewMode::BumperCam && !lookBack && session.phase != sim::RacePhase::Finished) {
+        eye = car.worldPos + carFwd * 2.15f + glm::vec3{0.0f, 0.62f, 0.0f};
+        target = eye + carFwd * 26.0f + glm::vec3{0.0f, -0.15f, 0.0f};
+    } else {
+        const float distMult{(mode_ == CameraViewMode::ChaseFar) ? 1.28f : 1.0f};
+        const float heightMult{(mode_ == CameraViewMode::ChaseFar) ? 1.22f : 1.0f};
+        const float targetY{car.worldPos.y + cfg.chaseHeightM * heightMult};
+        smoothCamY_ += (targetY - smoothCamY_) * (1.0f - std::exp(-9.5f * safeDt));
+
+        eye = car.worldPos - camFwd * (cfg.chaseDistM * distMult) + camRight * smoothLatSwing_;
+        eye.y = smoothCamY_;
+        const float minFloorY{std::max(car.trackGroundY, floorSurfaceY) + 0.85f};
+        eye.y = std::max(eye.y, minFloorY);
+
+        target = car.worldPos + camFwd * cfg.lookAheadM + glm::vec3{0.0f, cfg.lookHeightM, 0.0f};
+        if (lookBack) {
+            target = car.worldPos + camFwd * 4.5f + glm::vec3{0.0f, cfg.lookHeightM, 0.0f};
+        }
     }
 
     // Trauma^2 camera shake
@@ -93,16 +120,20 @@ void ChaseCamController::Update(bgl::core::Camera& camera, const sim::CarCameraC
     boostBlend_ += (boostTarget - boostBlend_) * (1.0f - std::exp(-8.0f * safeDt));
 
     const float speed01{std::clamp(car.speedKmh / 235.0f, 0.0f, 1.0f)};
-    const float fovDeg{cfg.fovBaseDeg + cfg.fovTopSpeedAddDeg * speed01 + cfg.fovBoostAddDeg * boostBlend_};
+    const float fovDeg{cfg.fovBaseDeg + cfg.fovTopSpeedAddDeg * speed01 + cfg.fovBoostAddDeg * boostBlend_ +
+                       car.slipstreamStrength * 3.5f};
 
-    const float betaCam{sim::ArcadeCar::WrapAnglePi(car.yawRad - camYawRad_)};
-    const float maxRollRad{glm::radians(cfg.maxRollDeg)};
-    const float targetRoll{lookBack ? 0.0f : std::clamp(-betaCam * 0.06f, -maxRollRad, maxRollRad)};
+    // Banking roll + drift roll
+    const float trackBankRad{std::asin(std::clamp(glm::dot(sample.right, glm::vec3{0.0f, 1.0f, 0.0f}), -0.35f, 0.35f))};
+    const float maxRollRad{glm::radians(cfg.maxRollDeg + 2.5f)};
+    const float targetRoll{
+        lookBack ? 0.0f : std::clamp(-betaCam * 0.065f + trackBankRad * 0.45f, -maxRollRad, maxRollRad)};
+    smoothRollRad_ += (targetRoll - smoothRollRad_) * (1.0f - std::exp(-8.5f * safeDt));
 
     camera.SetMode(bgl::core::CameraMode::Fly);
     camera.SetPositionAndTarget(eye, target);
     camera.SetFieldOfView(glm::radians(fovDeg));
-    camera.SetRoll(targetRoll);
+    camera.SetRoll(smoothRollRad_);
 }
 
 } // namespace racer::app

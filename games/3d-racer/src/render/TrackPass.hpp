@@ -13,6 +13,7 @@
 #include "rhi/Device.hpp"
 #include "sim/RacerTypes.hpp"
 #include "sim/TrackSpline.hpp"
+#include <array>
 #include <cstdint>
 #include <glm/glm.hpp>
 #include <vector>
@@ -71,13 +72,15 @@ private:
     bgl::gpu::PipelineLayoutHandle pipelineLayout_{};
     bgl::gpu::RenderPipelineHandle pipeline_{};
     bgl::gpu::BufferHandle uniformBuffer_{};
+    bgl::gpu::SamplerHandle envSampler_{};
     bgl::gpu::BindGroupHandle group1Bg_{};
 
     bgl::gpu::BindGroupLayoutHandle shadowBgl_{};
     bgl::gpu::PipelineLayoutHandle shadowPipelineLayout_{};
     bgl::gpu::RenderPipelineHandle shadowPipeline_{};
     bgl::gpu::BufferHandle shadowUniformBuffer_{};
-    bgl::gpu::BindGroupHandle shadowBg_{};
+    std::array<bgl::gpu::BindGroupHandle, 4> shadowBgSlots_{};
+    uint32_t shadowUboSlot_{0};
 
     std::vector<GpuChunk> chunks_{};
     float nominalWidthM_{14.0f};

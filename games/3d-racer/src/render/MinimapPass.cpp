@@ -142,6 +142,30 @@ bgl::core::Result<void> MinimapPass::Initialize(bgl::rhi::Device* device, bgl::r
     }
     bindGroup_ = std::move(*bgRes);
 
+    // Dynamic buffer for rival/ghost markers (up to 16 quads) + 20 radial 2D speed-lines
+    constexpr uint32_t kMaxDynQuads{48u};
+    auto dVb{device_->CreateBuffer({
+        .label = "MinimapDynVB",
+        .size = static_cast<size_t>(kMaxDynQuads) * 4u * sizeof(MinimapVertex),
+        .usage = bgl::rhi::BufferUsage::Vertex | bgl::rhi::BufferUsage::CopyDst,
+    })};
+    auto dIb{device_->CreateBuffer({
+        .label = "MinimapDynIB",
+        .size = static_cast<size_t>(kMaxDynQuads) * 6u * sizeof(uint32_t),
+        .usage = bgl::rhi::BufferUsage::Index | bgl::rhi::BufferUsage::CopyDst,
+    })};
+    if (dVb && dIb) {
+        dynVb_ = std::move(*dVb);
+        dynIb_ = std::move(*dIb);
+        std::vector<uint32_t> dIdx{};
+        dIdx.reserve(kMaxDynQuads * 6u);
+        for (uint32_t q{0}; q < kMaxDynQuads; ++q) {
+            const uint32_t b{q * 4u};
+            dIdx.insert(dIdx.end(), {b, b + 1u, b + 2u, b + 1u, b + 3u, b + 2u});
+        }
+        device_->WriteBuffer(dynIb_.Get(), std::span<const uint32_t>{dIdx});
+    }
+
     return RebuildGeometry(track, trackDef);
 }
 
@@ -218,7 +242,8 @@ bgl::core::Result<void> MinimapPass::RebuildGeometry(const sim::TrackSpline& tra
 }
 
 void MinimapPass::Render(bgl::rhi::RenderPassEncoder& swapchainPass, uint32_t viewportWidth, uint32_t viewportHeight,
-                         const sim::ArcadeCarState& car) {
+                         const sim::ArcadeCarState& car, std::span<const MinimapMarker> markers,
+                         float speedLineIntensity, float timeSec) {
     if (!pipeline_ || !bindGroup_ || !vb_ || !ib_ || indexCount_ == 0u || viewportWidth == 0u || viewportHeight == 0u) {
         return;
     }
@@ -241,9 +266,61 @@ void MinimapPass::Render(bgl::rhi::RenderPassEncoder& swapchainPass, uint32_t vi
     swapchainPass.SetVertexBuffer(0, vb_.Get());
     swapchainPass.SetIndexBuffer(ib_.Get(), bgl::rhi::IndexFormat::Uint32);
     swapchainPass.DrawIndexed(indexCount_);
+
+    // Dynamic rival/ghost markers (mode = 4) + 20 radial 2D speed-lines (mode = 5)
+    if (dynVb_ && dynIb_ && (!markers.empty() || speedLineIntensity > 0.02f)) {
+        std::vector<MinimapVertex> dVerts{};
+        dVerts.reserve(48u * 4u);
+        uint32_t quadCount{0u};
+
+        for (const auto& m : markers) {
+            if (quadCount >= 16u) {
+                break;
+            }
+            const float r{m.radiusM};
+            dVerts.push_back({{m.worldXZ.x - r, m.worldXZ.y - r}, m.color, 4.0f});
+            dVerts.push_back({{m.worldXZ.x + r, m.worldXZ.y - r}, m.color, 4.0f});
+            dVerts.push_back({{m.worldXZ.x - r, m.worldXZ.y + r}, m.color, 4.0f});
+            dVerts.push_back({{m.worldXZ.x + r, m.worldXZ.y + r}, m.color, 4.0f});
+            ++quadCount;
+        }
+
+        if (speedLineIntensity > 0.02f) {
+            constexpr int kLines{20};
+            for (int i{0}; i < kLines && quadCount < 48u; ++i) {
+                const float ang{(static_cast<float>(i) / static_cast<float>(kLines)) * 6.2831853f +
+                                std::sin(timeSec * 3.0f + static_cast<float>(i)) * 0.04f};
+                const float ca{std::cos(ang)};
+                const float sa{std::sin(ang)};
+                const float phase{std::fmod(timeSec * 2.8f + static_cast<float>(i) * 0.37f, 1.0f)};
+                const float rInner{0.62f + 0.16f * phase};
+                const float rOuter{1.42f};
+                const float halfW{0.0055f + 0.004f * speedLineIntensity};
+                const glm::vec2 p0{ca * rInner, sa * rInner};
+                const glm::vec2 p1{ca * rOuter, sa * rOuter};
+                const glm::vec2 perp{-sa * halfW, ca * halfW};
+                const glm::vec4 cIn{0.85f, 0.96f, 1.0f, 0.0f};
+                const glm::vec4 cOut{0.85f, 0.96f, 1.0f, 0.34f * speedLineIntensity};
+                dVerts.push_back({p0 - perp * 0.3f, cIn, 5.0f});
+                dVerts.push_back({p0 + perp * 0.3f, cIn, 5.0f});
+                dVerts.push_back({p1 - perp, cOut, 5.0f});
+                dVerts.push_back({p1 + perp, cOut, 5.0f});
+                ++quadCount;
+            }
+        }
+
+        if (quadCount > 0u) {
+            device_->WriteBuffer(dynVb_.Get(), std::span<const MinimapVertex>{dVerts});
+            swapchainPass.SetVertexBuffer(0, dynVb_.Get());
+            swapchainPass.SetIndexBuffer(dynIb_.Get(), bgl::rhi::IndexFormat::Uint32);
+            swapchainPass.DrawIndexed(quadCount * 6u);
+        }
+    }
 }
 
 void MinimapPass::Shutdown() noexcept {
+    dynIb_.Reset();
+    dynVb_.Reset();
     ib_.Reset();
     vb_.Reset();
     indexCount_ = 0;

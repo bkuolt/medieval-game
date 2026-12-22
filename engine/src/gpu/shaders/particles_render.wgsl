@@ -38,10 +38,41 @@ fn vs_particle(@builtin(vertex_index) vIdx : u32, @builtin(instance_index) instI
 
     let c = corners[vIdx];
     let lifeRatio = clamp(p.velLife.w / max(p.params.x, 0.001), 0.0, 1.0);
-    let worldPos = p.posSize.xyz + (ubo.camRight.xyz * c.x + ubo.camUp.xyz * c.y) * p.posSize.w;
+    let ageT = 1.0 - lifeRatio;
+
+    // Size-over-life: quick pop-in, gentle expansion for smoke/clouds, taper at end
+    let sizeCurve = smoothstep(0.0, 0.12, ageT) * mix(1.35, 0.55, ageT);
+    let baseSize = p.posSize.w * max(sizeCurve, 0.25);
+
+    // Velocity-aligned streaks for fast sparks, nitro plasma, rain spray (> 1.5 m/s)
+    let vel = p.velLife.xyz;
+    let speed = length(vel);
+    let camR = ubo.camRight.xyz;
+    let camU = ubo.camUp.xyz;
+    var axisX = camR;
+    var axisY = camU;
+    var scaleX = baseSize;
+    var scaleY = baseSize;
+
+    if (speed > 1.5) {
+        let vx = dot(vel, camR);
+        let vy = dot(vel, camU);
+        let projLen = sqrt(vx * vx + vy * vy);
+        if (projLen > 0.25) {
+            let dir2 = vec2<f32>(vx, vy) / projLen;
+            let stretch = clamp(1.0 + (speed - 1.5) * 0.18, 1.0, 4.2);
+            let narrow = mix(1.0, 0.24, clamp((speed - 1.5) * 0.14, 0.0, 1.0));
+            axisX = camR * dir2.x + camU * dir2.y;
+            axisY = camR * (-dir2.y) + camU * dir2.x;
+            scaleX = baseSize * stretch;
+            scaleY = baseSize * narrow;
+        }
+    }
+
+    let worldPos = p.posSize.xyz + axisX * (c.x * scaleX) + axisY * (c.y * scaleY);
     out.clipPos = ubo.viewProj * vec4<f32>(worldPos, 1.0);
     out.uv = c + vec2<f32>(0.5);
-    out.color = vec4<f32>(p.color.rgb, p.color.a * lifeRatio);
+    out.color = vec4<f32>(p.color.rgb, p.color.a * smoothstep(0.0, 0.15, lifeRatio));
     return out;
 }
 
@@ -52,5 +83,7 @@ fn fs_particle(in : VertexOut) -> @location(0) vec4<f32> {
     if (falloff <= 0.001 || in.color.a <= 0.001) {
         discard;
     }
-    return vec4<f32>(in.color.rgb, in.color.a * falloff);
+    let hotCore = pow(max(0.0, 1.0 - d), 3.6);
+    let col = in.color.rgb + vec3<f32>(hotCore * 0.45) * min(length(in.color.rgb), 2.0);
+    return vec4<f32>(col, in.color.a * falloff);
 }

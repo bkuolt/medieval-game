@@ -45,11 +45,15 @@ void ShadowPass::MoveFrom(ShadowPass& other) noexcept {
     visibleItemsScratch_ = std::move(other.visibleItemsScratch_);
     drawItemsScratch_ = std::move(other.drawItemsScratch_);
     perDrawScratch_ = std::move(other.perDrawScratch_);
+    cascadePerDrawScratch_ = std::move(other.cascadePerDrawScratch_);
     instanceTransformsScratch_ = std::move(other.instanceTransformsScratch_);
     nodeInstanceStartScratch_ = std::move(other.nodeInstanceStartScratch_);
     lightViewProj_ = other.lightViewProj_;
     focusCenter_ = other.focusCenter_;
     focusRadius_ = other.focusRadius_;
+    cascadedMode_ = other.cascadedMode_;
+    cascadeSplits_ = other.cascadeSplits_;
+    cascadeViewProj_ = other.cascadeViewProj_;
     lastFocusCenter_ = other.lastFocusCenter_;
     lastFocusRadius_ = other.lastFocusRadius_;
     dirty_ = std::exchange(other.dirty_, true);
@@ -64,6 +68,7 @@ void ShadowPass::Shutdown() noexcept {
     instanceBuffer_.Shutdown();
     drawItemsScratch_.clear();
     perDrawScratch_.clear();
+    cascadePerDrawScratch_.clear();
     visibleItemsScratch_.clear();
     instanceTransformsScratch_.clear();
     nodeInstanceStartScratch_.clear();
@@ -284,9 +289,17 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
 
     const float dirLen{glm::length(lightDir)};
     const glm::vec3 safeDir{(dirLen > 1e-4f) ? (lightDir / dirLen) : glm::normalize(glm::vec3{0.35f, 1.0f, 0.25f})};
-    lightViewProj_ = (focusRadius_ > 1.0f)
-                         ? ComputeFocusedLightMatrix(focusCenter_, focusRadius_, scene.sceneAABB, safeDir)
-                         : ComputeDirectionalLightMatrix(scene.sceneAABB, safeDir);
+    if (cascadedMode_) {
+        for (size_t c{0}; c < 3u; ++c) {
+            cascadeViewProj_[c] =
+                ComputeFocusedLightMatrix(focusCenter_, std::max(5.0f, cascadeSplits_[c]), scene.sceneAABB, safeDir);
+        }
+        lightViewProj_ = cascadeViewProj_[0];
+    } else {
+        lightViewProj_ = (focusRadius_ > 1.0f)
+                             ? ComputeFocusedLightMatrix(focusCenter_, focusRadius_, scene.sceneAABB, safeDir)
+                             : ComputeDirectionalLightMatrix(scene.sceneAABB, safeDir);
+    }
 
     const bool focusChanged{(focusRadius_ > 1.0f) && (std::abs(focusRadius_ - lastFocusRadius_) > 0.05f ||
                                                       glm::distance(focusCenter_, lastFocusCenter_) > 1.0f)};
@@ -302,7 +315,9 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
     instanceTransformsScratch_.clear();
     bool hasInstanced{false};
 
-    const core::Frustum lightFrustum{core::Frustum::FromViewProjection(lightViewProj_)};
+    const glm::mat4 cullViewProj{cascadedMode_ ? cascadeViewProj_[2] : lightViewProj_};
+    const float cullRadius{cascadedMode_ ? std::max(focusRadius_, cascadeSplits_[2]) : focusRadius_};
+    const core::Frustum lightFrustum{core::Frustum::FromViewProjection(cullViewProj)};
 
     auto pushPrimitiveDraw = [&](const scene::SceneNode& node, const scene::MeshPrimitive& prim,
                                  const glm::mat4& worldMat, const core::AABB* knownWorldBox = nullptr) {
@@ -311,7 +326,7 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
         }
         // Keep constant shadow LOD1 inside focus frustum so trees/roofs never pop/flicker on camera pan
         constexpr uint8_t shadowLod{1u};
-        if (focusRadius_ > 1.0f) {
+        if (cullRadius > 1.0f) {
             const core::AABB wb{
                 knownWorldBox
                     ? *knownWorldBox
@@ -319,7 +334,7 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
             if (wb.IsValid()) {
                 const float rad{glm::length(wb.Extents())};
                 const float distFocus{glm::distance(focusCenter_, wb.Center())};
-                if (distFocus > focusRadius_ + rad + 10.0f) {
+                if (distFocus > cullRadius + rad + 10.0f) {
                     return;
                 }
             }
@@ -386,8 +401,23 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
     }
 
     rhi::BindGroupHandle perDrawBg{};
+    const size_t nDraws{perDrawScratch_.size()};
     if (!perDrawScratch_.empty()) {
-        perDrawBg = perDrawRing_.Upload(perDrawScratch_);
+        if (cascadedMode_) {
+            cascadePerDrawScratch_.clear();
+            cascadePerDrawScratch_.reserve(nDraws * 3u);
+            for (size_t c{0}; c < 3u; ++c) {
+                for (const auto& baseU : perDrawScratch_) {
+                    auto u{baseU};
+                    u.viewProj = cascadeViewProj_[c];
+                    u.lightViewProj = cascadeViewProj_[c];
+                    cascadePerDrawScratch_.push_back(u);
+                }
+            }
+            perDrawBg = perDrawRing_.Upload(cascadePerDrawScratch_);
+        } else {
+            perDrawBg = perDrawRing_.Upload(perDrawScratch_);
+        }
         instanceBuffer_.Upload(instanceTransformsScratch_);
         if (!perDrawBg || !instanceBuffer_.GetBuffer()) {
             drawItemsScratch_.clear();
@@ -409,7 +439,7 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
     }
 
     const rhi::BufferHandle instBuf{instanceBuffer_.GetBuffer()};
-    auto encodeShadowDraws = [&](const glm::mat4* overrideLightVp) {
+    auto encodeShadowDraws = [&](uint32_t cascadeByteOffset) {
         if (drawItemsScratch_.empty() || !perDrawBg || !instBuf) {
             return;
         }
@@ -424,15 +454,8 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
 
         for (size_t i{0}; i < drawItemsScratch_.size(); ++i) {
             const auto& draw{drawItemsScratch_[i]};
-            if (overrideLightVp) {
-                auto u{perDrawScratch_[i]};
-                u.viewProj = *overrideLightVp;
-                u.lightViewProj = *overrideLightVp;
-                pass.SetBindGroup(0, perDrawBg, std::span<const uint32_t, 1>{&draw.dynamicOffset, 1});
-                (void)u;
-            } else {
-                pass.SetBindGroup(0, perDrawBg, std::span<const uint32_t, 1>{&draw.dynamicOffset, 1});
-            }
+            const uint32_t dynOff{cascadeByteOffset + draw.dynamicOffset};
+            pass.SetBindGroup(0, perDrawBg, std::span<const uint32_t, 1>{&dynOff, 1});
             const scene::MeshPrimitive* prim{draw.prim};
             if (prim->gpuBindGroup.Get() != boundMatBg) {
                 pass.SetBindGroup(1, prim->gpuBindGroup.Get());
@@ -473,27 +496,20 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
             {0.0f, 1024.0f},
         }};
         for (size_t c{0}; c < 3u; ++c) {
-            cascadeViewProj_[c] =
-                ComputeFocusedLightMatrix(focusCenter_, std::max(5.0f, cascadeSplits_[c]), scene.sceneAABB, safeDir);
             pass.SetViewport(kQuadOrigins[c][0], kQuadOrigins[c][1], 1024.0f, 1024.0f, 0.0f, 1.0f);
             pass.SetScissorRect(static_cast<uint32_t>(kQuadOrigins[c][0]), static_cast<uint32_t>(kQuadOrigins[c][1]),
                                 1024u, 1024u);
-            if (!perDrawScratch_.empty()) {
-                for (auto& u : perDrawScratch_) {
-                    u.viewProj = cascadeViewProj_[c];
-                    u.lightViewProj = cascadeViewProj_[c];
-                }
-                perDrawBg = perDrawRing_.Upload(perDrawScratch_);
+            encodeShadowDraws(static_cast<uint32_t>(c * nDraws * sizeof(PerDrawUniforms)));
+            if (extraCasters) {
+                extraCasters(pass, cascadeViewProj_[c]);
             }
-            encodeShadowDraws(nullptr);
         }
         lightViewProj_ = cascadeViewProj_[0];
     } else {
-        encodeShadowDraws(nullptr);
-    }
-
-    if (extraCasters) {
-        extraCasters(pass, lightViewProj_);
+        encodeShadowDraws(0u);
+        if (extraCasters) {
+            extraCasters(pass, lightViewProj_);
+        }
     }
 
     pass.End();

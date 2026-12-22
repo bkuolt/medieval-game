@@ -13,6 +13,7 @@
 #include "sim/TrackSpline.hpp"
 #include <cstdint>
 #include <glm/glm.hpp>
+#include <string_view>
 
 namespace racer::render {
 
@@ -41,15 +42,16 @@ public:
     OceanPass& operator=(const OceanPass&) = delete;
 
     bgl::core::Result<void> Initialize(bgl::rhi::Device* device, uint32_t sampleCount, const sim::TrackSpline& track,
-                                       float oceanLevelY = 0.0f);
+                                       float oceanLevelY = 0.0f, std::string_view biome = "beach");
 
     void SetEnvironmentCubemap(bgl::rhi::TextureViewHandle envView, bgl::rhi::SamplerHandle sampler);
 
-    bgl::core::Result<void> RebuildGeometry(const sim::TrackSpline& track, float oceanLevelY = 0.0f);
+    bgl::core::Result<void> RebuildGeometry(const sim::TrackSpline& track, float oceanLevelY = 0.0f,
+                                            std::string_view biome = "beach");
 
     void Render(bgl::rhi::RenderPassEncoder& transparentPass, const bgl::gpu::FrameView& frameView,
                 const glm::vec3& sunDir, float solarElev, const bgl::gpu::PipelineManager::HorizonFogConfig& fog,
-                float timeSec);
+                float timeSec, float rainIntensity = 0.0f);
 
     void Shutdown() noexcept;
 

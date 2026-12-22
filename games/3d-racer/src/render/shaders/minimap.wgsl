@@ -1,4 +1,4 @@
-// Circular rotating 2D arcade minimap shader (swapchain overlay pass, sampleCount = 1).
+// Circular rotating 2D arcade minimap + rival/ghost markers (mode=4) + 2D radial speed-lines (mode=5).
 
 struct MinimapUniforms {
     centerRadiusPx : vec4<f32>, // x = cx, y = cy, z = radiusPx, w = 0
@@ -12,12 +12,12 @@ struct MinimapUniforms {
 struct MinimapVertexInput {
     @location(0) pos : vec2<f32>,
     @location(1) color : vec4<f32>,
-    @location(2) mode : f32, // 0 = circle bg, 1 = context road (world XZ), 2 = main track (world XZ), 3 = player arrow
+    @location(2) mode : f32, // 0=bg, 1=context road, 2=track, 3=player arrow, 4=world marker, 5=NDC speed-line
 };
 
 struct MinimapVsOut {
     @builtin(position) clipPos : vec4<f32>,
-    @location(0) localUv : vec2<f32>, // [-1..1] inside circle
+    @location(0) localUv : vec2<f32>,
     @location(1) color : vec4<f32>,
     @location(2) mode : f32,
 };
@@ -25,9 +25,17 @@ struct MinimapVsOut {
 @vertex
 fn vs_minimap(in : MinimapVertexInput) -> MinimapVsOut {
     var out : MinimapVsOut;
-    var localUv = in.pos;
+    if (in.mode > 4.5) {
+        // 2D radial speed-lines directly in clip NDC space
+        out.clipPos = vec4<f32>(in.pos, 0.0, 1.0);
+        out.localUv = vec2<f32>(0.0);
+        out.color = in.color;
+        out.mode = in.mode;
+        return out;
+    }
 
-    if (in.mode > 0.5 && in.mode < 2.5) {
+    var localUv = in.pos;
+    if ((in.mode > 0.5 && in.mode < 2.5) || (in.mode > 3.5 && in.mode < 4.5)) {
         let dx = in.pos.x - ubo.carPose.x;
         let dz = in.pos.y - ubo.carPose.y;
         let sinY = ubo.carPose.z;
@@ -50,11 +58,14 @@ fn vs_minimap(in : MinimapVertexInput) -> MinimapVsOut {
 
 @fragment
 fn fs_minimap(in : MinimapVsOut) -> @location(0) vec4<f32> {
+    if (in.mode > 4.5) {
+        return in.color;
+    }
+
     let r = length(in.localUv);
     let aa = max(fwidth(r), 0.015);
 
     if (in.mode < 0.5) {
-        // Circular translucent slate background + crisp white border ring
         if (r > 1.0 + aa) {
             discard;
         }
@@ -65,15 +76,13 @@ fn fs_minimap(in : MinimapVsOut) -> @location(0) vec4<f32> {
         return vec4<f32>(col, a);
     }
 
-    if (in.mode < 2.5) {
-        // Road strips clipped cleanly inside inner border
+    if (in.mode < 2.5 || (in.mode > 3.5 && in.mode < 4.5)) {
         if (r > 0.96) {
             discard;
         }
-        let edgeFade = 1.0 - smoothstep(0.93, 0.96, r);
+        let edgeFade = 1.0 - smoothstep(0.92, 0.96, r);
         return vec4<f32>(in.color.rgb, in.color.a * edgeFade);
     }
 
-    // Player arrow
     return in.color;
 }

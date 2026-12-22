@@ -13,6 +13,7 @@
 #include "sim/TrackSpline.hpp"
 #include <cstdint>
 #include <glm/glm.hpp>
+#include <string_view>
 
 namespace racer::render {
 
@@ -39,9 +40,11 @@ public:
     BeachTerrainPass& operator=(const BeachTerrainPass&) = delete;
 
     bgl::core::Result<void> Initialize(bgl::rhi::Device* device, bgl::rhi::BindGroupLayoutHandle sceneGlobalsBgl,
-                                       uint32_t sampleCount, const sim::TrackSpline& track, float oceanLevelY = 0.0f);
+                                       uint32_t sampleCount, const sim::TrackSpline& track, float oceanLevelY = 0.0f,
+                                       std::string_view biome = "beach");
 
-    bgl::core::Result<void> RebuildGeometry(const sim::TrackSpline& track, float oceanLevelY = 0.0f);
+    bgl::core::Result<void> RebuildGeometry(const sim::TrackSpline& track, float oceanLevelY = 0.0f,
+                                            std::string_view biome = "beach");
 
     void Render(bgl::rhi::RenderPassEncoder& hdrPass, const bgl::gpu::FrameView& frameView,
                 bgl::rhi::BindGroupHandle sceneGlobalsBg, const glm::mat4& lightViewProj, float timeSec);
@@ -55,11 +58,13 @@ private:
     bgl::gpu::PipelineLayoutHandle pipelineLayout_{};
     bgl::gpu::RenderPipelineHandle pipeline_{};
     bgl::gpu::BufferHandle uniformBuffer_{};
+    bgl::gpu::SamplerHandle envSampler_{};
     bgl::gpu::BindGroupHandle group1Bg_{};
     bgl::gpu::BufferHandle vb_{};
     bgl::gpu::BufferHandle ib_{};
     uint32_t indexCount_{0};
     float oceanLevelY_{0.0f};
+    float biomeId_{0.0f};
 };
 
 } // namespace racer::render

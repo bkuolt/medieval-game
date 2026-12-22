@@ -39,10 +39,12 @@ bgl::core::Result<void> TrackPass::Initialize(bgl::rhi::Device* device, bgl::rhi
     }
     shadowShader_ = std::move(*shShadowRes);
 
-    // Main HDR pass (@group(0) = SceneGlobals, @group(1) = TrackUniforms)
-    const std::array<bgl::rhi::BindGroupLayoutEntry, 1> g1Entries{{
+    // Main HDR pass (@group(0) = SceneGlobals, @group(1) = TrackUniforms + envSampler)
+    const std::array<bgl::rhi::BindGroupLayoutEntry, 2> g1Entries{{
         bgl::rhi::BindGroupLayoutEntry::UniformBuffer(0, bgl::rhi::ShaderStage::VertexFragment, false,
                                                       sizeof(TrackUniforms)),
+        bgl::rhi::BindGroupLayoutEntry::Sampler(1, bgl::rhi::ShaderStage::Fragment,
+                                                bgl::rhi::SamplerBindingType::Filtering),
     }};
     auto g1BglRes{device_->CreateBindGroupLayout({.label = "TrackGroup1Bgl", .entries = g1Entries})};
     if (!g1BglRes) {
@@ -112,8 +114,23 @@ bgl::core::Result<void> TrackPass::Initialize(bgl::rhi::Device* device, bgl::rhi
     }
     uniformBuffer_ = std::move(*uboRes);
 
-    const std::array<bgl::rhi::BindGroupEntry, 1> g1BgEntries{{
+    auto sampRes{device_->CreateSampler({
+        .label = "TrackEnvLinearSampler",
+        .addressModeU = bgl::rhi::AddressMode::ClampToEdge,
+        .addressModeV = bgl::rhi::AddressMode::ClampToEdge,
+        .addressModeW = bgl::rhi::AddressMode::ClampToEdge,
+        .magFilter = bgl::rhi::FilterMode::Linear,
+        .minFilter = bgl::rhi::FilterMode::Linear,
+        .mipmapFilter = bgl::rhi::FilterMode::Linear,
+    })};
+    if (!sampRes) {
+        return std::unexpected(sampRes.error());
+    }
+    envSampler_ = std::move(*sampRes);
+
+    const std::array<bgl::rhi::BindGroupEntry, 2> g1BgEntries{{
         bgl::rhi::BindGroupEntry::Buffer(0, uniformBuffer_.Get(), 0, sizeof(TrackUniforms)),
+        bgl::rhi::BindGroupEntry::Sampler(1, envSampler_.Get()),
     }};
     auto g1BgRes{
         device_->CreateBindGroup({.label = "TrackGroup1Bg", .layout = group1Bgl_.Get(), .entries = g1BgEntries})};
@@ -178,7 +195,7 @@ bgl::core::Result<void> TrackPass::Initialize(bgl::rhi::Device* device, bgl::rhi
 
     auto shUboRes{device_->CreateBuffer({
         .label = "TrackShadowUniforms",
-        .size = sizeof(TrackShadowUniforms),
+        .size = 4u * 256u,
         .usage = bgl::rhi::BufferUsage::Uniform | bgl::rhi::BufferUsage::CopyDst,
     })};
     if (!shUboRes) {
@@ -186,15 +203,19 @@ bgl::core::Result<void> TrackPass::Initialize(bgl::rhi::Device* device, bgl::rhi
     }
     shadowUniformBuffer_ = std::move(*shUboRes);
 
-    const std::array<bgl::rhi::BindGroupEntry, 1> shBgEntries{{
-        bgl::rhi::BindGroupEntry::Buffer(0, shadowUniformBuffer_.Get(), 0, sizeof(TrackShadowUniforms)),
-    }};
-    auto shBgRes{
-        device_->CreateBindGroup({.label = "TrackShadowBg", .layout = shadowBgl_.Get(), .entries = shBgEntries})};
-    if (!shBgRes) {
-        return std::unexpected(shBgRes.error());
+    for (uint32_t slot{0}; slot < 4u; ++slot) {
+        const std::array<bgl::rhi::BindGroupEntry, 1> shBgEntries{{
+            bgl::rhi::BindGroupEntry::Buffer(0, shadowUniformBuffer_.Get(), static_cast<uint64_t>(slot) * 256u,
+                                             sizeof(TrackShadowUniforms)),
+        }};
+        auto shBgRes{device_->CreateBindGroup(
+            {.label = "TrackShadowBg", .layout = shadowBgl_.Get(), .entries = shBgEntries})};
+        if (!shBgRes) {
+            return std::unexpected(shBgRes.error());
+        }
+        shadowBgSlots_[slot] = std::move(*shBgRes);
     }
-    shadowBg_ = std::move(*shBgRes);
+    shadowUboSlot_ = 0u;
 
     return RebuildGeometry(track, boostPads);
 }
@@ -256,15 +277,16 @@ bgl::core::Result<void> TrackPass::RebuildGeometry(const sim::TrackSpline& track
 }
 
 void TrackPass::RenderShadow(bgl::rhi::RenderPassEncoder& shadowPass, const glm::mat4& lightViewProj) {
-    if (!shadowPipeline_ || !shadowBg_ || chunks_.empty()) {
+    if (!shadowPipeline_ || !shadowBgSlots_[0] || chunks_.empty()) {
         return;
     }
+    const uint32_t slot{shadowUboSlot_++ & 3u};
     const TrackShadowUniforms su{.lightViewProj = lightViewProj};
-    device_->WriteBufferValue(shadowUniformBuffer_.Get(), su);
+    device_->WriteBufferValue(shadowUniformBuffer_.Get(), su, static_cast<uint64_t>(slot) * 256u);
 
     const bgl::core::Frustum frustum{bgl::core::Frustum::FromViewProjection(lightViewProj)};
     shadowPass.SetPipeline(shadowPipeline_.Get());
-    shadowPass.SetBindGroup(0, shadowBg_.Get());
+    shadowPass.SetBindGroup(0, shadowBgSlots_[slot].Get());
 
     for (const auto& c : chunks_) {
         if (!c.vb || !c.shadowIb || c.shadowIndexCount == 0u) {
@@ -312,12 +334,16 @@ void TrackPass::Render(bgl::rhi::RenderPassEncoder& hdrPass, const bgl::gpu::Fra
 
 void TrackPass::Shutdown() noexcept {
     chunks_.clear();
-    shadowBg_.Reset();
+    for (auto& bg : shadowBgSlots_) {
+        bg.Reset();
+    }
+    shadowUboSlot_ = 0u;
     shadowUniformBuffer_.Reset();
     shadowPipeline_.Reset();
     shadowPipelineLayout_.Reset();
     shadowBgl_.Reset();
     group1Bg_.Reset();
+    envSampler_.Reset();
     uniformBuffer_.Reset();
     pipeline_.Reset();
     pipelineLayout_.Reset();

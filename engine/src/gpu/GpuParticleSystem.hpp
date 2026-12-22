@@ -39,7 +39,7 @@ public:
     GpuParticleSystem& operator=(const GpuParticleSystem&) = delete;
 
     core::Result<void> Initialize(rhi::Device* device, rhi::Format hdrFormat, uint32_t sampleCount = 4,
-                                  uint32_t maxParticles = kDefaultMaxParticles);
+                                  uint32_t maxParticles = kDefaultMaxParticles, bool additiveBlend = true);
     void Shutdown() noexcept;
 
     void Emit(std::span<const GpuParticle> spawns);

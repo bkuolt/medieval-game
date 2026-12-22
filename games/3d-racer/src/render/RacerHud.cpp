@@ -107,6 +107,7 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
         .accentBar = false,
     });
     topLeftPanel_.SetStyle(transparentCard);
+    posValLbl_ = topLeftPanel_.AddLabel({.text = "POS 6/6", .color = {1.0f, 0.88f, 0.24f, 1.0f}, .style = outlinedBig});
     lapTagLbl_ = topLeftPanel_.AddLabel({.text = "LAP", .color = {0.90f, 0.95f, 1.0f, 0.95f}, .style = outlinedTag});
     lapValLbl_ = topLeftPanel_.AddLabel({.text = "1/3", .color = {1.0f, 1.0f, 1.0f, 1.0f}, .style = outlinedBig});
     timeTagLbl_ = topLeftPanel_.AddLabel({.text = "TIME", .color = {0.90f, 0.95f, 1.0f, 0.95f}, .style = outlinedTag});
@@ -305,26 +306,49 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
         }
     });
 
-    // 9. Pause Menu
+    // 9. Pause / Track / Car / Weather / Time / Ghost Menu
     pausePanel_ = ui_.CreatePanel(bgl::ui::PanelDesc{
-        .title = "PAUSED",
+        .title = "RACE MENU [ESC]",
         .x = 0.0f,
         .y = 0.0f,
-        .width = 260.0f,
+        .width = 320.0f,
         .anchor = bgl::ui::Anchor::Center,
         .frosted = true,
         .accentBar = true,
         .visible = false,
     });
     pausePanel_.AddButton("Resume [Esc]", [this]() {
-        if (cb_.onResume) {
-            cb_.onResume();
-        }
+        if (cb_.onResume) cb_.onResume();
     });
     pausePanel_.AddButton("Restart [R]", [this]() {
-        if (cb_.onRestart) {
-            cb_.onRestart();
-        }
+        if (cb_.onRestart) cb_.onRestart();
+    });
+    pausePanel_.AddButton("Track: Coral Coast (Beach)", [this]() {
+        if (cb_.onSelectTrack) cb_.onSelectTrack("data/tracks/coral_coast.json");
+    });
+    pausePanel_.AddButton("Track: Alpine Ridge (Mountain)", [this]() {
+        if (cb_.onSelectTrack) cb_.onSelectTrack("data/tracks/alpine_ridge.json");
+    });
+    pausePanel_.AddButton("Track: Red Rock (Canyon)", [this]() {
+        if (cb_.onSelectTrack) cb_.onSelectTrack("data/tracks/red_rock_arch.json");
+    });
+    pausePanel_.AddButton("Car: Azure GT Coupe", [this]() {
+        if (cb_.onSelectCar) cb_.onSelectCar("data/cars/coupe.json");
+    });
+    pausePanel_.AddButton("Car: Apex S Drift Spec", [this]() {
+        if (cb_.onSelectCar) cb_.onSelectCar("data/cars/apex_s.json");
+    });
+    pausePanel_.AddButton("Car: Phantom R Prototype", [this]() {
+        if (cb_.onSelectCar) cb_.onSelectCar("data/cars/phantom_r.json");
+    });
+    pausePanel_.AddButton("Cycle Time: Day / Sunset / Night [F6]", [this]() {
+        if (cb_.onCycleTimeOfDay) cb_.onCycleTimeOfDay();
+    });
+    pausePanel_.AddButton("Toggle Weather: Clear / Rain [F7]", [this]() {
+        if (cb_.onToggleWeather) cb_.onToggleWeather();
+    });
+    pausePanel_.AddButton("Toggle Best-Lap Ghost", [this]() {
+        if (cb_.onToggleGhost) cb_.onToggleGhost();
     });
 
     return {};
@@ -358,6 +382,7 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
     }
 
     const int speedInt{static_cast<int>(std::lround(car.speedKmh))};
+    posValLbl_.SetText(std::format("POS {}/{}", session.racePosition, session.totalRacers));
     lapValLbl_.SetText(std::format("{}/{}", session.currentLap, session.totalLaps));
     timeValLbl_.SetText(FormatRaceTime(session.totalRaceTimeSec));
     speedValLbl_.SetText(std::format("{:03d} KM/H", speedInt));
@@ -406,6 +431,16 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
             actionPopupLbl_.SetText("BOOST PAD +20%!");
             actionPopupLbl_.SetColor({0.15f, 0.98f, 1.0f, 1.0f});
             actionPopupTimer_ = 0.9f;
+            break;
+        case sim::SimEventType::SlipstreamActive:
+            actionPopupLbl_.SetText("SLIPSTREAM!");
+            actionPopupLbl_.SetColor({0.35f, 0.95f, 1.0f, 1.0f});
+            actionPopupTimer_ = 1.0f;
+            break;
+        case sim::SimEventType::AirborneLand:
+            actionPopupLbl_.SetText(std::format("AIR TIME +{} PTS!", ev.intVal));
+            actionPopupLbl_.SetColor({1.0f, 0.88f, 0.25f, 1.0f});
+            actionPopupTimer_ = 1.2f;
             break;
         default:
             break;

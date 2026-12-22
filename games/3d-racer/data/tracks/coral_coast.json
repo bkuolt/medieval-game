@@ -3,15 +3,15 @@
   "name": "Coral Coast Loop",
   "biome": "beach",
   "theme": {
-    "skyZenith": [0.10, 0.40, 0.88],
-    "skyHorizon": [0.58, 0.83, 0.96],
-    "cloudCoverage": 0.48,
-    "fogColor": [0.72, 0.87, 0.95],
-    "fogStartM": 140.0,
-    "fogDensity": 0.0011,
-    "fogMaxBlend": 0.88,
-    "sunAzimuthDeg": 38.0,
-    "sunElevationDeg": 42.0,
+    "skyZenith": [0.09, 0.39, 0.90],
+    "skyHorizon": [0.56, 0.84, 0.97],
+    "cloudCoverage": 0.45,
+    "fogColor": [0.70, 0.87, 0.96],
+    "fogStartM": 155.0,
+    "fogDensity": 0.0010,
+    "fogMaxBlend": 0.86,
+    "sunAzimuthDeg": 142.0,
+    "sunElevationDeg": 24.0,
     "hasOcean": true,
     "oceanLevelY": 0.0
   },
@@ -37,25 +37,36 @@
     { "pos": [-15.0, 2.2, 65.0], "width": 15.0, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false }
   ],
   "boostPads": [
-    { "sStart": 1672.0, "sEnd": 1684.0, "dCenter": 0.0, "halfWidth": 1.6 }
+    { "sStart": 420.0, "sEnd": 434.0, "dCenter": 0.0, "halfWidth": 1.65 },
+    { "sStart": 1180.0, "sEnd": 1194.0, "dCenter": -1.0, "halfWidth": 1.65 },
+    { "sStart": 1672.0, "sEnd": 1686.0, "dCenter": 0.0, "halfWidth": 1.65 }
   ],
   "sectors": [0.33, 0.66],
   "landmarks": [
-    { "prefab": "lighthouse.glb", "pos": [280.0, 14.0, -420.0], "yawDeg": 25.0, "scale": 1.15 },
     { "prefab": "start_arch.glb", "s": 12.0, "d": 0.0, "alignToTrack": true },
+    { "prefab": "lighthouse.glb", "pos": [280.0, 14.0, -420.0], "yawDeg": 25.0, "scale": 1.15 },
+    { "prefab": "wooden_pier.glb", "pos": [38.0, -0.35, -185.0], "yawDeg": 6.0, "scale": 1.0 },
+    { "prefab": "palm_cabana_bar.glb", "pos": [24.0, 1.3, -150.0], "yawDeg": -75.0, "scale": 1.05 },
+    { "prefab": "lifeguard_tower.glb", "pos": [30.0, 0.9, -245.0], "yawDeg": -82.0, "scale": 1.0 },
     { "prefab": "coastal_house_a.glb", "pos": [110.0, 3.5, -455.0], "yawDeg": 15.0, "scale": 1.1 },
     { "prefab": "coastal_house_b.glb", "pos": [138.0, 4.0, -470.0], "yawDeg": -10.0, "scale": 1.0 },
     { "prefab": "coastal_house_a.glb", "pos": [168.0, 3.8, -462.0], "yawDeg": 22.0, "scale": 0.95 },
     { "prefab": "rock_islet.glb", "pos": [345.0, -0.4, -465.0], "yawDeg": 40.0, "scale": 1.4 },
-    { "prefab": "rock_islet.glb", "pos": [210.0, -0.5, -620.0], "yawDeg": 120.0, "scale": 1.8 }
+    { "prefab": "rock_islet.glb", "pos": [210.0, -0.5, -620.0], "yawDeg": 120.0, "scale": 1.8 },
+    { "prefab": "yacht_a.glb", "pos": [115.0, -0.15, -260.0], "yawDeg": 35.0, "scale": 1.0 },
+    { "prefab": "sailboat.glb", "pos": [82.0, -0.1, -135.0], "yawDeg": -28.0, "scale": 1.0 },
+    { "prefab": "sailboat.glb", "pos": [145.0, -0.1, -340.0], "yawDeg": 55.0, "scale": 0.95 },
+    { "prefab": "seagull.glb", "pos": [45.0, 14.0, -180.0], "yawDeg": 15.0, "scale": 1.4 },
+    { "prefab": "seagull.glb", "pos": [160.0, 18.0, -420.0], "yawDeg": -40.0, "scale": 1.3 }
   ],
   "propZones": [
-    { "sMin": 120.0, "sMax": 920.0, "side": "right", "dOffsetMin": 11.0, "dOffsetMax": 38.0, "prefabs": ["umbrella_a.glb", "umbrella_b.glb", "lounger.glb", "pavilion.glb"], "spacingM": 22.0 },
-    { "sMin": 0.0, "sMax": 2250.0, "side": "both", "dOffsetMin": 4.2, "dOffsetMax": 15.0, "prefabs": ["palm_a.glb", "palm_b.glb"], "spacingM": 26.0 },
-    { "sMin": 160.0, "sMax": 1750.0, "side": "outerCurve", "curvatureThreshold": 0.008, "dOffsetMin": 1.4, "dOffsetMax": 1.6, "prefabs": ["chevron_sign.glb"], "spacingM": 16.0 },
-    { "sMin": 0.0, "sMax": 950.0, "side": "left", "dOffsetMin": 2.0, "dOffsetMax": 2.4, "prefabs": ["streetlamp.glb"], "spacingM": 48.0 },
-    { "sMin": 80.0, "sMax": 1600.0, "side": "left", "dOffsetMin": 9.5, "dOffsetMax": 24.0, "prefabs": ["cliff_a.glb", "cliff_b.glb"], "spacingM": 38.0 },
-    { "sMin": 0.0, "sMax": 2250.0, "side": "left", "dOffsetMin": 2.5, "dOffsetMax": 8.0, "prefabs": ["shrub_flower.glb"], "spacingM": 14.0 }
+    { "sMin": 40.0, "sMax": 920.0, "side": "right", "surface": "terrain", "dOffsetMin": 11.0, "dOffsetMax": 32.0, "prefabs": ["umbrella_a.glb", "umbrella_b.glb", "lounger.glb", "beach_towel_set.glb", "surfboard_rack.glb", "pavilion.glb"], "spacingM": 16.0 },
+    { "sMin": 40.0, "sMax": 860.0, "side": "right", "surface": "ocean", "dOffsetMin": 55.0, "dOffsetMax": 125.0, "prefabs": ["sailboat.glb", "buoy.glb", "rock_islet.glb"], "spacingM": 68.0 },
+    { "sMin": 0.0, "sMax": 2250.0, "side": "both", "surface": "terrain", "dOffsetMin": 3.8, "dOffsetMax": 14.0, "prefabs": ["palm_a.glb", "palm_b.glb", "palm_c.glb"], "spacingM": 12.5 },
+    { "sMin": 0.0, "sMax": 2250.0, "side": "both", "surface": "terrain", "dOffsetMin": 2.4, "dOffsetMax": 9.5, "prefabs": ["beach_grass_clump.glb", "hibiscus_bush.glb", "fern_cluster.glb"], "spacingM": 4.5 },
+    { "sMin": 160.0, "sMax": 1850.0, "side": "outerCurve", "surface": "terrain", "curvatureThreshold": 0.008, "dOffsetMin": 1.4, "dOffsetMax": 1.6, "prefabs": ["chevron_sign.glb"], "spacingM": 16.0 },
+    { "sMin": 0.0, "sMax": 950.0, "side": "left", "surface": "terrain", "dOffsetMin": 2.0, "dOffsetMax": 2.4, "prefabs": ["streetlamp.glb"], "spacingM": 48.0 },
+    { "sMin": 40.0, "sMax": 1850.0, "side": "left", "surface": "terrain", "dOffsetMin": 10.5, "dOffsetMax": 24.0, "prefabs": ["cliff_a.glb", "cliff_b.glb", "cliff_c.glb", "coastal_boulder_cluster.glb"], "spacingM": 17.5 }
   ],
   "minimapContextRoads": [
     [[-120.0, -180.0], [-40.0, -210.0], [60.0, -240.0], [160.0, -215.0]],

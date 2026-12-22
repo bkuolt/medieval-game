@@ -1,6 +1,7 @@
 {
   "id": "drift_coupe_01",
   "name": "Azure GT Coupe",
+  "model": "assets/models/car/coupe.glb",
   "physics": {
     "topSpeedNormalKmh": 235.0,
     "topSpeedBoostKmh": 295.0,

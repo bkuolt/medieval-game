@@ -5,7 +5,7 @@
 #include "render/BeachTerrainPass.hpp"
 #include "core/Log.hpp"
 #include "gpu/Context.hpp"
-#include "render/BeachTerrainHeight.hpp"
+#include "render/BiomeTerrainHeight.hpp"
 #include "render/ShaderLoader.hpp"
 #include <algorithm>
 #include <array>
@@ -39,13 +39,14 @@ BeachTerrainPass::~BeachTerrainPass() {
 bgl::core::Result<void> BeachTerrainPass::Initialize(bgl::rhi::Device* device,
                                                      bgl::rhi::BindGroupLayoutHandle sceneGlobalsBgl,
                                                      uint32_t sampleCount, const sim::TrackSpline& track,
-                                                     float oceanLevelY) {
+                                                     float oceanLevelY, std::string_view biome) {
     Shutdown();
     if (!device || !device->IsValid() || !sceneGlobalsBgl) {
         return std::unexpected("BeachTerrainPass requires a valid RHI device and sceneGlobalsBgl");
     }
     device_ = device;
     oceanLevelY_ = oceanLevelY;
+    biomeId_ = static_cast<float>(BiomeNameToId(biome));
 
     auto shRes{LoadRacerShader(device_, "beach_terrain.wgsl", "BeachTerrainShader", true)};
     if (!shRes) {
@@ -53,9 +54,11 @@ bgl::core::Result<void> BeachTerrainPass::Initialize(bgl::rhi::Device* device,
     }
     shader_ = std::move(*shRes);
 
-    const std::array<bgl::rhi::BindGroupLayoutEntry, 1> g1Entries{{
+    const std::array<bgl::rhi::BindGroupLayoutEntry, 2> g1Entries{{
         bgl::rhi::BindGroupLayoutEntry::UniformBuffer(0, bgl::rhi::ShaderStage::VertexFragment, false,
                                                       sizeof(TerrainUniforms)),
+        bgl::rhi::BindGroupLayoutEntry::Sampler(1, bgl::rhi::ShaderStage::Fragment,
+                                                bgl::rhi::SamplerBindingType::Filtering),
     }};
     auto g1BglRes{device_->CreateBindGroupLayout({.label = "BeachTerrainGroup1Bgl", .entries = g1Entries})};
     if (!g1BglRes) {
@@ -124,8 +127,23 @@ bgl::core::Result<void> BeachTerrainPass::Initialize(bgl::rhi::Device* device,
     }
     uniformBuffer_ = std::move(*uboRes);
 
-    const std::array<bgl::rhi::BindGroupEntry, 1> g1BgEntries{{
+    auto sampRes{device_->CreateSampler({
+        .label = "TerrainEnvLinearSampler",
+        .addressModeU = bgl::rhi::AddressMode::ClampToEdge,
+        .addressModeV = bgl::rhi::AddressMode::ClampToEdge,
+        .addressModeW = bgl::rhi::AddressMode::ClampToEdge,
+        .magFilter = bgl::rhi::FilterMode::Linear,
+        .minFilter = bgl::rhi::FilterMode::Linear,
+        .mipmapFilter = bgl::rhi::FilterMode::Linear,
+    })};
+    if (!sampRes) {
+        return std::unexpected(sampRes.error());
+    }
+    envSampler_ = std::move(*sampRes);
+
+    const std::array<bgl::rhi::BindGroupEntry, 2> g1BgEntries{{
         bgl::rhi::BindGroupEntry::Buffer(0, uniformBuffer_.Get(), 0, sizeof(TerrainUniforms)),
+        bgl::rhi::BindGroupEntry::Sampler(1, envSampler_.Get()),
     }};
     auto g1BgRes{device_->CreateBindGroup(
         {.label = "BeachTerrainGroup1Bg", .layout = group1Bgl_.Get(), .entries = g1BgEntries})};
@@ -134,21 +152,23 @@ bgl::core::Result<void> BeachTerrainPass::Initialize(bgl::rhi::Device* device,
     }
     group1Bg_ = std::move(*g1BgRes);
 
-    return RebuildGeometry(track, oceanLevelY);
+    return RebuildGeometry(track, oceanLevelY, biome);
 }
 
-bgl::core::Result<void> BeachTerrainPass::RebuildGeometry(const sim::TrackSpline& track, float oceanLevelY) {
+bgl::core::Result<void> BeachTerrainPass::RebuildGeometry(const sim::TrackSpline& track, float oceanLevelY,
+                                                          std::string_view biome) {
     vb_.Reset();
     ib_.Reset();
     indexCount_ = 0;
     oceanLevelY_ = oceanLevelY;
+    biomeId_ = static_cast<float>(BiomeNameToId(biome));
     if (!device_ || !device_->IsValid()) {
         return {};
     }
 
-    // Non-linearly warped 200x200 grid: ~4.6 m cell size around the entire Coral Coast corridor,
+    // High-resolution non-linearly warped 320x320 grid: ~2.8 m cell size around corridor,
     // expanding smoothly to +-1600 m without seams or LOD cracks.
-    constexpr int kGridN{200};
+    constexpr int kGridN{320};
     constexpr float kCenterX{165.0f};
     constexpr float kCenterZ{-165.0f};
     constexpr float kInnerHalf{460.0f};
@@ -169,7 +189,7 @@ bgl::core::Result<void> BeachTerrainPass::RebuildGeometry(const sim::TrackSpline
         for (int ix{0}; ix <= kGridN; ++ix) {
             const float wx{xs[static_cast<size_t>(ix)]};
             heights[static_cast<size_t>(iz) * stride + static_cast<size_t>(ix)] =
-                EvaluateCoastalTerrainHeight(wx, wz, track);
+                EvaluateBiomeTerrainHeight(wx, wz, track, biome);
         }
     }
 
@@ -261,7 +281,7 @@ void BeachTerrainPass::Render(bgl::rhi::RenderPassEncoder& hdrPass, const bgl::g
     const TerrainUniforms ubo{
         .viewProj = frameView.viewProj,
         .lightViewProj = lightViewProj,
-        .params = {timeSec, oceanLevelY_, 0.0f, 0.0f},
+        .params = {timeSec, oceanLevelY_, biomeId_, 0.0f},
     };
     device_->WriteBufferValue(uniformBuffer_.Get(), ubo);
 
@@ -278,6 +298,7 @@ void BeachTerrainPass::Shutdown() noexcept {
     vb_.Reset();
     indexCount_ = 0;
     group1Bg_.Reset();
+    envSampler_.Reset();
     uniformBuffer_.Reset();
     pipeline_.Reset();
     pipelineLayout_.Reset();

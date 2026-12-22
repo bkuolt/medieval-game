@@ -5,7 +5,7 @@
 #include "render/OceanPass.hpp"
 #include "core/Log.hpp"
 #include "gpu/Context.hpp"
-#include "render/BeachTerrainHeight.hpp"
+#include "render/BiomeTerrainHeight.hpp"
 #include "render/ShaderLoader.hpp"
 #include <algorithm>
 #include <array>
@@ -32,7 +32,7 @@ OceanPass::~OceanPass() {
 }
 
 bgl::core::Result<void> OceanPass::Initialize(bgl::rhi::Device* device, uint32_t sampleCount,
-                                              const sim::TrackSpline& track, float oceanLevelY) {
+                                              const sim::TrackSpline& track, float oceanLevelY, std::string_view biome) {
     Shutdown();
     if (!device || !device->IsValid()) {
         return std::unexpected("OceanPass requires a valid RHI device");
@@ -123,7 +123,7 @@ bgl::core::Result<void> OceanPass::Initialize(bgl::rhi::Device* device, uint32_t
     if (envView_ && envSampler_) {
         SetEnvironmentCubemap(envView_, envSampler_);
     }
-    return RebuildGeometry(track, oceanLevelY);
+    return RebuildGeometry(track, oceanLevelY, biome);
 }
 
 void OceanPass::SetEnvironmentCubemap(bgl::rhi::TextureViewHandle envView, bgl::rhi::SamplerHandle sampler) {
@@ -143,7 +143,8 @@ void OceanPass::SetEnvironmentCubemap(bgl::rhi::TextureViewHandle envView, bgl::
     }
 }
 
-bgl::core::Result<void> OceanPass::RebuildGeometry(const sim::TrackSpline& track, float oceanLevelY) {
+bgl::core::Result<void> OceanPass::RebuildGeometry(const sim::TrackSpline& track, float oceanLevelY,
+                                                   std::string_view biome) {
     vb_.Reset();
     ib_.Reset();
     indexCount_ = 0;
@@ -152,7 +153,7 @@ bgl::core::Result<void> OceanPass::RebuildGeometry(const sim::TrackSpline& track
         return {};
     }
 
-    constexpr int kGridN{160};
+    constexpr int kGridN{256};
     constexpr float kCenterX{260.0f};
     constexpr float kCenterZ{-320.0f};
     constexpr float kInnerHalf{520.0f};
@@ -175,7 +176,7 @@ bgl::core::Result<void> OceanPass::RebuildGeometry(const sim::TrackSpline& track
         const float wz{zs[static_cast<size_t>(iz)]};
         for (int ix{0}; ix <= kGridN; ++ix) {
             const float wx{xs[static_cast<size_t>(ix)]};
-            const float ty{EvaluateCoastalTerrainHeight(wx, wz, track)};
+            const float ty{EvaluateBiomeTerrainHeight(wx, wz, track, biome)};
             terrainYs[static_cast<size_t>(iz) * stride + static_cast<size_t>(ix)] = ty;
             const float depth{std::max(0.0f, oceanLevelY_ - ty)};
             verts.push_back(OceanVertex{.position = {wx, oceanLevelY_, wz}, .shoreDepth = depth});
@@ -229,13 +230,13 @@ bgl::core::Result<void> OceanPass::RebuildGeometry(const sim::TrackSpline& track
 
 void OceanPass::Render(bgl::rhi::RenderPassEncoder& transparentPass, const bgl::gpu::FrameView& frameView,
                        const glm::vec3& sunDir, float solarElev, const bgl::gpu::PipelineManager::HorizonFogConfig& fog,
-                       float timeSec) {
+                       float timeSec, float rainIntensity) {
     if (!pipeline_ || !bindGroup_ || !vb_ || !ib_ || indexCount_ == 0u) {
         return;
     }
     const OceanUniforms ubo{
         .viewProj = frameView.viewProj,
-        .oceanParams = {timeSec, oceanLevelY_, 1.0f, 0.0f},
+        .oceanParams = {timeSec, oceanLevelY_, 1.0f, rainIntensity},
         .sunDir = {sunDir.x, sunDir.y, sunDir.z, solarElev},
         .cameraPos = {frameView.cameraPos.x, frameView.cameraPos.y, frameView.cameraPos.z, 0.0f},
         .horizonFogColor = {fog.color.x, fog.color.y, fog.color.z, fog.startDistance},

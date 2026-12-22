@@ -6,6 +6,8 @@ add_library(racer_sim STATIC
     src/sim/ConfigLoader.cpp
     src/sim/TrackSpline.cpp
     src/sim/ArcadeCar.cpp
+    src/sim/AiRivalController.cpp
+    src/sim/GhostRecorder.cpp
     src/sim/RaceSession.cpp
     src/sim/RaceWorld.cpp
 )
@@ -44,6 +46,9 @@ if(NOT EMSCRIPTEN)
             tests/test_track_spline.cpp
             tests/test_arcade_car.cpp
             tests/test_race_session.cpp
+            tests/test_ai_rivals.cpp
+            tests/test_ghost.cpp
+            tests/test_airborne.cpp
         )
         target_link_libraries(racer_sim_tests PRIVATE racer_sim GTest::gtest_main)
         include(GoogleTest)

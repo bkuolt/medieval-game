@@ -1,0 +1,58 @@
+{
+  "id": "red_rock_arch",
+  "name": "Red Rock Canyon",
+  "biome": "canyon",
+  "theme": {
+    "skyZenith": [0.10, 0.36, 0.85],
+    "skyHorizon": [0.88, 0.78, 0.64],
+    "cloudCoverage": 0.25,
+    "fogColor": [0.88, 0.74, 0.58],
+    "fogStartM": 175.0,
+    "fogDensity": 0.0008,
+    "fogMaxBlend": 0.80,
+    "sunAzimuthDeg": 146.0,
+    "sunElevationDeg": 22.0,
+    "hasOcean": false,
+    "oceanLevelY": -40.0
+  },
+  "controlPoints": [
+    { "pos": [0.0, 1.5, 0.0], "width": 13.5, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [0.0, 1.5, -175.0], "width": 13.0, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [18.0, 2.2, -335.0], "width": 12.2, "bankDeg": 4.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [95.0, 3.0, -460.0], "width": 12.0, "bankDeg": 6.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [215.0, 4.2, -510.0], "width": 12.0, "bankDeg": 5.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [335.0, 5.5, -455.0], "width": 12.0, "bankDeg": -5.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [410.0, 4.0, -330.0], "width": 12.0, "bankDeg": 4.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [435.0, 2.8, -195.0], "width": 12.0, "bankDeg": 6.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [395.0, 2.0, -60.0], "width": 12.2, "bankDeg": 5.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [300.0, 2.4, 55.0], "width": 12.0, "bankDeg": -5.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [195.0, 3.0, 15.0], "width": 12.0, "bankDeg": -6.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [110.0, 2.5, 115.0], "width": 12.5, "bankDeg": 5.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [15.0, 2.0, 195.0], "width": 13.0, "bankDeg": 4.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [-95.0, 1.8, 185.0], "width": 13.0, "bankDeg": 5.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [-115.0, 1.6, 95.0], "width": 13.5, "bankDeg": 4.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [-35.0, 1.5, 65.0], "width": 13.5, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false }
+  ],
+  "boostPads": [
+    { "sStart": 635.0, "sEnd": 650.0, "dCenter": 0.0, "halfWidth": 1.6 },
+    { "sStart": 1475.0, "sEnd": 1490.0, "dCenter": 0.0, "halfWidth": 1.6 }
+  ],
+  "sectors": [0.33, 0.66],
+  "landmarks": [
+    { "prefab": "start_arch.glb", "s": 12.0, "d": 0.0, "alignToTrack": true },
+    { "prefab": "rock_arch.glb", "s": 680.0, "d": 0.0, "alignToTrack": true },
+    { "prefab": "rock_arch.glb", "s": 1520.0, "d": 0.0, "alignToTrack": true },
+    { "prefab": "mesa_butte_a.glb", "pos": [-95.0, 0.0, -290.0], "yawDeg": 25.0, "scale": 1.3 },
+    { "prefab": "mesa_butte_b.glb", "pos": [165.0, 0.0, -640.0], "yawDeg": 70.0, "scale": 1.6 },
+    { "prefab": "mesa_butte_a.glb", "pos": [520.0, 0.0, -340.0], "yawDeg": -40.0, "scale": 1.45 },
+    { "prefab": "mesa_butte_b.glb", "pos": [265.0, 0.0, 210.0], "yawDeg": 115.0, "scale": 1.5 },
+    { "prefab": "tumbleweed.glb", "pos": [22.0, 1.5, -210.0], "yawDeg": 0.0, "scale": 1.0 },
+    { "prefab": "tumbleweed.glb", "pos": [240.0, 3.0, -490.0], "yawDeg": 45.0, "scale": 1.1 }
+  ],
+  "propZones": [
+    { "sMin": 40.0, "sMax": 2250.0, "side": "both", "surface": "terrain", "dOffsetMin": 11.0, "dOffsetMax": 28.0, "prefabs": ["canyon_cliff_a.glb", "canyon_cliff_b.glb", "canyon_boulder.glb"], "spacingM": 20.0 },
+    { "sMin": 0.0, "sMax": 2250.0, "side": "both", "surface": "terrain", "dOffsetMin": 3.5, "dOffsetMax": 15.0, "prefabs": ["saguaro_cactus_a.glb", "saguaro_cactus_b.glb", "prickly_pear_cactus.glb"], "spacingM": 11.5 },
+    { "sMin": 0.0, "sMax": 2250.0, "side": "both", "surface": "terrain", "dOffsetMin": 2.4, "dOffsetMax": 10.0, "prefabs": ["desert_agave.glb", "desert_shrub.glb", "desert_wildflower.glb"], "spacingM": 5.5 }
+  ],
+  "minimapContextRoads": []
+}

@@ -1,6 +1,7 @@
 /**
  * @file main.cpp
- * @brief CLI entry point for the 3D Arcade Racer (Etappe 1).
+ * @brief CLI entry point for the 3D Arcade Racer (supports --track, --car, --weather, --time, --rt, --headless,
+ *        --frames, --screenshot, --backend).
  */
 #include "app/RacerApp.hpp"
 #include "core/CrashHandler.hpp"
@@ -26,6 +27,8 @@ racer::app::RacerAppConfig ParseArgs(int argc, char** argv) {
             cfg.enableValidation = true;
         } else if (arg == "--no-focus-pause") {
             cfg.pauseOnFocusLost = false;
+        } else if (arg == "--rt") {
+            cfg.enableRayTracing = true;
         } else if (arg == "--backend" && i + 1 < argc) {
             const std::string_view val{argv[++i]};
             if (val == "vulkan") {
@@ -34,6 +37,18 @@ racer::app::RacerAppConfig ParseArgs(int argc, char** argv) {
                 cfg.backend = bgl::core::BackendType::WebGpu;
             } else {
                 cfg.backend = bgl::core::BackendType::Auto;
+            }
+        } else if (arg == "--weather" && i + 1 < argc) {
+            const std::string_view val{argv[++i]};
+            cfg.initialRain = (val == "rain" || val == "storm");
+        } else if (arg == "--time" && i + 1 < argc) {
+            const std::string_view val{argv[++i]};
+            if (val == "sunset" || val == "golden") {
+                cfg.initialTimeMode = racer::app::TimeOfDayMode::GoldenSunset;
+            } else if (val == "night" || val == "neon") {
+                cfg.initialTimeMode = racer::app::TimeOfDayMode::NightNeon;
+            } else {
+                cfg.initialTimeMode = racer::app::TimeOfDayMode::Day;
             }
         } else if (arg == "--frames" && i + 1 < argc) {
             uint64_t frames{0};

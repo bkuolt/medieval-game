@@ -232,21 +232,17 @@ sim::CarControlInput InputRouter::ConsumeSubstepInput(float substepDt) noexcept 
     const float safeDt{std::clamp(substepDt, 0.0005f, 0.05f)};
 
     if (std::abs(rawKbTarget) < 0.01f) {
-        const float step{9.0f * safeDt};
-        if (kbSteerValue_ > 0.0f) {
-            kbSteerValue_ = std::max(0.0f, kbSteerValue_ - step);
-        } else {
-            kbSteerValue_ = std::min(0.0f, kbSteerValue_ + step);
+        const float recenterAlpha{1.0f - std::exp(-11.0f * safeDt)};
+        kbSteerValue_ = kbSteerValue_ * (1.0f - recenterAlpha);
+        if (std::abs(kbSteerValue_) < 0.004f) {
+            kbSteerValue_ = 0.0f;
         }
     } else {
         const bool counterSteering{(rawKbTarget * kbSteerValue_) < -0.05f};
-        const float rate{counterSteering ? 13.0f : 6.5f};
-        const float delta{rate * safeDt};
-        if (kbSteerValue_ < rawKbTarget) {
-            kbSteerValue_ = std::min(rawKbTarget, kbSteerValue_ + delta);
-        } else {
-            kbSteerValue_ = std::max(rawKbTarget, kbSteerValue_ - delta);
-        }
+        // Progressive exponential ramp: nimble near center (5.5), responsive toward lock (10.0), snappy countersteer (15.5)
+        const float rate{counterSteering ? 15.5f : (5.5f + 4.5f * std::abs(kbSteerValue_))};
+        const float alpha{1.0f - std::exp(-rate * safeDt)};
+        kbSteerValue_ = kbSteerValue_ + (rawKbTarget - kbSteerValue_) * alpha;
     }
 
     out.steer = hasPadSteer_ ? padSteer_ : kbSteerValue_;

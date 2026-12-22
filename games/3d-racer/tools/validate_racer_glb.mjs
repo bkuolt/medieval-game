@@ -87,8 +87,19 @@ function validateFile(filePath) {
   if (base === "coupe.glb" || base === "apex_s.glb" || base === "phantom_r.glb") {
     const requiredNodes = [
       "Car_Root",
+      "Chassis_Sprung",
       "Body_Mesh",
+      "Headlight_LED",
       "Taillight_Cyan_LED",
+      "Brakelight_Red_LED",
+      "Wheel_Hub_FL",
+      "Wheel_Hub_FR",
+      "Wheel_Hub_RL",
+      "Wheel_Hub_RR",
+      "Caliper_FL",
+      "Caliper_FR",
+      "Caliper_RL",
+      "Caliper_RR",
       "Wheel_FL",
       "Wheel_FR",
       "Wheel_RL",
@@ -110,8 +121,8 @@ function validateFile(filePath) {
         }
       }
     }
-    if (totalTris > 12000) {
-      warnings.push(`${base} has ${totalTris} tris (> 12000 budget)`);
+    if (totalTris > 55000) {
+      warnings.push(`${base} has ${totalTris} tris (> 55000 budget)`);
     }
   }
 

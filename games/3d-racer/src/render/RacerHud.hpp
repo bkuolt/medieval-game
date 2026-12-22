@@ -25,6 +25,11 @@ struct RacerHudCallbacks {
     std::function<void()> onRestart{};
     std::function<void(const sim::CarConfig&)> onTuningChanged{};
     std::function<bool(const sim::CarConfig&)> onSaveCarConfig{};
+    std::function<void(const std::string&)> onSelectTrack{};
+    std::function<void(const std::string&)> onSelectCar{};
+    std::function<void()> onCycleTimeOfDay{};
+    std::function<void()> onToggleWeather{};
+    std::function<void()> onToggleGhost{};
 };
 
 struct RacerHudTelemetry {
@@ -74,6 +79,7 @@ private:
 
     // Floating arcade HUD widgets
     bgl::ui::UiWidget topLeftPanel_{};
+    bgl::ui::UiWidget posValLbl_{};
     bgl::ui::UiWidget lapTagLbl_{};
     bgl::ui::UiWidget lapValLbl_{};
     bgl::ui::UiWidget timeTagLbl_{};

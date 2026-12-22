@@ -1,6 +1,6 @@
 /**
  * @file RacerApp.hpp
- * @brief Native SDL2 runtime shell for the 3D Arcade Racer (bgl::engine::EngineCore).
+ * @brief Native SDL2 runtime shell for the 3D Arcade Racer (Multi-Biome, 5 AI Rivals, Ghost, Rain, Night Neon, --rt).
  */
 #ifndef RACER_APP_RACERAPP_HPP
 #define RACER_APP_RACERAPP_HPP
@@ -12,6 +12,7 @@
 #include "app/SaveManager.hpp"
 #include "core/Types.hpp"
 #include "engine/EngineCore.hpp"
+#include "gpu/GpuParticleSystem.hpp"
 #include "render/BeachTerrainPass.hpp"
 #include "render/MinimapPass.hpp"
 #include "render/OceanPass.hpp"
@@ -23,12 +24,19 @@
 #include "render/TrackPass.hpp"
 #include "sim/RaceWorld.hpp"
 #include "ui/UiTypes.hpp"
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
 
 namespace racer::app {
+
+enum class TimeOfDayMode : uint8_t {
+    Day = 0,
+    GoldenSunset,
+    NightNeon,
+};
 
 struct RacerAppConfig {
     uint32_t width{1280};
@@ -37,6 +45,9 @@ struct RacerAppConfig {
     bool headless{false};
     bool enableValidation{false};
     bool pauseOnFocusLost{true};
+    bool enableRayTracing{false};
+    bool initialRain{false};
+    TimeOfDayMode initialTimeMode{TimeOfDayMode::Day};
     uint64_t maxFrames{0};
     std::string screenshotPath{};
     std::string trackPath{"data/tracks/coral_coast.json"};
@@ -73,9 +84,13 @@ private:
     bgl::core::Result<void> StepLoadingStage();
     void PumpEventsAndInput(float rawDt);
     void ApplyTrackLightingPreset(const sim::TrackThemeDef& theme);
-    void SyncVisualCar(float alpha);
+    void SpawnAllVehicles();
+    void SyncVisualCars(float alpha);
+    void AnimateScenery(float dt);
     void ResetRaceSession();
     void ReloadTrackAssets();
+    void SwitchTrack(const std::string& newTrackRelPath);
+    void SwitchCar(const std::string& newCarRelPath);
     bool SaveCarConfigToDisk(const sim::CarConfig& cfg);
     void SaveScreenshotPng(std::string_view outPath);
 
@@ -90,11 +105,15 @@ private:
     std::shared_ptr<bgl::scene::Scene> masterScene_{};
     std::unique_ptr<render::RacerPrefabManager> prefabs_{};
     render::CarVisualRig carRig_{};
+    std::array<render::CarVisualRig, sim::AiRivalController::kNumRivals> rivalRigs_{};
+    render::CarVisualRig ghostRig_{};
+    render::SceneryAnimHandles sceneryAnims_{};
 
     render::TrackPass trackPass_{};
     render::BeachTerrainPass terrainPass_{};
     render::OceanPass oceanPass_{};
     render::SkidmarkPass skidmarkPass_{};
+    bgl::gpu::GpuParticleSystem gpuSmokeParticles_{};
     render::RacerVfx vfx_{};
     render::MinimapPass minimapPass_{};
     render::RacerHud hud_{};
@@ -103,6 +122,9 @@ private:
     bgl::ui::UiInputState uiInput_{};
     LoadStage loadStage_{LoadStage::TrackMesh};
 
+    TimeOfDayMode timeMode_{TimeOfDayMode::Day};
+    bool isRain_{false};
+    bool photoDofMode_{false};
     bool paused_{false};
     bool showTelemetry_{false};
     bool showTuning_{false};

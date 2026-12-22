@@ -1,0 +1,57 @@
+{
+  "id": "phantom_r_03",
+  "name": "Phantom R Prototype",
+  "model": "assets/models/car/phantom_r.glb",
+  "physics": {
+    "topSpeedNormalKmh": 252.0,
+    "topSpeedBoostKmh": 316.0,
+    "baseAccelMs2": 20.5,
+    "accelCurveExponent": 1.42,
+    "brakeDecelMs2": 33.0,
+    "coastDecelMs2": 5.8,
+    "gearTopSpeedsKmh": [58.0, 106.0, 155.0, 204.0, 250.0, 316.0],
+    "gearDownHysteresisKmh": 9.0,
+    "carHalfWidthM": 1.05,
+    "wheelRadiusM": 0.34
+  },
+  "drift": {
+    "minEntryKmh": 96.0,
+    "abortSpeedKmh": 74.0,
+    "minSteerToInitiate": 0.38,
+    "initiationDurationSec": 0.12,
+    "minAngleDeg": 16.0,
+    "maxAngleDeg": 35.0,
+    "speedRetention": 0.91,
+    "switchWindowSec": 0.80,
+    "maxComboMultiplier": 5,
+    "exitBoostTiersSec": [0.65, 1.55, 2.85],
+    "exitBoostSpeedKmh": [13.0, 24.0, 34.0],
+    "exitBoostDurationSec": [0.4, 0.7, 1.0]
+  },
+  "boost": {
+    "minActivationPercent": 33.3,
+    "drainPerSec": 19.0,
+    "driftChargeBasePerSec": 15.0,
+    "closeWallDistM": 1.4,
+    "closeWallChargeBonus": 0.5,
+    "curbChargeBonus": 0.25,
+    "padChargePercent": 20.0,
+    "startBoostImpulseKmh": 22.0
+  },
+  "wallSlide": {
+    "softImpactMaxDeg": 24.0,
+    "softSpeedLossPerSec": 0.06,
+    "hardImpactSpeedMult": 0.64,
+    "respawnStuckSec": 1.5
+  },
+  "camera": {
+    "chaseDistM": 5.9,
+    "chaseHeightM": 2.15,
+    "lookAheadM": 6.4,
+    "lookHeightM": 1.04,
+    "fovBaseDeg": 60.0,
+    "fovTopSpeedAddDeg": 10.0,
+    "fovBoostAddDeg": 11.0,
+    "maxRollDeg": 2.4
+  }
+}

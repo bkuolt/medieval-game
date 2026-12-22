@@ -243,6 +243,7 @@ bgl::core::Result<CarConfig> ConfigLoader::LoadCarConfig(const std::filesystem::
     try {
         cfg.id = j.value("id", cfg.id);
         cfg.name = j.value("name", cfg.name);
+        cfg.model = j.value("model", cfg.model);
 
         if (j.contains("physics")) {
             const auto& p = j.at("physics");
@@ -403,6 +404,7 @@ bgl::core::Result<TrackDef> ConfigLoader::LoadTrackDef(const std::filesystem::pa
                 pz.sMin = pzJson.value("sMin", pz.sMin);
                 pz.sMax = pzJson.value("sMax", pz.sMax);
                 pz.side = pzJson.value("side", pz.side);
+                pz.surface = pzJson.value("surface", pz.surface);
                 pz.curvatureThreshold = pzJson.value("curvatureThreshold", pz.curvatureThreshold);
                 pz.dOffsetMin = pzJson.value("dOffsetMin", pz.dOffsetMin);
                 pz.dOffsetMax = pzJson.value("dOffsetMax", pz.dOffsetMax);

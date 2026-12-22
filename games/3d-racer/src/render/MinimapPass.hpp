@@ -13,8 +13,15 @@
 #include "sim/TrackSpline.hpp"
 #include <cstdint>
 #include <glm/glm.hpp>
+#include <span>
 
 namespace racer::render {
+
+struct MinimapMarker {
+    glm::vec2 worldXZ{0.0f};
+    glm::vec4 color{1.0f};
+    float radiusM{8.5f};
+};
 
 struct MinimapVertex {
     glm::vec2 pos{0.0f};
@@ -45,7 +52,8 @@ public:
     bgl::core::Result<void> RebuildGeometry(const sim::TrackSpline& track, const sim::TrackDef& trackDef);
 
     void Render(bgl::rhi::RenderPassEncoder& swapchainPass, uint32_t viewportWidth, uint32_t viewportHeight,
-                const sim::ArcadeCarState& car);
+                const sim::ArcadeCarState& car, std::span<const MinimapMarker> markers = {},
+                float speedLineIntensity = 0.0f, float timeSec = 0.0f);
 
     void Shutdown() noexcept;
 
@@ -59,6 +67,8 @@ private:
     bgl::gpu::BindGroupHandle bindGroup_{};
     bgl::gpu::BufferHandle vb_{};
     bgl::gpu::BufferHandle ib_{};
+    bgl::gpu::BufferHandle dynVb_{};
+    bgl::gpu::BufferHandle dynIb_{};
     uint32_t indexCount_{0};
 };
 

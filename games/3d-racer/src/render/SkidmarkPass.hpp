@@ -30,7 +30,7 @@ static_assert(sizeof(SkidUniforms) == 64, "SkidUniforms must be 64 bytes");
 
 class SkidmarkPass {
 public:
-    static constexpr uint32_t kMaxQuads{2048};
+    static constexpr uint32_t kMaxQuads{4096};
 
     SkidmarkPass() = default;
     ~SkidmarkPass();

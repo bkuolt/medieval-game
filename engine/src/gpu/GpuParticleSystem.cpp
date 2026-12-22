@@ -12,7 +12,7 @@
 namespace bgl::gpu {
 
 core::Result<void> GpuParticleSystem::Initialize(rhi::Device* device, rhi::Format hdrFormat, uint32_t sampleCount,
-                                                 uint32_t maxParticles) {
+                                                 uint32_t maxParticles, bool additiveBlend) {
     Shutdown();
     if (!device || !device->IsValid()) {
         return std::unexpected("GpuParticleSystem requires a valid rhi::Device");
@@ -101,7 +101,9 @@ core::Result<void> GpuParticleSystem::Initialize(rhi::Device* device, rhi::Forma
     if (!rPl) return std::unexpected(rPl.error());
 
     const std::array<rhi::ColorTargetState, 1> colorTargets{{
-        {.format = hdrFormat, .blend = rhi::BlendState::Additive(), .writeMask = rhi::ColorWriteMask::All},
+        {.format = hdrFormat,
+         .blend = additiveBlend ? rhi::BlendState::Additive() : rhi::BlendState::AlphaBlend(),
+         .writeMask = rhi::ColorWriteMask::All},
     }};
     const rhi::DepthStencilState depthStencil{
         .format = rhi::Format::Depth24Plus,

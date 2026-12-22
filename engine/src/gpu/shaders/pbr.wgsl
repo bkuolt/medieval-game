@@ -730,6 +730,12 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     roughness = clamp(roughness, 0.04, 1.0);
     metallic = clamp(metallic, 0.0, 1.0);
 
+    // Geometric Specular Anti-Aliasing (Kaplanyan & Hill) to prevent car paint & rim highlight shimmer
+    let dNdx = dpdx(N);
+    let dNdy = dpdy(N);
+    let specAaVariance = min(0.5 * (dot(dNdx, dNdx) + dot(dNdy, dNdy)), 0.18);
+    roughness = sqrt(clamp(roughness * roughness + specAaVariance, 0.0016, 1.0));
+
     if (weatherMode == 1.0 && weatherIntensity > 0.001) {
         roughness = mix(roughness, 0.08, clamp(weatherIntensity * 0.85, 0.0, 0.88));
         roughness = mix(roughness, 0.035, puddleMask);
@@ -791,6 +797,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
         ccFactor = ccFactor * ccTexSample.r;
         ccRoughness = ccRoughness * ccTexSample.g;
     }
+    ccRoughness = sqrt(clamp(ccRoughness * ccRoughness + specAaVariance * 0.65, 0.0016, 1.0));
     ccRoughness = clamp(ccRoughness, 0.04, 1.0);
 
     var sheenColor = matUbo.sheenColorFactor.rgb;

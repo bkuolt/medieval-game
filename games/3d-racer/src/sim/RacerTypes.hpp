@@ -85,6 +85,7 @@ struct TrackPropZoneDef {
     float sMin{0.0f};
     float sMax{0.0f};
     std::string side{"both"};
+    std::string surface{"terrain"}; ///< "terrain" or "ocean"
     float curvatureThreshold{0.0f};
     float dOffsetMin{9.5f};
     float dOffsetMax{22.0f};
@@ -164,6 +165,7 @@ struct CarCameraConfig {
 struct CarConfig {
     std::string id{"drift_coupe_01"};
     std::string name{"Azure GT Coupe"};
+    std::string model{"assets/models/car/coupe.glb"};
     CarPhysicsConfig physics{};
     CarDriftConfig drift{};
     CarBoostConfig boost{};
@@ -187,9 +189,14 @@ struct CarControlInput {
 struct ArcadeCarState {
     glm::vec3 worldPos{0.0f};
     glm::quat chassisRot{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::quat groundRot{1.0f, 0.0f, 0.0f, 0.0f}; ///< Unsprung road orientation (no pitch/roll) for wrapperRoot
     float trackGroundY{0.0f};
     float carY{0.0f};
     float verticalVel{0.0f};
+    float chassisHeaveM{0.0f}; ///< Sprung body vertical heave offset (applied to Chassis_Sprung only)
+    float airTimeSec{0.0f};
+    bool isAirborne{false};
+    float slipstreamStrength{0.0f}; ///< [0..1] drafting behind rival
 
     float s{0.0f};
     float d{0.0f};
@@ -219,6 +226,9 @@ struct ArcadeCarState {
     int32_t comboMult{1};
 
     std::array<float, 4> wheelSpinRad{0.0f, 0.0f, 0.0f, 0.0f};
+    std::array<float, 4> wheelSteerRad{0.0f, 0.0f, 0.0f, 0.0f};
+    std::array<float, 4> wheelOffsetY{0.0f, 0.0f, 0.0f, 0.0f};
+    std::array<float, 4> wheelCamberRad{-0.035f, 0.035f, -0.042f, 0.042f};
     float frontSteerVisualRad{0.0f};
     float chassisPitchRad{0.0f};
     float chassisRollRad{0.0f};
@@ -250,6 +260,9 @@ enum class SimEventType : uint8_t {
     WrongWayChanged,
     LapComplete,
     RaceFinish,
+    AirborneLand,
+    CarBump,
+    SlipstreamActive,
 };
 
 struct SimEvent {
@@ -285,6 +298,17 @@ struct RaceSessionState {
 
     bool wrongWay{false};
     float wrongWayTimerSec{0.0f};
+    int32_t racePosition{1};
+    int32_t totalRacers{6};
+};
+
+struct GhostSample {
+    float timeSec{0.0f};
+    glm::vec3 pos{0.0f};
+    float yawRad{0.0f};
+    float pitchRad{0.0f};
+    float rollRad{0.0f};
+    float speedKmh{0.0f};
 };
 
 } // namespace racer::sim

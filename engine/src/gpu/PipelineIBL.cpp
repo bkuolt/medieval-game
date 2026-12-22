@@ -94,7 +94,7 @@ std::vector<float> PipelineManager::GenerateProceduralHdrCubemapFace(uint32_t fa
         horizon = glm::vec3{2.10f, 0.82f, 0.34f};
         ground = glm::vec3{0.22f, 0.14f, 0.12f};
         bounce = glm::vec3{0.65f, 0.30f, 0.18f};
-        keyDir = glm::normalize(glm::vec3{0.78f, 0.28f, 0.55f});
+        keyDir = (glm::length(sunDir) > 1e-5f) ? baseSun : glm::normalize(glm::vec3{0.78f, 0.28f, 0.55f});
         sunColor = glm::vec3{18.0f, 7.5f, 2.8f};
         fillColor = glm::vec3{0.55f, 0.85f, 1.85f};
         break;
@@ -616,22 +616,29 @@ void PipelineManager::BuildEnvironmentFromHdrFaces(const std::array<std::vector<
     }
 }
 
-void PipelineManager::SetEnvironmentPreset(EnvironmentPreset preset, scene::Scene* activeScene) {
+void PipelineManager::SetEnvironmentPreset(EnvironmentPreset preset, scene::Scene* activeScene,
+                                           const glm::vec3* customSunDir) {
     (void)activeScene;
     currentEnvPreset_ = preset;
     if (!device_ || !device_->IsValid()) {
         return;
     }
 
+    const bool hasCustomSun{customSunDir != nullptr && glm::length(*customSunDir) > 1e-5f};
+    const glm::vec3 envSunDir{hasCustomSun ? glm::normalize(*customSunDir) : currentLightDir_};
+    if (hasCustomSun) {
+        envRotation_ = 0.0f;
+    }
+
     std::array<std::vector<float>, 6> hdrFaces{};
 #if !defined(__EMSCRIPTEN__)
     core::ThreadPool::Instance().ParallelFor(0, 6, [&](size_t face) {
         hdrFaces[face] =
-            GenerateProceduralHdrCubemapFace(static_cast<uint32_t>(face), kEnvCubemapSize, preset, currentLightDir_);
+            GenerateProceduralHdrCubemapFace(static_cast<uint32_t>(face), kEnvCubemapSize, preset, envSunDir);
     });
 #else
     for (uint32_t face{0}; face < 6; ++face) {
-        hdrFaces[face] = GenerateProceduralHdrCubemapFace(face, kEnvCubemapSize, preset, currentLightDir_);
+        hdrFaces[face] = GenerateProceduralHdrCubemapFace(face, kEnvCubemapSize, preset, envSunDir);
     }
 #endif
 

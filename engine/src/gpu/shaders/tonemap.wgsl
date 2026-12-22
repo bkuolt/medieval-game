@@ -214,14 +214,16 @@ fn fs_tonemap(in : VsOut) -> @location(0) vec4<f32> {
         let vDistSq = dot(cPos, cPos);
         let vDir = select(vec3<f32>(0.0, 0.0, 1.0), -cPos * inverseSqrt(vDistSq), vDistSq > 1e-10);
 
-        let fresnel = pow(clamp(1.0 - max(dot(vNorm, vDir), 0.0), 0.0, 1.0), 3.2);
-        if (fresnel > 0.06) {
+        let fresnelBase = pow(clamp(1.0 - max(dot(vNorm, vDir), 0.0), 0.0, 1.0), 3.0);
+        let upwardBoost = smoothstep(0.35, 0.92, vNorm.y) * 0.35;
+        let fresnel = clamp(fresnelBase + upwardBoost * (0.25 + fresnelBase * 0.75), 0.0, 1.0);
+        if (fresnel > 0.05) {
             let rawRefl = reflect(-vDir, vNorm);
             let reflLenSq = dot(rawRefl, rawRefl);
             let reflDir = select(vec3<f32>(0.0, 1.0, 0.0), rawRefl * inverseSqrt(reflLenSq), reflLenSq > 1e-10);
-            let maxDist = clamp(fxUbo.ssrParams.z, 2.0, 40.0);
-            let thickness = clamp(fxUbo.ssrParams.w, 0.05, 1.5);
-            let kSteps = 14;
+            let maxDist = clamp(fxUbo.ssrParams.z, 2.0, 48.0);
+            let thickness = clamp(fxUbo.ssrParams.w, 0.05, 1.8);
+            let kSteps = 24;
             let stepLen = maxDist / f32(kSteps);
             var hitFound = false;
             var hitUv = vec2<f32>(0.0);
@@ -242,7 +244,8 @@ fn fs_tonemap(in : VsOut) -> @location(0) vec4<f32> {
                 }
                 let sceneZ = loadLinearDepth(rUv);
                 let rayZ = -rayPos.z;
-                if (rayZ > sceneZ + 0.02 && rayZ < sceneZ + thickness * (1.0 + sceneZ * 0.08)) {
+                let dynThick = thickness * (1.0 + sceneZ * 0.09 + f32(s) * 0.03);
+                if (rayZ > sceneZ + 0.02 && rayZ < sceneZ + dynThick) {
                     hitUv = rUv;
                     // 3-step binary refinement around hit span
                     var aPos = cPos + reflDir * (f32(s - 1) * stepLen);
@@ -311,23 +314,42 @@ fn fs_tonemap(in : VsOut) -> @location(0) vec4<f32> {
 
     if (ubo.lensFlareEnabled == 1u && sunVis > 0.01) {
         let sunUV = ubo.sunScreenPos.xy;
-        let aspect = ubo.sunScreenPos.w;
-        let delta = sunUV - uv;
-        let aspectDelta = vec2<f32>(delta.x * aspect, delta.y);
-        let distSun = length(aspectDelta);
-        let starburst = exp(-distSun * 11.0) * 0.65;
-        let dirFromCenter = vec2<f32>(0.5) - sunUV;
-        var ghosts = vec3<f32>(0.0);
-        for (var i = 1; i <= 4; i = i + 1) {
-            let fi = f32(i);
-            let ghostPos = sunUV + dirFromCenter * (fi * 0.45);
-            let gDelta = vec2<f32>((ghostPos.x - uv.x) * aspect, ghostPos.y - uv.y);
-            let gDist = length(gDelta);
-            let gMask = smoothstep(0.14 / (fi * 0.45 + 0.5), 0.0, gDist);
-            let chromaCol = vec3<f32>(0.9 - fi * 0.12, 0.65 + fi * 0.06, 0.45 + fi * 0.14);
-            ghosts += chromaCol * pow(gMask, 3.0) * (0.3 / fi);
+        // 5-tap depth-based sky occlusion check so cliffs, palms, and arches realistically occlude flares
+        var skyVis = 0.0;
+        let occOffsets = array<vec2<f32>, 5>(
+            vec2<f32>(0.0, 0.0),
+            vec2<f32>(0.012, 0.0),
+            vec2<f32>(-0.012, 0.0),
+            vec2<f32>(0.0, 0.016),
+            vec2<f32>(0.0, -0.016)
+        );
+        for (var k = 0; k < 5; k = k + 1) {
+            let tapUv = clamp(sunUV + occOffsets[k], vec2<f32>(0.001), vec2<f32>(0.999));
+            skyVis += select(0.0, 0.2, loadLinearDepth(tapUv) > 500000.0);
         }
-        hdrColor += (vec3<f32>(1.0, 0.86, 0.68) * starburst + ghosts) * sunVis * ubo.flareParams.x;
+        if (skyVis > 0.01) {
+            let aspect = ubo.sunScreenPos.w;
+            let delta = sunUV - uv;
+            let aspectDelta = vec2<f32>(delta.x * aspect, delta.y);
+            let distSun = length(aspectDelta);
+            let starburst = exp(-distSun * 11.0) * 0.65;
+            // Anamorphic horizontal cyan/gold streak
+            let anamorphicMask = exp(-abs(delta.y) * 52.0) * exp(-abs(delta.x) * 3.2);
+            let anamorphicColor = mix(vec3<f32>(0.45, 0.88, 1.0), vec3<f32>(1.0, 0.88, 0.62), exp(-abs(delta.x) * 8.0));
+            let dirFromCenter = vec2<f32>(0.5) - sunUV;
+            var ghosts = vec3<f32>(0.0);
+            for (var i = 1; i <= 4; i = i + 1) {
+                let fi = f32(i);
+                let ghostPos = sunUV + dirFromCenter * (fi * 0.45);
+                let gDelta = vec2<f32>((ghostPos.x - uv.x) * aspect, ghostPos.y - uv.y);
+                let gDist = length(gDelta);
+                let gMask = smoothstep(0.14 / (fi * 0.45 + 0.5), 0.0, gDist);
+                let chromaCol = vec3<f32>(0.9 - fi * 0.12, 0.65 + fi * 0.06, 0.45 + fi * 0.14);
+                ghosts += chromaCol * pow(gMask, 3.0) * (0.3 / fi);
+            }
+            let flareSum = vec3<f32>(1.0, 0.86, 0.68) * starburst + anamorphicColor * anamorphicMask * 0.48 + ghosts;
+            hdrColor += flareSum * sunVis * skyVis * ubo.flareParams.x;
+        }
     }
 
     // 6. Active Exposure (manual or smoothed GPU Auto-Exposure) & Tone Mapping

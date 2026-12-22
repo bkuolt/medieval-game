@@ -170,7 +170,26 @@ def main():
     save_wav("ui_confirm.wav", tone_burst(0.14, 920.0, 24.0), SR_SFX)
     save_wav("ui_back.wav", tone_burst(0.14, 420.0, 24.0), SR_SFX)
 
-    print(f"Generated 26 racer WAV files in {OUT_DIR}")
+    # New v0.2/v0.3 loops & SFX: rain_loop, slipstream_loop, car_bump, landing_thud
+    t = np.linspace(0.0, 2.5, int(SR_LOOP * 2.5), endpoint=False)
+    rain_n = rng.normal(0.0, 0.55, len(t))
+    rain = moving_avg(rain_n, 4) * 0.65 + (rain_n - moving_avg(rain_n, 18)) * 0.35
+    save_wav("rain_loop.wav", crossfade_loop(rain, int(SR_LOOP * 0.08)), SR_LOOP)
+
+    t = np.linspace(0.0, 1.5, int(SR_LOOP * 1.5), endpoint=False)
+    slip_n = moving_avg(rng.normal(0.0, 0.45, len(t)), 8)
+    slip = slip_n * 0.75 + 0.25 * np.sin(2 * np.pi * 340.0 * t + 2.0 * np.sin(2 * np.pi * 5.0 * t))
+    save_wav("slipstream_loop.wav", crossfade_loop(slip, int(SR_LOOP * 0.06)), SR_LOOP)
+
+    t = np.linspace(0.0, 0.22, int(SR_SFX * 0.22), endpoint=False)
+    bump = (np.sin(2 * np.pi * 135.0 * np.exp(-12.0 * t) * t) + 0.50 * rng.normal(0.0, 0.5, len(t))) * np.exp(-16.0 * t)
+    save_wav("car_bump.wav", bump, SR_SFX)
+
+    t = np.linspace(0.0, 0.32, int(SR_SFX * 0.32), endpoint=False)
+    thud = (np.sin(2 * np.pi * 72.0 * np.exp(-8.0 * t) * t) + 0.35 * moving_avg(rng.normal(0.0, 0.5, len(t)), 6)) * np.exp(-11.0 * t)
+    save_wav("landing_thud.wav", thud, SR_SFX)
+
+    print(f"Generated 30 racer WAV files in {OUT_DIR}")
 
 
 if __name__ == "__main__":

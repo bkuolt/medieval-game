@@ -5,6 +5,7 @@
  */
 #include "render/TrackMeshBuilder.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace racer::render {
@@ -145,11 +146,16 @@ void EmitBarrierSide(TrackChunkGeometry& chunk, const std::vector<sim::TrackSamp
     std::vector<sim::TrackSample> tmpSamples = samples;
 
     if (type == sim::BarrierType::ConcreteCyanWhite || type == sim::BarrierType::ConcreteWithRail) {
-        // NJ Concrete Barrier profile: 0.42 m base, 0.92 m tall, angled lower toe
-        // Built per-sample using each sample's width/2
+        // High-poly 7-point chamfered NJ Concrete Barrier profile: 0.44 m base, 0.92 m tall,
+        // angled toe + beveled top shoulders for crisp comic-PBR rim highlights
         std::vector<ProfileNode> unitProf{
-            {0.0f, -0.04f, 0.0f, 0.72f},        {0.09f * sign, 0.24f, 0.25f, 0.88f}, {0.14f * sign, 0.92f, 0.55f, 1.0f},
-            {0.34f * sign, 0.92f, 0.75f, 1.0f}, {0.42f * sign, -0.04f, 1.0f, 0.78f},
+            {0.0f, -0.04f, 0.0f, 0.72f},
+            {0.08f * sign, 0.22f, 0.18f, 0.86f},
+            {0.13f * sign, 0.86f, 0.44f, 0.98f},
+            {0.17f * sign, 0.92f, 0.56f, 1.0f},
+            {0.31f * sign, 0.92f, 0.72f, 1.0f},
+            {0.35f * sign, 0.86f, 0.82f, 0.96f},
+            {0.44f * sign, -0.04f, 1.0f, 0.78f},
         };
         if (!isRightSide) {
             std::reverse(unitProf.begin(), unitProf.end());
@@ -195,7 +201,7 @@ std::vector<TrackChunkGeometry> TrackMeshBuilder::Build(const sim::TrackSpline& 
     const float totalLen{track.GetTotalLength()};
     const int numChunks{std::max(1, static_cast<int>(std::ceil(totalLen / kChunkLengthM)))};
     const float chunkLen{totalLen / static_cast<float>(numChunks)};
-    constexpr float kStepM{2.0f};
+    constexpr float kStepM{1.0f};
 
     chunks.reserve(static_cast<size_t>(numChunks));
 
@@ -218,10 +224,10 @@ std::vector<TrackChunkGeometry> TrackMeshBuilder::Build(const sim::TrackSpline& 
 
         TrackChunkGeometry chunk{};
 
-        // 1. Main asphalt deck (5 lateral subdivisions across width for smooth banking & curvature)
+        // 1. Main asphalt deck (10 lateral subdivisions across width for smooth banking & curvature)
         // Build via custom vertex rows because width(s) varies slightly per sample
         {
-            constexpr int kRoadCols{5};
+            constexpr int kRoadCols{10};
             const uint32_t baseVertex{static_cast<uint32_t>(chunk.vertices.size())};
             for (size_t ri{0}; ri < ringSamples.size(); ++ri) {
                 const auto& smp{ringSamples[ri]};
@@ -316,35 +322,46 @@ std::vector<TrackChunkGeometry> TrackMeshBuilder::Build(const sim::TrackSpline& 
                     ++segEnd;
                 }
                 const uint32_t baseVertex{static_cast<uint32_t>(chunk.vertices.size())};
+                // 5-point rounded 3D curb profile for smooth comic-PBR highlights
+                static constexpr std::array<std::array<float, 4>, 5> kCurbPts{{
+                    {-0.68f, 0.004f, 0.00f, 0.88f},
+                    {-0.48f, 0.046f, 0.28f, 0.96f},
+                    {-0.22f, 0.068f, 0.54f, 1.00f},
+                    {-0.02f, 0.052f, 0.78f, 0.94f},
+                    {0.16f, 0.002f, 1.00f, 0.82f},
+                }};
                 for (size_t ri{segStart}; ri < segEnd; ++ri) {
                     const auto& smp{ringSamples[ri]};
                     const float edge{smp.width * 0.5f};
-                    const glm::vec3 pInner{smp.pos + smp.right * ((edge - 0.65f) * sign) + smp.up * 0.005f};
-                    const glm::vec3 pMid{smp.pos + smp.right * ((edge - 0.15f) * sign) + smp.up * 0.065f};
-                    const glm::vec3 pOuter{smp.pos + smp.right * ((edge + 0.16f) * sign) + smp.up * 0.002f};
-                    chunk.bounds.Expand(pInner);
-                    chunk.bounds.Expand(pMid);
-                    chunk.bounds.Expand(pOuter);
-                    if (rightSide) {
+                    for (size_t pi{0}; pi < kCurbPts.size(); ++pi) {
+                        const size_t idx{rightSide ? pi : (kCurbPts.size() - 1u - pi)};
+                        const auto& cp{kCurbPts[idx]};
+                        const glm::vec3 p{smp.pos + smp.right * ((edge + cp[0]) * sign) + smp.up * cp[1]};
+                        chunk.bounds.Expand(p);
+                        // Compute smooth rounded normal along curb cross-section
+                        const size_t idxPrev{(idx > 0u) ? (idx - 1u) : 0u};
+                        const size_t idxNext{(idx + 1u < kCurbPts.size()) ? (idx + 1u) : (kCurbPts.size() - 1u)};
+                        const float dLat{(kCurbPts[idxNext][0] - kCurbPts[idxPrev][0]) * sign};
+                        const float dH{kCurbPts[idxNext][1] - kCurbPts[idxPrev][1]};
+                        const glm::vec3 slopeVec{smp.right * dLat + smp.up * dH};
+                        glm::vec3 nrm{smp.up};
+                        if (glm::length(slopeVec) > 1e-5f) {
+                            nrm = glm::normalize(glm::cross(smp.tangent, slopeVec));
+                            if (glm::dot(nrm, smp.up) < 0.0f) {
+                                nrm = -nrm;
+                            }
+                        }
                         chunk.vertices.push_back(
-                            {pInner, smp.up, {0.0f, ringS[ri]}, {1.0f, smp.curvature, sign, 0.90f}});
-                        chunk.vertices.push_back({pMid, smp.up, {0.5f, ringS[ri]}, {1.0f, smp.curvature, sign, 1.0f}});
-                        chunk.vertices.push_back(
-                            {pOuter, smp.up, {1.0f, ringS[ri]}, {1.0f, smp.curvature, sign, 0.82f}});
-                    } else {
-                        chunk.vertices.push_back(
-                            {pOuter, smp.up, {1.0f, ringS[ri]}, {1.0f, smp.curvature, sign, 0.82f}});
-                        chunk.vertices.push_back({pMid, smp.up, {0.5f, ringS[ri]}, {1.0f, smp.curvature, sign, 1.0f}});
-                        chunk.vertices.push_back(
-                            {pInner, smp.up, {0.0f, ringS[ri]}, {1.0f, smp.curvature, sign, 0.90f}});
+                            {p, nrm, {cp[2], ringS[ri]}, {1.0f, smp.curvature, sign, cp[3]}});
                     }
                 }
                 const size_t nRows{segEnd - segStart};
+                constexpr uint32_t kCurbStride{5u};
                 for (size_t ri{0}; ri + 1 < nRows; ++ri) {
-                    for (uint32_t c{0}; c < 2u; ++c) {
-                        const uint32_t i00{baseVertex + static_cast<uint32_t>(ri * 3u + c)};
+                    for (uint32_t c{0}; c < kCurbStride - 1u; ++c) {
+                        const uint32_t i00{baseVertex + static_cast<uint32_t>(ri * kCurbStride + c)};
                         const uint32_t i10{i00 + 1u};
-                        const uint32_t i01{i00 + 3u};
+                        const uint32_t i01{i00 + kCurbStride};
                         const uint32_t i11{i01 + 1u};
                         chunk.indices.push_back(i00);
                         chunk.indices.push_back(i10);

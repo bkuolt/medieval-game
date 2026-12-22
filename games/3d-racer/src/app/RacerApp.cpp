@@ -1,15 +1,17 @@
 /**
  * @file RacerApp.cpp
- * @brief Complete v0.1 Coral Coast Loop runtime: staged loading, 120 Hz fixed-timestep sim,
- *        TrackPass, BeachTerrainPass, OceanPass, SkidmarkPass, RacerVfx, MinimapPass, RacerHud & RacerAudio.
+ * @brief Complete Neon-Masterplan 3D Arcade Racer runtime: Multi-Biome (Beach/Alpine/Canyon), 3 Car Classes,
+ *        5 AI Rivals, Ghost, Dual GPU Particle Systems (16k Additive + 6k Alpha), 3-Cascade CSM, SSR, AgX,
+ *        WarmCinema, F6/F7/V/H live modes, and --rt opt-in.
  */
 #include "app/RacerApp.hpp"
 #include "core/Log.hpp"
 #include "core/MemoryTracker.hpp"
 #include "core/Vfs.hpp"
 #include "engine/InputBackend.hpp"
+#include "gpu/Context.hpp"
 #include "gpu/ShaderManager.hpp"
-#include "render/BeachTerrainHeight.hpp"
+#include "render/BiomeTerrainHeight.hpp"
 #include "render/RacerPaths.hpp"
 #include "sim/ConfigLoader.hpp"
 #include <SDL2/SDL.h>
@@ -40,6 +42,11 @@ std::filesystem::path ResolveEngineShaderDirectory() {
     return fs::path{"engine/src/gpu/shaders"};
 }
 
+std::string CarPrefabStemFromModelPath(const std::string& modelPath) {
+    const std::string stem{std::filesystem::path{modelPath}.stem().string()};
+    return stem.empty() ? std::string{"coupe"} : stem;
+}
+
 } // namespace
 
 RacerApp::RacerApp() = default;
@@ -50,46 +57,106 @@ RacerApp::~RacerApp() {
 
 void RacerApp::ApplyTrackLightingPreset(const sim::TrackThemeDef& theme) {
     skybox_.SetForceProcedural(true);
-    skybox_.SetProceduralStyle(theme.skyZenith, theme.skyHorizon, theme.cloudCoverage);
+    const bool isNight{timeMode_ == TimeOfDayMode::NightNeon};
+    const bool isSunset{timeMode_ == TimeOfDayMode::GoldenSunset};
 
-    SetSunAzimuthElevation(glm::radians(theme.sunAzimuthDeg), glm::radians(theme.sunElevationDeg));
-    SetShadowFocusRadius(85.0f);
+    glm::vec3 zenith{theme.skyZenith};
+    glm::vec3 horizon{theme.skyHorizon};
+    glm::vec3 fogCol{theme.fogColor};
+    float clouds{isRain_ ? std::min(0.92f, theme.cloudCoverage + 0.42f) : theme.cloudCoverage};
+    float sunAzDeg{theme.sunAzimuthDeg};
+    float sunElDeg{theme.sunElevationDeg};
+    bgl::gpu::EnvironmentPreset envPreset{bgl::gpu::EnvironmentPreset::MediterraneanCourtyard};
 
-    pipelineManager_.SetToneMapOperator(bgl::gpu::ToneMapOperator::ACES);
-    pipelineManager_.SetExposure(0.92f);
+    if (isSunset) {
+        zenith = {0.14f, 0.16f, 0.44f};
+        horizon = {0.98f, 0.56f, 0.28f};
+        fogCol = {0.92f, 0.58f, 0.36f};
+        sunElDeg = 9.5f;
+        envPreset = bgl::gpu::EnvironmentPreset::SunsetStudio;
+    } else if (isNight) {
+        zenith = {0.02f, 0.04f, 0.12f};
+        horizon = {0.07f, 0.12f, 0.26f};
+        fogCol = {0.06f, 0.10f, 0.20f};
+        sunElDeg = 18.0f;
+        envPreset = bgl::gpu::EnvironmentPreset::NightNeon;
+    }
+
+    if (isRain_) {
+        zenith *= 0.58f;
+        horizon = glm::mix(horizon, glm::vec3{0.44f, 0.50f, 0.58f}, 0.55f);
+        fogCol = glm::mix(fogCol, glm::vec3{0.42f, 0.48f, 0.56f}, 0.55f);
+    }
+
+    skybox_.SetProceduralStyle(zenith, horizon, clouds);
+
+    // NightNeon requires SetTimeOfDay(23.0f) FIRST so solarElevation_ < 0, then moon azimuth & synchronized IBL!
+    if (isNight) {
+        SetTimeOfDay(23.0f);
+        SetSunAzimuthElevation(glm::radians(sunAzDeg), glm::radians(sunElDeg));
+    } else {
+        SetSunAzimuthElevation(glm::radians(sunAzDeg), glm::radians(sunElDeg));
+    }
+    const glm::vec3 sunDir{GetSunDirection()};
+    skybox_.SetRotation(0.0f);
+    pipelineManager_.SetEnvironmentPreset(envPreset, masterScene_.get(), &sunDir);
+    if (theme.hasOcean) {
+        oceanPass_.SetEnvironmentCubemap(pipelineManager_.GetEnvironmentCubemapView(),
+                                         pipelineManager_.GetDefaultSampler());
+    }
+
+    // 3-Cascade CSM (28 m / 105 m / 360 m) + per-frame car-forward focus region
+    SetShadowFocusRadius(0.0f);
+    pipelineManager_.GetShadowPass().SetCascadeSplits({28.0f, 105.0f, 360.0f}, true);
+
+    pipelineManager_.SetToneMapOperator(bgl::gpu::ToneMapOperator::AgX);
+    pipelineManager_.SetExposure(isNight ? 0.90f : (isSunset ? 0.88f : 0.86f));
+    pipelineManager_.SetWeatherMode(isRain_ ? bgl::gpu::WeatherMode::Rain : bgl::gpu::WeatherMode::None);
+    pipelineManager_.SetWeatherIntensity(isRain_ ? 0.88f : 0.0f);
+
     pipelineManager_.SetHorizonFog({
-        .color = theme.fogColor,
-        .startDistance = theme.fogStartM,
-        .density = theme.fogDensity,
+        .color = fogCol,
+        .startDistance = isRain_ ? (theme.fogStartM * 0.65f) : theme.fogStartM,
+        .density = isRain_ ? (theme.fogDensity * 1.45f) : theme.fogDensity,
         .maxBlend = theme.fogMaxBlend,
-        .heightFadeTop = 28.0f,
-        .heightFadeEnabled = false,
+        .heightFadeTop = 36.0f,
+        .heightFadeEnabled = (theme.biome != "canyon"),
     });
     pipelineManager_.SetStyleConfig({
-        .daytimeEmissiveScale = 1.0f,
-        .rimLightStrength = 0.20f,
-        .foliageWindScale = 4.5f,
-        .shadowFillBoost = 0.14f,
+        .daytimeEmissiveScale = isNight ? 1.55f : 1.0f,
+        .rimLightStrength = 0.34f,
+        .foliageWindScale = isRain_ ? 7.5f : 4.5f,
+        .shadowFillBoost = isNight ? 0.06f : 0.12f,
     });
 
     auto& pp{pipelineManager_.GetPostProcessPass()};
-    pp.SetSsrEnabled(false);
+    pp.SetFxaaEnabled(true);
+    pp.SetSsrEnabled(true);
+    pp.SetSsrIntensity(isRain_ ? 0.68f : 0.48f);
+    pp.SetColorGradingPreset(bgl::gpu::ColorGradingPreset::WarmCinema);
     pp.SetFilmGrainIntensity(0.0f);
     pp.SetChromaticAberration(0.0f);
     pp.SetVignetteIntensity(0.06f);
     pp.SetBloomEnabled(true);
-    pp.SetBloomThreshold(1.10f);
-    pp.SetBloomIntensity(0.45f);
+    pp.SetBloomThreshold(0.88f);
+    pp.SetBloomSoftKnee(0.82f);
+    pp.SetBloomScatter(1.95f);
+    pp.SetBloomIntensity(0.58f);
     pp.SetSsaoEnabled(true);
-    pp.SetSsaoIntensity(0.45f);
-    pp.SetLensFlareEnabled(true);
+    pp.SetSsaoIntensity(0.62f);
+    pp.SetSsaoRadius(0.028f);
+    pp.SetLensFlareEnabled(!isNight && !isRain_);
     pp.SetLensFlareIntensity(0.28f);
-    pp.SetGodRaysEnabled(true);
-    pp.SetGodRaysIntensity(0.20f);
+    pp.SetGodRaysEnabled(!isNight && !isRain_);
+    pp.SetGodRaysIntensity(isSunset ? 0.42f : 0.30f);
+
+    world_.SetWetWeather(isRain_);
 }
 
 bgl::core::Result<void> RacerApp::Initialize(const RacerAppConfig& config) {
     appConfig_ = config;
+    timeMode_ = config.initialTimeMode;
+    isRain_ = config.initialRain;
     bgl::gpu::ShaderManager::Instance().SetShaderDirectory(ResolveEngineShaderDirectory());
 
     const std::string gameRoot{render::ResolveGamePath(".")};
@@ -107,9 +174,11 @@ bgl::core::Result<void> RacerApp::Initialize(const RacerAppConfig& config) {
         return std::unexpected("Track config error: " + trackDefRes.error());
     }
 
+    world_.SetGhostDirectory(render::ResolveGamePath("data/ghosts"));
     if (auto worldRes{world_.Initialize(*carCfgRes, *trackDefRes, 3)}; !worldRes) {
         return std::unexpected("RaceWorld init error: " + worldRes.error());
     }
+    world_.SetWetWeather(isRain_);
 
     inputRouter_.LoadConfig(render::ResolveGamePath("data/controls.json"));
     saveManager_ = SaveManager{render::ResolveGamePath("data/records.json")};
@@ -120,7 +189,7 @@ bgl::core::Result<void> RacerApp::Initialize(const RacerAppConfig& config) {
     coreCfg.width = config.width;
     coreCfg.height = config.height;
     coreCfg.sampleCount = 4;
-    coreCfg.windowTitle = "3D Arcade Racer — Coral Coast Loop";
+    coreCfg.windowTitle = "3D Arcade Racer — " + trackDefRes->name;
     coreCfg.backend = config.backend;
     coreCfg.headless = config.headless;
     coreCfg.enableValidation = config.enableValidation;
@@ -142,6 +211,19 @@ bgl::core::Result<void> RacerApp::Initialize(const RacerAppConfig& config) {
                 }
             },
         .onSaveCarConfig = [this](const sim::CarConfig& cfg) { return SaveCarConfigToDisk(cfg); },
+        .onSelectTrack = [this](const std::string& path) { SwitchTrack(path); },
+        .onSelectCar = [this](const std::string& path) { SwitchCar(path); },
+        .onCycleTimeOfDay =
+            [this]() {
+                timeMode_ = static_cast<TimeOfDayMode>((static_cast<uint8_t>(timeMode_) + 1u) % 3u);
+                ApplyTrackLightingPreset(world_.GetTrackDef().theme);
+            },
+        .onToggleWeather =
+            [this]() {
+                isRain_ = !isRain_;
+                ApplyTrackLightingPreset(world_.GetTrackDef().theme);
+            },
+        .onToggleGhost = [this]() { world_.SetGhostEnabled(!world_.IsGhostEnabled()); },
     };
     if (auto hudRes{hud_.Initialize(gpuContext_.GetDevicePtr(), gpuContext_.GetPreferredFormat(), world_.GetCarConfig(),
                                     std::move(hudCb))};
@@ -151,19 +233,57 @@ bgl::core::Result<void> RacerApp::Initialize(const RacerAppConfig& config) {
 
     loadStage_ = LoadStage::TrackMesh;
     if (appConfig_.headless) {
-        // Headless runs finish all loading stages synchronously so frame 1 is fully rendered
         while (loadStage_ != LoadStage::Done) {
             if (auto r{StepLoadingStage()}; !r) {
                 return r;
             }
         }
     } else {
-        hud_.ShowLoading("CORAL COAST LOOP", "Building procedural track...", 0.08f);
+        hud_.ShowLoading(world_.GetTrackDef().name, "Building high-poly track...", 0.08f);
     }
 
-    BGL_LOG_INFO("3d_racer initialized (track='{}', length={:.1f} m, controls=Arrows/WASD+Gamepad).",
-                 world_.GetTrackDef().name, world_.GetTrack().GetTotalLength());
+    BGL_LOG_INFO("3d_racer initialized (track='{}', car='{}', biome='{}', length={:.1f} m).",
+                 world_.GetTrackDef().name, world_.GetCarConfig().name, world_.GetTrackDef().theme.biome,
+                 world_.GetTrack().GetTotalLength());
     return {};
+}
+
+void RacerApp::SpawnAllVehicles() {
+    // Load all 3 car class prefabs
+    for (const auto& [id, rel] : std::array<std::pair<std::string_view, std::string_view>, 3>{{
+             {"coupe", "assets/models/car/coupe.glb"},
+             {"apex_s", "assets/models/car/apex_s.glb"},
+             {"phantom_r", "assets/models/car/phantom_r.glb"},
+         }}) {
+        if (!prefabs_->HasPrefab(id)) {
+            if (auto r{prefabs_->LoadPrefab(id, rel)}; !r) {
+                BGL_LOG_WARN("Car prefab '{}' failed to load: {}", id, r.error());
+            }
+        }
+    }
+
+    const std::string playerStem{CarPrefabStemFromModelPath(world_.GetCarConfig().model)};
+    if (auto spawnRes{prefabs_->SpawnPlayerCar(playerStem, *masterScene_)}) {
+        carRig_ = std::move(*spawnRes);
+    } else if (auto fallbackRes{prefabs_->SpawnPlayerCar("coupe", *masterScene_)}) {
+        carRig_ = std::move(*fallbackRes);
+    }
+
+    const auto& rivals{world_.GetRivals()};
+    for (size_t i{0}; i < rivals.size(); ++i) {
+        const std::string rStem{CarPrefabStemFromModelPath(rivals[i].profile.model)};
+        const bool attachSpot{i < 2u}; // Respect 32-light Forward+ budget: max 1 spot for 2 closest rivals
+        if (auto rRes{prefabs_->SpawnRivalCar(rStem, *masterScene_, rivals[i].profile.tint, attachSpot)}) {
+            rivalRigs_[i] = std::move(*rRes);
+        }
+    }
+
+    if (auto gRes{prefabs_->SpawnGhostCar(playerStem, *masterScene_)}) {
+        ghostRig_ = std::move(*gRes);
+        if (ghostRig_.wrapperRoot) {
+            ghostRig_.wrapperRoot->visible = false;
+        }
+    }
 }
 
 bgl::core::Result<void> RacerApp::StepLoadingStage() {
@@ -180,41 +300,36 @@ bgl::core::Result<void> RacerApp::StepLoadingStage() {
             !mmRes) {
             BGL_LOG_WARN("MinimapPass disabled: {}", mmRes.error());
         }
-        hud_.UpdateLoading(0.26f, "Sculpting beach, cliffs & ocean...");
+        hud_.UpdateLoading(0.26f, "Sculpting biome terrain & ocean...");
         loadStage_ = LoadStage::TerrainAndOcean;
         break;
     }
     case LoadStage::TerrainAndOcean: {
-        const float oceanY{world_.GetTrackDef().theme.oceanLevelY};
+        const auto& theme{world_.GetTrackDef().theme};
         if (auto btRes{terrainPass_.Initialize(gpuContext_.GetDevicePtr(),
                                                pipelineManager_.GetSceneGlobalsBindGroupLayout(),
-                                               gpuContext_.GetSampleCount(), world_.GetTrack(), oceanY)};
+                                               gpuContext_.GetSampleCount(), world_.GetTrack(), theme.oceanLevelY,
+                                               theme.biome)};
             !btRes) {
             return std::unexpected("BeachTerrainPass init error: " + btRes.error());
         }
-        if (world_.GetTrackDef().theme.hasOcean) {
+        if (theme.hasOcean) {
             if (auto ocRes{oceanPass_.Initialize(gpuContext_.GetDevicePtr(), gpuContext_.GetSampleCount(),
-                                                 world_.GetTrack(), oceanY)};
+                                                 world_.GetTrack(), theme.oceanLevelY, theme.biome)};
                 !ocRes) {
                 return std::unexpected("OceanPass init error: " + ocRes.error());
             }
             oceanPass_.SetEnvironmentCubemap(pipelineManager_.GetEnvironmentCubemapView(),
                                              pipelineManager_.GetDefaultSampler());
         }
-        hud_.UpdateLoading(0.52f, "Placing palms, lighthouse & beach props...");
+        hud_.UpdateLoading(0.52f, "Spawning vehicles, rivals & scenery...");
         loadStage_ = LoadStage::SceneryProps;
         break;
     }
     case LoadStage::SceneryProps: {
-        if (auto carLoad{prefabs_->LoadPrefab("coupe", "assets/models/car/coupe.glb")}; !carLoad) {
-            BGL_LOG_WARN("coupe.glb not loaded ({}); continuing without car mesh.", carLoad.error());
-        } else if (auto spawnRes{prefabs_->SpawnPlayerCar("coupe", *masterScene_)}; !spawnRes) {
-            BGL_LOG_WARN("SpawnPlayerCar failed: {}", spawnRes.error());
-        } else {
-            carRig_ = std::move(*spawnRes);
-        }
-        prefabs_->PopulateTrackScenery(world_.GetTrackDef(), world_.GetTrack(), *masterScene_);
-        hud_.UpdateLoading(0.76f, "Initializing VFX, skidmarks & audio...");
+        SpawnAllVehicles();
+        prefabs_->PopulateTrackScenery(world_.GetTrackDef(), world_.GetTrack(), *masterScene_, &sceneryAnims_);
+        hud_.UpdateLoading(0.76f, "Initializing GPU particles, skidmarks & audio...");
         loadStage_ = LoadStage::AudioAndVfx;
         break;
     }
@@ -222,30 +337,42 @@ bgl::core::Result<void> RacerApp::StepLoadingStage() {
         if (auto skRes{skidmarkPass_.Initialize(gpuContext_.GetDevicePtr(), gpuContext_.GetSampleCount())}; !skRes) {
             BGL_LOG_WARN("SkidmarkPass disabled: {}", skRes.error());
         }
+        // 16k Additive GPU Streaks + 6k Alpha-Blend GPU Smoke Clouds
+        if (auto gpRes{GetGpuParticleSystem().Initialize(gpuContext_.GetDevicePtr(), bgl::gpu::Context::GetHdrFormat(),
+                                                         gpuContext_.GetSampleCount(), 16384u, true)};
+            !gpRes) {
+            BGL_LOG_WARN("Additive GpuParticleSystem disabled: {}", gpRes.error());
+        }
+        if (auto spRes{gpuSmokeParticles_.Initialize(gpuContext_.GetDevicePtr(), bgl::gpu::Context::GetHdrFormat(),
+                                                     gpuContext_.GetSampleCount(), 6144u, false)};
+            !spRes) {
+            BGL_LOG_WARN("Smoke GpuParticleSystem disabled: {}", spRes.error());
+        }
         vfx_.Initialize();
         if (!appConfig_.headless) {
             (void)audio_.Initialize(soundEngine_, render::ResolveGamePath("assets/audio"));
         }
-        hud_.UpdateLoading(0.92f, "Activating Coral Coast scene...");
+        hud_.UpdateLoading(0.92f, "Activating race world...");
         loadStage_ = LoadStage::ActivateWorld;
         break;
     }
     case LoadStage::ActivateWorld: {
-        // Activate scene BEFORE SetQuadtreeBounds/SetClipPlanes per EngineCore contract
         ActivateScene(masterScene_, world_.GetTrackDef().id);
-        SetQuadtreeBounds({{-1500.0f, -50.0f, -1500.0f}, {1500.0f, 300.0f, 1500.0f}});
+        SetQuadtreeBounds({{-1500.0f, -80.0f, -1500.0f}, {1500.0f, 360.0f, 1500.0f}});
         RebuildSpatialIndex();
+        SetGpuCullerEnabled(true);
 
         showBoundingBoxes_ = false;
         showSelectionBoundingBox_ = false;
-        pipelineManager_.SetRayTracingEnabled(false);
+        pipelineManager_.SetRayTracingEnabled(appConfig_.enableRayTracing);
         GetCamera().SetClipPlanes(0.25f, 2500.0f, 0.25f);
         ApplyTrackLightingPreset(world_.GetTrackDef().theme);
 
         chaseCam_.Reset(world_.GetCarState(), world_.GetTrack());
-        SyncVisualCar(1.0f);
-        const float floorY{render::EvaluateCoastalTerrainHeight(world_.GetCarState().worldPos.x,
-                                                                world_.GetCarState().worldPos.z, world_.GetTrack())};
+        SyncVisualCars(1.0f);
+        const float floorY{render::EvaluateBiomeTerrainHeight(
+            world_.GetCarState().worldPos.x, world_.GetCarState().worldPos.z, world_.GetTrack(),
+            world_.GetTrackDef().theme.biome)};
         chaseCam_.Update(GetCamera(), world_.GetCarConfig().camera, world_.GetCarState(), world_.GetSessionState(),
                          world_.GetTrack(), {}, 0.016f, false, floorY);
         SyncCameraAndListener();
@@ -275,38 +402,58 @@ void RacerApp::ResetRaceSession() {
 void RacerApp::ReloadTrackAssets() {
     auto trkDef{sim::ConfigLoader::LoadTrackDef(resolvedTrackPath_)};
     if (!trkDef) {
-        BGL_LOG_WARN("Track hot-reload failed: {}", trkDef.error());
+        BGL_LOG_WARN("Track reload failed: {}", trkDef.error());
         return;
     }
     if (!world_.Initialize(world_.GetCarConfig(), *trkDef, 3)) {
         return;
     }
+    const auto& theme{world_.GetTrackDef().theme};
     (void)trackPass_.RebuildGeometry(world_.GetTrack(), world_.GetTrackDef().boostPads);
-    (void)terrainPass_.RebuildGeometry(world_.GetTrack(), world_.GetTrackDef().theme.oceanLevelY);
-    if (world_.GetTrackDef().theme.hasOcean) {
-        (void)oceanPass_.RebuildGeometry(world_.GetTrack(), world_.GetTrackDef().theme.oceanLevelY);
+    (void)terrainPass_.RebuildGeometry(world_.GetTrack(), theme.oceanLevelY, theme.biome);
+    if (theme.hasOcean) {
+        if (!oceanPass_.Initialize(gpuContext_.GetDevicePtr(), gpuContext_.GetSampleCount(), world_.GetTrack(),
+                                   theme.oceanLevelY, theme.biome)) {
+            BGL_LOG_WARN("OceanPass re-init failed");
+        }
     }
     (void)minimapPass_.RebuildGeometry(world_.GetTrack(), world_.GetTrackDef());
 
     masterScene_ = std::make_shared<bgl::scene::Scene>();
     prefabs_->ResetSceneRegistrations();
-    if (auto spawnRes{prefabs_->SpawnPlayerCar("coupe", *masterScene_)}) {
-        carRig_ = std::move(*spawnRes);
-    }
-    prefabs_->PopulateTrackScenery(world_.GetTrackDef(), world_.GetTrack(), *masterScene_);
+    SpawnAllVehicles();
+    prefabs_->PopulateTrackScenery(world_.GetTrackDef(), world_.GetTrack(), *masterScene_, &sceneryAnims_);
     ActivateScene(masterScene_, world_.GetTrackDef().id);
-    SetQuadtreeBounds({{-1500.0f, -50.0f, -1500.0f}, {1500.0f, 300.0f, 1500.0f}});
+    SetQuadtreeBounds({{-1500.0f, -80.0f, -1500.0f}, {1500.0f, 360.0f, 1500.0f}});
     RebuildSpatialIndex();
+    SetGpuCullerEnabled(true);
     GetCamera().SetClipPlanes(0.25f, 2500.0f, 0.25f);
-    ApplyTrackLightingPreset(world_.GetTrackDef().theme);
+    ApplyTrackLightingPreset(theme);
     ResetRaceSession();
-    BGL_LOG_INFO("Hot-reloaded track & coastal scenery.");
+    BGL_LOG_INFO("Reloaded track '{}' (biome='{}').", world_.GetTrackDef().name, theme.biome);
+}
+
+void RacerApp::SwitchTrack(const std::string& newTrackRelPath) {
+    resolvedTrackPath_ = render::ResolveGamePath(newTrackRelPath);
+    hotReload_.Watch(resolvedCarPath_, resolvedTrackPath_);
+    ReloadTrackAssets();
+}
+
+void RacerApp::SwitchCar(const std::string& newCarRelPath) {
+    resolvedCarPath_ = render::ResolveGamePath(newCarRelPath);
+    hotReload_.Watch(resolvedCarPath_, resolvedTrackPath_);
+    if (auto carCfg{sim::ConfigLoader::LoadCarConfig(resolvedCarPath_)}) {
+        hud_.SetCarConfig(*carCfg);
+        world_.UpdateCarConfig(*carCfg);
+        ReloadTrackAssets();
+    }
 }
 
 bool RacerApp::SaveCarConfigToDisk(const sim::CarConfig& cfg) {
     nlohmann::json j = {
         {"id", cfg.id},
         {"name", cfg.name},
+        {"model", cfg.model},
         {"physics",
          {
              {"topSpeedNormalKmh", cfg.physics.topSpeedNormalKmh},
@@ -423,6 +570,16 @@ void RacerApp::PumpEventsAndInput(float rawDt) {
                         world_.UpdateCarConfig(*carCfg);
                     }
                     ReloadTrackAssets();
+                } else if (ev.key.keysym.sym == SDLK_F6 && loadStage_ == LoadStage::Done) {
+                    timeMode_ = static_cast<TimeOfDayMode>((static_cast<uint8_t>(timeMode_) + 1u) % 3u);
+                    ApplyTrackLightingPreset(world_.GetTrackDef().theme);
+                } else if (ev.key.keysym.sym == SDLK_F7 && loadStage_ == LoadStage::Done) {
+                    isRain_ = !isRain_;
+                    ApplyTrackLightingPreset(world_.GetTrackDef().theme);
+                } else if (ev.key.keysym.sym == SDLK_v && loadStage_ == LoadStage::Done) {
+                    chaseCam_.CycleMode();
+                } else if (ev.key.keysym.sym == SDLK_h && loadStage_ == LoadStage::Done) {
+                    photoDofMode_ = !photoDofMode_;
                 }
             }
             break;
@@ -444,20 +601,103 @@ void RacerApp::PumpEventsAndInput(float rawDt) {
     }
 }
 
-void RacerApp::SyncVisualCar(float alpha) {
-    if (!carRig_.wrapperRoot || !masterScene_) {
+void RacerApp::SyncVisualCars(float alpha) {
+    if (!masterScene_) {
         return;
     }
-    const auto& prev{world_.GetPrevCarState()};
-    const auto& curr{world_.GetCarState()};
-    const glm::vec3 visPos{glm::mix(prev.worldPos, curr.worldPos, alpha)};
-    const glm::quat visRot{glm::slerp(prev.chassisRot, curr.chassisRot, alpha)};
-    std::array<float, 4> visWheels{};
-    for (size_t i{0}; i < 4; ++i) {
-        visWheels[i] = glm::mix(prev.wheelSpinRad[i], curr.wheelSpinRad[i], alpha);
+    const bool isNight{timeMode_ == TimeOfDayMode::NightNeon};
+
+    auto syncOne = [&](render::CarVisualRig& rig, const sim::ArcadeCarState& prev, const sim::ArcadeCarState& curr) {
+        if (!rig.wrapperRoot) {
+            return;
+        }
+        const glm::vec3 visPos{glm::mix(prev.worldPos, curr.worldPos, alpha)};
+        const glm::quat visGroundRot{glm::slerp(prev.groundRot, curr.groundRot, alpha)};
+        const float visHeave{glm::mix(prev.chassisHeaveM, curr.chassisHeaveM, alpha)};
+        const float visPitch{glm::mix(prev.chassisPitchRad, curr.chassisPitchRad, alpha)};
+        const float visRoll{glm::mix(prev.chassisRollRad, curr.chassisRollRad, alpha)};
+        std::array<float, 4> visSpin{};
+        std::array<float, 4> visSteer{};
+        std::array<float, 4> visOffY{};
+        std::array<float, 4> visCamber{};
+        for (size_t i{0}; i < 4u; ++i) {
+            visSpin[i] = glm::mix(prev.wheelSpinRad[i], curr.wheelSpinRad[i], alpha);
+            visSteer[i] = glm::mix(prev.wheelSteerRad[i], curr.wheelSteerRad[i], alpha);
+            visOffY[i] = glm::mix(prev.wheelOffsetY[i], curr.wheelOffsetY[i], alpha);
+            visCamber[i] = glm::mix(prev.wheelCamberRad[i], curr.wheelCamberRad[i], alpha);
+        }
+        prefabs_->SyncCarPose(*masterScene_, rig, visPos, visGroundRot, visHeave, visPitch, visRoll, visSpin, visSteer,
+                              visOffY, visCamber, curr.isBraking, isNight);
+    };
+
+    syncOne(carRig_, world_.GetPrevCarState(), world_.GetCarState());
+
+    const auto& rivals{world_.GetRivals()};
+    for (size_t i{0}; i < rivals.size(); ++i) {
+        syncOne(rivalRigs_[i], rivals[i].prevState, rivals[i].car.GetState());
     }
-    const float visSteer{glm::mix(prev.frontSteerVisualRad, curr.frontSteerVisualRad, alpha)};
-    prefabs_->SyncCarPose(*masterScene_, carRig_, visPos, visRot, visWheels, visSteer);
+
+    if (ghostRig_.wrapperRoot) {
+        const auto ghostPose{world_.GetCurrentGhostPose()};
+        if (ghostPose.has_value()) {
+            prefabs_->SyncGhostPose(*masterScene_, ghostRig_, ghostPose->pos, ghostPose->yawRad, ghostPose->pitchRad,
+                                    ghostPose->rollRad, true);
+        } else {
+            prefabs_->SyncGhostPose(*masterScene_, ghostRig_, glm::vec3{0.0f}, 0.0f, 0.0f, 0.0f, false);
+        }
+    }
+}
+
+void RacerApp::AnimateScenery(float dt) {
+    (void)dt;
+    if (!masterScene_) {
+        return;
+    }
+    const float t{elapsedTime_};
+
+    // Rotating Lighthouse SpotLight (0.75 rad/s)
+    if (sceneryAnims_.lighthouseSpotNode) {
+        const float ang{t * 0.75f};
+        sceneryAnims_.lighthouseSpotNode->rotation =
+            glm::angleAxis(ang, glm::vec3{0.0f, 1.0f, 0.0f}) *
+            glm::angleAxis(glm::radians(-10.0f), glm::vec3{1.0f, 0.0f, 0.0f});
+        sceneryAnims_.lighthouseSpotNode->UpdateLocalTransform();
+        sceneryAnims_.lighthouseSpotNode->UpdateTransforms(glm::mat4{1.0f});
+    }
+
+    // Bobbing sailboats / yachts / buoys on ocean swell
+    for (auto& op : sceneryAnims_.oceanProps) {
+        if (!op.node) continue;
+        const float bobY{std::sin(t * 1.45f + op.phase) * 0.22f};
+        const float roll{std::cos(t * 1.15f + op.phase) * 0.055f};
+        op.node->translation = op.basePos + glm::vec3{0.0f, bobY, 0.0f};
+        op.node->rotation = glm::angleAxis(op.baseYaw, glm::vec3{0.0f, 1.0f, 0.0f}) *
+                            glm::angleAxis(roll, glm::vec3{0.0f, 0.0f, 1.0f});
+        op.node->UpdateLocalTransform();
+        op.node->UpdateTransforms(glm::mat4{1.0f});
+    }
+
+    // Circling coastal seagulls / alpine hawks
+    for (auto& b : sceneryAnims_.flyingBirds) {
+        if (!b.node) continue;
+        const float ang{t * 0.42f + b.phase};
+        const float rad{26.0f};
+        b.node->translation = b.basePos + glm::vec3{std::cos(ang) * rad, std::sin(t * 1.8f + b.phase) * 1.6f,
+                                                    std::sin(ang) * rad};
+        b.node->rotation = glm::angleAxis(-ang, glm::vec3{0.0f, 1.0f, 0.0f});
+        b.node->UpdateLocalTransform();
+        b.node->UpdateTransforms(glm::mat4{1.0f});
+    }
+
+    // Rolling canyon tumbleweeds
+    for (auto& tw : sceneryAnims_.tumbleweeds) {
+        if (!tw.node) continue;
+        const float drift{std::fmod(t * 4.2f + tw.phase * 10.0f, 40.0f) - 20.0f};
+        tw.node->translation = tw.basePos + glm::vec3{drift, std::abs(std::sin(t * 5.0f + tw.phase)) * 0.25f, 0.0f};
+        tw.node->rotation = glm::angleAxis(-t * 4.5f, glm::vec3{0.0f, 0.0f, 1.0f});
+        tw.node->UpdateLocalTransform();
+        tw.node->UpdateTransforms(glm::mat4{1.0f});
+    }
 }
 
 int RacerApp::Run() {
@@ -499,7 +739,6 @@ int RacerApp::Run() {
             if (auto carCfg{sim::ConfigLoader::LoadCarConfig(resolvedCarPath_)}) {
                 hud_.SetCarConfig(*carCfg);
                 world_.UpdateCarConfig(*carCfg);
-                BGL_LOG_INFO("Hot-reloaded coupe.json");
             }
         }
         if (reloadFlags.trackChanged) {
@@ -529,7 +768,8 @@ int RacerApp::Run() {
             }
 
             const float alpha{static_cast<float>(std::clamp(simAccumulator_ / kFixedDt, 0.0, 1.0))};
-            SyncVisualCar(alpha);
+            SyncVisualCars(alpha);
+            AnimateScenery(dtFloat);
 
             const auto& car{world_.GetCarState()};
             const auto& sess{world_.GetSessionState()};
@@ -540,8 +780,13 @@ int RacerApp::Run() {
                                                                car.totalDriftPts);
             }
 
+            // Focus 3-cascade CSM 15 m ahead of car
+            const glm::vec3 carFwd{std::sin(car.yawRad), 0.0f, -std::cos(car.yawRad)};
+            pipelineManager_.SetShadowFocusRegion(car.worldPos + carFwd * 15.0f, 28.0f);
+
             // Skidmarks from rear tire sockets
-            const bool emitSkids{((car.driftState == sim::DriftState::ActiveDrift ||
+            const bool emitSkids{!car.isAirborne &&
+                                 ((car.driftState == sim::DriftState::ActiveDrift ||
                                    std::abs(car.slipAngleDeg) > 13.0f || car.isBraking) &&
                                   car.speedKmh > 40.0f)};
             const float skidAlpha{
@@ -556,24 +801,44 @@ int RacerApp::Run() {
             skidmarkPass_.EmitWheelTrail(1, {rrPos.x, car.trackGroundY + 0.025f, rrPos.z}, carRight, skidAlpha,
                                          emitSkids);
 
-            // Dynamic boost post-FX pulse
+            // Dynamic Boost Bloom (+0.14), Chromatic Aberration, Vignette & Photo/Finish Bokeh-DoF
             auto& pp{pipelineManager_.GetPostProcessPass()};
             const float boostActive01{
                 (car.boostActive || car.exitBoostTimer > 0.0f || car.boostPadTimer > 0.0f) ? 1.0f : 0.0f};
+            pp.SetBloomIntensity(0.58f + 0.14f * boostActive01);
             pp.SetChromaticAberration(0.15f * boostActive01);
             pp.SetVignetteIntensity(0.06f + 0.22f * boostActive01);
+            const bool enableDof{photoDofMode_ || sess.phase == sim::RacePhase::Finished};
+            pp.SetDoFEnabled(enableDof);
+            if (enableDof) {
+                pp.SetDoFFocusDistance(glm::distance(GetCamera().GetPosition(), car.worldPos));
+                pp.SetDoFFocusRange(6.5f);
+                pp.SetDoFMaxBlur(6.5f);
+            }
 
-            const float floorY{render::EvaluateCoastalTerrainHeight(car.worldPos.x, car.worldPos.z, world_.GetTrack())};
+            const float floorY{render::EvaluateBiomeTerrainHeight(car.worldPos.x, car.worldPos.z, world_.GetTrack(),
+                                                                  world_.GetTrackDef().theme.biome)};
             chaseCam_.Update(GetCamera(), world_.GetCarConfig().camera, car, sess, world_.GetTrack(),
                              world_.GetLastEvents(), dtFloat, lookBackHeld, floorY);
 
-            vfx_.UpdateAndSubmit(spriteRenderer_, car, carRig_, world_.GetLastEvents(), GetCamera().GetViewMatrix(),
-                                 dtFloat);
+            vfx_.UpdateAndEmit(GetGpuParticleSystem(), gpuSmokeParticles_, spriteRenderer_, car, carRig_,
+                               world_.GetLastEvents(), isRain_, world_.GetTrackDef().theme.biome, dtFloat);
+
+            if (gpuSmokeParticles_.IsInitialized()) {
+                bgl::rhi::CommandEncoder smokeEnc{"GpuSmokeSimEnc"};
+                gpuSmokeParticles_.Simulate(smokeEnc, dtFloat);
+                gpuContext_.GetDevicePtr()->Submit(smokeEnc);
+            }
         }
 
+        std::array<glm::vec3, sim::AiRivalController::kNumRivals> rivalPositions{};
+        for (size_t i{0}; i < world_.GetRivals().size(); ++i) {
+            rivalPositions[i] = world_.GetRivals()[i].car.GetState().worldPos;
+        }
         audio_.Update(world_.GetCarState(), world_.GetSessionState(), world_.GetLastEvents(), lastThrottleInput_,
-                      paused_, dtFloat);
+                      paused_, isRain_, rivalPositions, dtFloat);
         skybox_.AdvanceCloudTime(dtFloat);
+        pipelineManager_.SetWeatherTime(elapsedTime_);
         UpdateSimulation(dtFloat);
 
         const float instFps{1.0f / std::max(dtFloat, 0.0005f)};
@@ -619,8 +884,9 @@ void RacerApp::OnRenderOpaque(bgl::rhi::RenderPassEncoder& hdrPass, const bgl::g
     }
     const auto& lightVp{pipelineManager_.GetShadowPass().GetLightViewProjMatrix()};
     const auto sceneBg{pipelineManager_.GetSceneGlobalsBindGroup()};
+    const bool isNight{timeMode_ == TimeOfDayMode::NightNeon};
     terrainPass_.Render(hdrPass, frameView, sceneBg, lightVp, elapsedTime_);
-    trackPass_.Render(hdrPass, frameView, sceneBg, lightVp, elapsedTime_, false);
+    trackPass_.Render(hdrPass, frameView, sceneBg, lightVp, elapsedTime_, isNight);
 }
 
 void RacerApp::OnRenderTransparent(bgl::rhi::RenderPassEncoder& transparentPass, const bgl::gpu::FrameView& frameView) {
@@ -629,9 +895,12 @@ void RacerApp::OnRenderTransparent(bgl::rhi::RenderPassEncoder& transparentPass,
     }
     if (world_.GetTrackDef().theme.hasOcean) {
         oceanPass_.Render(transparentPass, frameView, sunDir_, sunElevation_, pipelineManager_.GetHorizonFog(),
-                          elapsedTime_);
+                          elapsedTime_, isRain_ ? 1.0f : 0.0f);
     }
     skidmarkPass_.Render(transparentPass, frameView);
+    if (gpuSmokeParticles_.IsInitialized()) {
+        gpuSmokeParticles_.Render(transparentPass, frameView.viewProj, GetCamera().GetRight(), GetCamera().GetUp());
+    }
 }
 
 void RacerApp::OnPrepareOverlay() {
@@ -640,7 +909,30 @@ void RacerApp::OnPrepareOverlay() {
 
 void RacerApp::OnRenderOverlay(bgl::rhi::RenderPassEncoder& swapchainPass) {
     if (loadStage_ == LoadStage::Done) {
-        minimapPass_.Render(swapchainPass, gpuContext_.GetWidth(), gpuContext_.GetHeight(), world_.GetCarState());
+        std::vector<render::MinimapMarker> markers{};
+        markers.reserve(sim::AiRivalController::kNumRivals + 1u);
+        for (const auto& rival : world_.GetRivals()) {
+            const auto& p{rival.car.GetState().worldPos};
+            markers.push_back(render::MinimapMarker{
+                .worldXZ = {p.x, p.z},
+                .color = {rival.profile.tint, 0.96f},
+                .radiusM = 8.5f,
+            });
+        }
+        if (const auto gp{world_.GetCurrentGhostPose()}) {
+            markers.push_back(render::MinimapMarker{
+                .worldXZ = {gp->pos.x, gp->pos.z},
+                .color = {0.20f, 0.96f, 1.0f, 0.78f},
+                .radiusM = 7.5f,
+            });
+        }
+        const auto& car{world_.GetCarState()};
+        const float speedLineInt{
+            (car.boostActive || car.boostPadTimer > 0.0f)
+                ? 0.92f
+                : std::clamp((car.speedKmh - 235.0f) / 60.0f, 0.0f, 0.75f)};
+        minimapPass_.Render(swapchainPass, gpuContext_.GetWidth(), gpuContext_.GetHeight(), car, markers, speedLineInt,
+                            elapsedTime_);
     }
     hud_.Render(swapchainPass, gpuContext_.GetWidth(), gpuContext_.GetHeight());
 }
@@ -692,6 +984,7 @@ void RacerApp::Shutdown() {
     audio_.Shutdown();
     hud_.Shutdown();
     minimapPass_.Shutdown();
+    gpuSmokeParticles_.Shutdown();
     skidmarkPass_.Shutdown();
     oceanPass_.Shutdown();
     terrainPass_.Shutdown();
@@ -700,6 +993,7 @@ void RacerApp::Shutdown() {
         prefabs_->Clear();
         prefabs_.reset();
     }
+    sceneryAnims_.Clear();
     masterScene_.reset();
     EngineCore::Shutdown();
 }

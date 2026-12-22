@@ -19,7 +19,8 @@ public:
     bgl::core::Result<void> Initialize(bgl::audio::SoundEngine& engine, std::string_view audioDir);
 
     void Update(const sim::ArcadeCarState& car, const sim::RaceSessionState& session,
-                std::span<const sim::SimEvent> events, float throttleInput, bool paused, float dt);
+                std::span<const sim::SimEvent> events, float throttleInput, bool paused, bool isRain,
+                std::span<const glm::vec3> rivalPositions, float dt);
 
     void SetVolumes(float master, float engine, float sfx, float ui) noexcept;
     void StopAllLoops() noexcept;
@@ -48,6 +49,7 @@ private:
     float exitBoostCd_{0.0f};
     float boostPadCd_{0.0f};
     float wrongWayCd_{0.0f};
+    float rivalWhooshCd_{0.0f};
 };
 
 } // namespace racer::render

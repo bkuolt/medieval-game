@@ -36,6 +36,8 @@ bgl::core::Result<void> RacerAudio::Initialize(bgl::audio::SoundEngine& engine, 
     EnsureLoop("curb", "curb_rumble_loop.wav", 0.0f, 0.90f);
     EnsureLoop("wind", "wind_rush_loop.wav", 0.0f, 1.0f);
     EnsureLoop("ocean", "ocean_surf_loop.wav", 0.14f * masterVol_ * sfxVol_, 1.0f);
+    EnsureLoop("rain", "rain_loop.wav", 0.0f, 1.0f);
+    EnsureLoop("slipstream", "slipstream_loop.wav", 0.0f, 1.0f);
     BGL_LOG_INFO("RacerAudio initialized from '{}'.", audioDir_);
     return {};
 }
@@ -72,7 +74,8 @@ void RacerAudio::SetVolumes(float master, float engine, float sfx, float ui) noe
 }
 
 void RacerAudio::Update(const sim::ArcadeCarState& car, const sim::RaceSessionState& session,
-                        std::span<const sim::SimEvent> events, float throttleInput, bool paused, float dt) {
+                        std::span<const sim::SimEvent> events, float throttleInput, bool paused, bool isRain,
+                        std::span<const glm::vec3> rivalPositions, float dt) {
     if (!ready_ || !engine_ || dt <= 0.0f) {
         return;
     }
@@ -84,6 +87,8 @@ void RacerAudio::Update(const sim::ArcadeCarState& car, const sim::RaceSessionSt
         engine_->SetVolume("boost_loop", 0.0f);
         engine_->SetVolume("curb", 0.0f);
         engine_->SetVolume("wind", 0.0f);
+        engine_->SetVolume("rain", 0.0f);
+        engine_->SetVolume("slipstream", 0.0f);
         return;
     }
 
@@ -94,6 +99,7 @@ void RacerAudio::Update(const sim::ArcadeCarState& car, const sim::RaceSessionSt
     dec(exitBoostCd_);
     dec(boostPadCd_);
     dec(wrongWayCd_);
+    dec(rivalWhooshCd_);
     dec(engineDuckTimer_);
 
     // 1. One-shot event triggers
@@ -169,6 +175,15 @@ void RacerAudio::Update(const sim::ArcadeCarState& car, const sim::RaceSessionSt
         case sim::SimEventType::RaceFinish:
             PlayOneShot("fin", "new_record.wav", 0.80f * uiVol_);
             break;
+        case sim::SimEventType::CarBump:
+            if (wallImpactCd_ <= 0.0f) {
+                wallImpactCd_ = 0.25f;
+                PlayOneShot("cbump", "car_bump.wav", 0.72f * sfxVol_);
+            }
+            break;
+        case sim::SimEventType::AirborneLand:
+            PlayOneShot("land", "landing_thud.wav", 0.78f * sfxVol_);
+            break;
         default:
             break;
         }
@@ -214,13 +229,39 @@ void RacerAudio::Update(const sim::ArcadeCarState& car, const sim::RaceSessionSt
     // Subtle coastal surf ambience (slightly attenuated when climbing inland cliff section)
     const float coastalFactor{1.0f - SmoothStep(4.0f, 16.0f, car.trackGroundY) * 0.65f};
     engine_->SetVolume("ocean", 0.14f * coastalFactor * masterVol_ * sfxVol_);
+
+    // Rain storm loop & slipstream whoosh loop
+    engine_->SetVolume("rain", (isRain ? 0.34f : 0.0f) * masterVol_ * sfxVol_);
+    engine_->SetVolume("slipstream", car.slipstreamStrength * 0.38f * masterVol_ * sfxVol_);
+    engine_->SetPitch("slipstream", 0.88f + 0.35f * car.slipstreamStrength);
+
+    // 3D spatial rival pass-by audio for the 2 closest rivals
+    if (!rivalPositions.empty() && rivalWhooshCd_ <= 0.0f) {
+        const std::string passPath{(std::filesystem::path{audioDir_} / "wind_rush_loop.wav").string()};
+        if (std::filesystem::is_regular_file(passPath)) {
+            int played{0};
+            for (const glm::vec3& rp : rivalPositions) {
+                const float d{glm::distance(car.worldPos, rp)};
+                if (d < 16.0f && played < 2) {
+                    const std::string id{std::format("rival3d_{}", played)};
+                    (void)engine_->PlaySound3D(id, passPath, rp, false);
+                    engine_->SetVolume(id, 0.28f * masterVol_ * sfxVol_);
+                    engine_->SetPitch(id, 1.15f);
+                    ++played;
+                }
+            }
+            if (played > 0) {
+                rivalWhooshCd_ = 1.2f;
+            }
+        }
+    }
 }
 
 void RacerAudio::StopAllLoops() noexcept {
     if (!engine_) {
         return;
     }
-    for (const char* id : {"engine", "screech", "scrape", "boost_loop", "curb", "wind", "ocean"}) {
+    for (const char* id : {"engine", "screech", "scrape", "boost_loop", "curb", "wind", "ocean", "rain", "slipstream"}) {
         engine_->StopSound(id);
     }
 }

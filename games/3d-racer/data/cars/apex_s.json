@@ -1,0 +1,57 @@
+{
+  "id": "apex_s_02",
+  "name": "Apex S Drift Spec",
+  "model": "assets/models/car/apex_s.glb",
+  "physics": {
+    "topSpeedNormalKmh": 228.0,
+    "topSpeedBoostKmh": 288.0,
+    "baseAccelMs2": 25.5,
+    "accelCurveExponent": 1.28,
+    "brakeDecelMs2": 36.0,
+    "coastDecelMs2": 5.2,
+    "gearTopSpeedsKmh": [52.0, 94.0, 138.0, 182.0, 226.0, 288.0],
+    "gearDownHysteresisKmh": 8.0,
+    "carHalfWidthM": 1.05,
+    "wheelRadiusM": 0.34
+  },
+  "drift": {
+    "minEntryKmh": 82.0,
+    "abortSpeedKmh": 64.0,
+    "minSteerToInitiate": 0.30,
+    "initiationDurationSec": 0.11,
+    "minAngleDeg": 20.0,
+    "maxAngleDeg": 44.0,
+    "speedRetention": 0.94,
+    "switchWindowSec": 0.95,
+    "maxComboMultiplier": 5,
+    "exitBoostTiersSec": [0.55, 1.4, 2.6],
+    "exitBoostSpeedKmh": [14.0, 24.0, 35.0],
+    "exitBoostDurationSec": [0.45, 0.75, 1.05]
+  },
+  "boost": {
+    "minActivationPercent": 30.0,
+    "drainPerSec": 18.0,
+    "driftChargeBasePerSec": 19.5,
+    "closeWallDistM": 1.45,
+    "closeWallChargeBonus": 0.55,
+    "curbChargeBonus": 0.25,
+    "padChargePercent": 22.0,
+    "startBoostImpulseKmh": 24.0
+  },
+  "wallSlide": {
+    "softImpactMaxDeg": 28.0,
+    "softSpeedLossPerSec": 0.05,
+    "hardImpactSpeedMult": 0.68,
+    "respawnStuckSec": 1.5
+  },
+  "camera": {
+    "chaseDistM": 5.7,
+    "chaseHeightM": 2.12,
+    "lookAheadM": 6.0,
+    "lookHeightM": 1.05,
+    "fovBaseDeg": 61.0,
+    "fovTopSpeedAddDeg": 8.0,
+    "fovBoostAddDeg": 10.0,
+    "maxRollDeg": 2.8
+  }
+}

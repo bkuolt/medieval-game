@@ -101,14 +101,16 @@ fn fs_fxaa(in : VsOut) -> @location(0) vec4<f32> {
             var done1 = abs(end1) >= gradScaled;
             var done2 = abs(end2) >= gradScaled;
 
-            for (var s = 0; s < 5; s = s + 1) {
+            let stepMul = array<f32, 8>(1.0, 1.5, 2.0, 2.0, 4.0, 6.0, 8.0, 8.0);
+            for (var s = 0; s < 8; s = s + 1) {
+                let sm = stepMul[s];
                 if (!done1) {
-                    uv1 -= offNP * 1.5;
+                    uv1 -= offNP * sm;
                     end1 = fxaaLuma(textureSampleLevel(ldrTex, linearSampler, uv1, 0.0).rgb) - lumaLocalAvg;
                     done1 = abs(end1) >= gradScaled;
                 }
                 if (!done2) {
-                    uv2 += offNP * 1.5;
+                    uv2 += offNP * sm;
                     end2 = fxaaLuma(textureSampleLevel(ldrTex, linearSampler, uv2, 0.0).rgb) - lumaLocalAvg;
                     done2 = abs(end2) >= gradScaled;
                 }
