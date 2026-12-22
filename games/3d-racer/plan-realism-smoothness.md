@@ -6,7 +6,7 @@
 > - **Alternativ (alles in einem Durchlauf ohne Pause):** **`XHigh`** *(nur sinnvoll bei ausreichend großem Kontextbudget, da Engine-, Sim-, Shader-, Audio- und 5 Blender-Skripte angefasst werden)*.
 > - **Kein `Low`/`Medium` verwenden:** Die Simcade-Reifenphysik, `SmoothDamp`-Mathematik, `VisualCarState`-Synchronisation und Class-A-Blender-Geometrie erfordern exakte Vorzeichen-, Einheiten- und Pivot-Präzision.
 >
-> **Basis:** Baut auf dem bestehenden Stand von [plan-next-prototype.md](plan-next-prototype.md) (v0.4) auf. **Implementiere strikt Phase 1 → Phase 2 → Phase 3 (inkl. Audio-Engine & Partikel) → Phase 4 (Engine-Performance-Optimierungen `Perf-1..Perf-10`) → Phase 5 (Verifikation & Benchmarks) → Phase 6 (Public Beta Readiness) in genau dieser Reihenfolge und prüfe nach jeder Phase das zugehörige Gate.**
+> **Basis:** Baut auf dem bestehenden Stand von [plan-next-prototype.md](plan-next-prototype.md) (v0.4) auf. **Implementiere strikt Phase 1 → Phase 2 → Phase 3 (inkl. Audio-Engine & Partikel) → Phase 4 (Engine-Performance-Optimierungen `Perf-1..Perf-10`) → Phase 5 (Public Beta Readiness) → Phase 6 (Vollständige Gesamt-Verifikation, Benchmarks & Beta-Abnahme) in genau dieser Reihenfolge und prüfe nach jeder Phase das zugehörige Gate.**
 
 ---
 
@@ -14,7 +14,7 @@
 
 > **ARCHITEKTUR-DIREKTIVE — WEBGPU FIRST:**
 > Der primäre Fokus bei **allen** Änderungen (RHI, Shader, Render-Passes, Performance, Assets, Tests & Screenshots) liegt klar auf **WebGPU** (`wgpu-native` Desktop + Browser-WebGPU/WGSL-Kompatibilität):
-> - **`RacerAppConfig::backend` auf `bgl::core::BackendType::WebGpu` umstellen** (`src/app/RacerApp.hpp`), da `Auto` aktuell stillschweigend Vulkan bevorzugt (`Device.cpp:64`).
+> - **`RacerAppConfig::backend` auf `bgl::core::BackendType::WebGpu` umstellen** (`src/app/RacerApp.hpp`), da `Auto` aktuell stillschweigend Vulkan bevorzugt (`Device.cpp:66-68`).
 > - **Reines Standard-WGSL (`@group(0..3)`):** Keine Vulkan-exklusiven Bindless-Arrays (`binding_array`), Push-Constants oder Subgroups im Racer-Pfad voraussetzen! Im Browser-WebGPU (`BGL_PLATFORM_WASM`) wird SPIR-V nicht unterstützt (`WebGpuResources.cpp:136`) — maßgeblich ist immer der WGSL-Quelltext + `validateScope = true` (`wgpu` Validation Clean!).
 > - **Alle Gates & Screenshot-Prüfungen laufen primär gegen WebGPU (`--validation`)!**
 
@@ -69,8 +69,9 @@
    std::array<float, 4> wheelLoadN{3500.0f, 3500.0f, 3500.0f, 3500.0f}; // FL, FR, RL, RR
    std::array<float, 4> wheelSlipRatio{0.0f, 0.0f, 0.0f, 0.0f};
    ```
-3. **In [`src/sim/ConfigLoader.cpp`](src/sim/ConfigLoader.cpp):**
-   - Im `physics`-JSON-Block alle neuen Felder optional per `p.value("massKg", out.physics.massKg)` (und `ReadFloatArray(p, "gearRatios", out.physics.gearRatios)`) einlesen; in `ValidateCarConfig` Wertebereiche prüfen (`massKg > 100`, `yawInertiaKgM2 > 100`, `wheelbaseM > 0.5`, `trackWidthM > 0.5`, `frontWeightBias ∈ (0.2, 0.8)`, `tireGripMu > 0.2`, alle `gearRatios > 0.1`).
+3. **In [`src/sim/ConfigLoader.cpp`](src/sim/ConfigLoader.cpp) & [`RacerApp::SaveCarConfigToDisk`](src/app/RacerApp.cpp#L552-L611):**
+   - Im `physics`-JSON-Block von `ConfigLoader.cpp` alle neuen Felder optional per `p.value("massKg", out.physics.massKg)` (und `ReadFloatArray(p, "gearRatios", out.physics.gearRatios)`) einlesen; in `ValidateCarConfig` Wertebereiche prüfen (`massKg > 100`, `yawInertiaKgM2 > 100`, `wheelbaseM > 0.5`, `trackWidthM > 0.5`, `frontWeightBias ∈ (0.2, 0.8)`, `tireGripMu > 0.2`, alle `gearRatios > 0.1`).
+   - **Kritisch (`F4`-Live-Tuning-Save):** In `RacerApp::SaveCarConfigToDisk` alle 14 neuen `CarPhysicsConfig`-Felder ebenfalls in JSON mitschreiben, sonst löscht `"Save coupe.json"` beim Klicken die Phase-1-Physikparameter!
 4. **In den 3 Fahrzeug-JSONs konkrete realistische Profile eintragen:**
    - [`data/cars/coupe.json`](data/cars/coupe.json): `massKg: 1460`, `yawInertiaKgM2: 2620`, `frontWeightBias: 0.53`, `dragAreaCdA: 0.68`, `downforceAreaClA: 0.42`, `peakEngineTorqueNm: 455`, `tireGripMu: 1.12`.
    - [`data/cars/apex_s.json`](data/cars/apex_s.json): `massKg: 1320`, `yawInertiaKgM2: 2350`, `frontWeightBias: 0.50`, `dragAreaCdA: 0.72`, `downforceAreaClA: 0.55`, `peakEngineTorqueNm: 495`, `tireGripMu: 1.07` (leichter Drift-Bias), kürzere `gearRatios: [3.62, 2.42, 1.76, 1.35, 1.09, 0.90]`.
@@ -241,11 +242,11 @@ Implementiere in [`src/sim/ArcadeCar.cpp`](src/sim/ArcadeCar.cpp) folgenden klar
 3. **`RacerApp` Fullscreen-Default & `--windowed` / `--no-vsync` Flags:**
    - In [`src/app/RacerApp.hpp`](src/app/RacerApp.hpp#L38-L52): `bool fullscreen{true}; bool vsync{true};` setzen; in `RacerApp::Initialize` `coreCfg.fullscreen = config.fullscreen; coreCfg.vsync = config.vsync;` durchreichen.
    - In [`src/app/main.cpp`](src/app/main.cpp#L20-L76): `--windowed` (`cfg.fullscreen = false;`) und `--no-vsync` (`cfg.vsync = false;`) ergänzen.
-   - In [`src/app/RacerApp.cpp`](src/app/RacerApp.cpp#L636-L645): Reagiere neben `SDL_WINDOWEVENT_RESIZED` auch auf `SDL_WINDOWEVENT_SIZE_CHANGED` mit `gpuContext_.Resize(...)` + `InvalidateBindGroup()`, damit `WebGpuBackend::ResizeSurface` beim Fullscreen-Toggle/Monitorwechsel sauber rekonfiguriert.
+   - In [`src/app/RacerApp.cpp`](src/app/RacerApp.cpp#L640-L648): Reagiere neben `SDL_WINDOWEVENT_RESIZED` auch auf `SDL_WINDOWEVENT_SIZE_CHANGED` mit `gpuContext_.Resize(...)` + `InvalidateBindGroup()`, damit `WebGpuBackend::ResizeSurface` beim Fullscreen-Toggle/Monitorwechsel sauber rekonfiguriert.
 4. **`ESC` beendet immer direkt & Rennmenü auf `Tab` / `P`:**
-   - In [`src/app/RacerApp.cpp`](src/app/RacerApp.cpp#L646-L650): Bei `SDL_KEYDOWN` mit `ev.key.keysym.sym == SDLK_ESCAPE && ev.key.repeat == 0` **immer** `RequestClose();` aufrufen (auch wenn HUD/Menü offen ist!).
+   - In [`src/app/RacerApp.cpp`](src/app/RacerApp.cpp#L651-L654): Bei `SDL_KEYDOWN` mit `ev.key.keysym.sym == SDLK_ESCAPE && ev.key.repeat == 0` **immer** `RequestClose();` aufrufen (auch wenn HUD/Menü offen ist!).
    - In [`src/app/InputRouter.hpp`](src/app/InputRouter.hpp#L25) & [`data/controls.json`](data/controls.json): `pause` von `Escape` auf `["Tab", "P"]` umlegen (und `ParseKeyName` in `InputRouter.cpp` um `"Tab"` → `bgl::Key::Tab` und `"P"` → `bgl::Key::P` erweitern!).
-   - In [`src/render/RacerHud.hpp`](src/render/RacerHud.hpp) & [`RacerHud.cpp`](src/render/RacerHud.cpp#L350-L395): Titel auf `"RACE MENU [TAB / P]"`, `"Resume [Tab / P]"` und ganz unten einen klaren Button `"Quit Game [Esc]"` ergänzen (ruft `cb_.onQuit()` → `RequestClose()`).
+   - In [`src/render/RacerHud.hpp`](src/render/RacerHud.hpp#L42-L55) (`std::function<void()> onQuit{};`), [`RacerApp.cpp`](src/app/RacerApp.cpp#L212) (`.onQuit = [this]() { RequestClose(); }`) & [`RacerHud.cpp`](src/render/RacerHud.cpp#L397-L448): Titel auf `"RACE MENU [TAB / P]"`, `"Resume [Tab / P]"` und ganz unten einen klaren Button `"Quit Game [Esc]"` ergänzen.
 
 ### Aufgabe 2.2 — WebGPU-RHI-Optimierung, Frame-Pacing & Elimination aller Mid-Frame-Stalls (`WebGpuBackend.cpp`, `WebGpuResources.cpp`, `RacerApp.cpp`, `EngineCore.hpp/.cpp`, `ShadowPass.cpp`)
 
@@ -338,7 +339,7 @@ Ersetze in [`src/app/InputRouter.cpp`](src/app/InputRouter.cpp#L155-L265) die ru
        Berechne die Brückenfugen-Impulse (`exp(-pow(fmod(sAxle, 32.0f), 2.0f) / 0.18f) * 0.022f`) getrennt für `sFront` (Räder `0,1`) und `sRear` (Räder `2,3`) — man sieht richtig, wie erst die Vorderachse und einen Augenblick später die Hinterachse über Fugen/Curbs federt!
    - **GT-Fahrwerks-Tuning:** `pitchSpring_` (`k=68, d=13.5`), `rollSpring_` (`k=74, d=14.0`), `heaveSpring_` (`k=145, d=19.5`), `wheelSprings_` (`k=210, d=21.0`).
 3. **Weiche Scheibenwischer & fließende Tumbleweeds:**
-   - In `RacerPrefabManager`: speichere `float wiperPhase_{0.0f};` pro `CarVisualRig`. Bei `isRain`: `wiperPhase_ += dt * 1.15f`; `const float cyc{0.5f - 0.5f * std::cos(wiperPhase_ * glm::two_pi<float>())};` (`smoothstep(0.05f, 0.95f, cyc)` ergibt sanftes Abbremsen am Umkehrpunkt!). Bei `!isRain`: drehe `wiperAngle_` weich per `ExpSmooth(..., 0.0f, 7.0f, dt)` in die Parkposition `0°` zurück!
+   - In `RacerPrefabManager`: speichere `float wiperPhase_{0.0f};`, `float wiperAngle_{0.0f};` und `float prevWiperTime_{-1.0f};` pro `CarVisualRig` (leitet `dt` aus `animTimeSec` ab, damit `SyncCarPose`-Signatur stabil bleibt). Bei `isRain`: `wiperPhase_ += dt * 1.15f`; `const float cyc{0.5f - 0.5f * std::cos(wiperPhase_ * glm::two_pi<float>())};` (`smoothstep(0.05f, 0.95f, cyc)` ergibt sanftes Abbremsen am Umkehrpunkt!). Bei `!isRain`: drehe `wiperAngle_` weich per `ExpSmooth(..., 0.0f, 7.0f, dt)` in die Parkposition `0°` zurück!
    - In [`src/app/RacerApp.cpp`](src/app/RacerApp.cpp#L893): Statt hartem `fmod`-Sprung der Tumbleweeds nutze eine weiche geschlossene Acht-/Ellipsenbahn mit sanftem Abbremsen/Rollen.
 
 ### Aufgabe 2.6 — Kamera mit $C^1$-stetigen `SmoothDamp`-Federn (`ChaseCamController.hpp/.cpp`)
@@ -387,7 +388,7 @@ inline float SmoothDamp(float current, float target, float& currentVelocity, flo
 
 ### Aufgabe 3.1 — Engine-Beleuchtung, Bloom-Reduktion, IBL & Shader-Realismus (`RacerApp.cpp`, `PipelineIBL.cpp`, `skybox.wgsl`, `bloom.wgsl`, `tonemap.wgsl`, `fxaa.wgsl`)
 
-1. **Comic-PBR abschalten & Bloom runterschrauben in [`src/app/RacerApp.cpp`](src/app/RacerApp.cpp#L105-L152, #L1012):**
+1. **Comic-PBR abschalten & Bloom runterschrauben in [`src/app/RacerApp.cpp`](src/app/RacerApp.cpp#L103-L157, #L1077):**
    - `SetStyleConfig`: **`rimLightStrength = 0.0f`**, **`shadowFillBoost = 0.0f`**.
    - **Bloom deutlich zurückfahren:**
      - `baseBloomIntensity_ = isNight ? 0.16f : 0.08f;`
@@ -395,7 +396,7 @@ inline float SmoothDamp(float current, float target, float& currentVelocity, flo
      - `pp.SetBloomSoftKnee(0.50f);`
      - `pp.SetBloomScatter(1.35f);`
      - `pp.SetBloomIntensity(baseBloomIntensity_);`
-     - In `RacerApp::Run()` Zeile 1012: `pp.SetBloomIntensity(baseBloomIntensity_ + 0.05f * boostActive01);` (statt `+0.14f`!).
+     - In [`RacerApp.cpp#L1077`](src/app/RacerApp.cpp#L1077): `pp.SetBloomIntensity(baseBloomIntensity_ + 0.05f * boostActive01);` (statt `+0.14f`!).
    - **Realistisches Post-Processing & Schatten:**
      - `pipelineManager_.GetShadowPass().SetCascadeSplits({16.0f, 68.0f, 320.0f}, true);`
      - `pp.SetSsaoIntensity(0.90f); pp.SetSsaoRadius(0.048f);`
@@ -406,7 +407,7 @@ inline float SmoothDamp(float current, float target, float& currentVelocity, flo
 2. **Realistische Außenwelt-IBL ([`engine/src/gpu/PipelineIBL.cpp`](../../engine/src/gpu/PipelineIBL.cpp#L62-L154)):**
    - Entferne bei `MediterraneanCourtyard` und `SunsetStudio` den künstlichen `fillColor`-Softbox-Gegenlicht-Fleck und nutze stattdessen **Rayleigh/Mie-Himmelsstreuung + Horizon-Haze + realistischen Asphalt-/Erd-Bounce (`ground = {0.14, 0.13, 0.12}`)**.
 3. **WebGPU-Grafik-Engine-Upgrades (`Context.cpp`, `bloom.wgsl`, `auto_exposure.wgsl`, `tonemap.wgsl`, `fxaa.wgsl`):**
-   - **`Depth32Float` + `near >= 0.35 m` (`Context.cpp:117`, `RacerApp.cpp:361`):** Zentralisiere `Context::GetDepthFormat()` auf `rhi::Format::Depth32Float` (Standard in Core-WebGPU) und ersetze alle hartcodierten `Format::Depth24Plus`-Stellen konsistent über `Context::GetDepthFormat()` bzw. `Depth32Float`: Engine (`Context.cpp`, `Pipeline.cpp`, `Skybox.cpp`, `GpuParticleSystem.cpp`, `SpriteRenderer.hpp`, `AabbRenderer.hpp`, `EngineCore.cpp`, `engine/src/rhi/Descriptors.hpp`), Engine-Tests (`engine/tests/test_shaders_pipeline_safety.cpp`, `engine/tests/test_golden_image.cpp`), Racer (`TrackPass.cpp`, `BeachTerrainPass.cpp`, `OceanPass.cpp`, `SkidmarkPass.cpp`) sowie Medieval (`games/medieval/src/render/{Overlay3D.cpp, TerrainPass.cpp, WaterPass.cpp}`), damit `bgl_unit_tests` und alle Targets fehlerfrei bleiben. Setze dazu `SetClipPlanes(0.35f, 2500.0f, 0.35f)` — eliminiert Fern-Z-Fighting auf `2500 m`-Bergen/Brücken und verbessert `SSR` & `GTAO` auf Distanz!
+   - **`Depth32Float` + `near >= 0.35 m` (`Context.cpp:117`, `RacerApp.cpp:427,524`):** Zentralisiere `Context::GetDepthFormat()` auf `rhi::Format::Depth32Float` (Standard in Core-WebGPU) und ersetze alle hartcodierten `Format::Depth24Plus`-Stellen konsistent über `Context::GetDepthFormat()` bzw. `Depth32Float`: Engine (`Context.cpp`, `Pipeline.cpp`, `Skybox.cpp`, `GpuParticleSystem.cpp`, `SpriteRenderer.hpp`, `AabbRenderer.hpp`, `EngineCore.cpp`, `engine/src/rhi/Descriptors.hpp`), Engine-Tests (`engine/tests/test_shaders_pipeline_safety.cpp`, `engine/tests/test_golden_image.cpp`), Racer (`TrackPass.cpp`, `BeachTerrainPass.cpp`, `OceanPass.cpp`, `SkidmarkPass.cpp`) sowie Medieval (`games/medieval/src/render/{Overlay3D.cpp, TerrainPass.cpp, WaterPass.cpp}`), damit `bgl_unit_tests` und alle Targets fehlerfrei bleiben. Setze dazu an beiden Stellen (`ActivateWorld` & `ReloadTrackAssets`) `SetClipPlanes(0.35f, 2500.0f, 0.35f)` — eliminiert Fern-Z-Fighting auf `2500 m`-Bergen/Brücken und verbessert `SSR` & `GTAO` auf Distanz!
    - **`S-09` ([`bloom.wgsl`](../../engine/src/gpu/shaders/bloom.wgsl#L73-L115)):** Im `else`-Zweig von `fs_bloom_downsample` (Mip 1–4) alle Samples auf Finite + Clamp (`min(..., vec3(64.0))`) prüfen; in `fs_bloom_upsample` das Ergebnis mit `0.26` gewichten, damit die 5 additiven Mips nicht zu `5×` kumulieren!
    - **`PP-17` Flackerfreies Auto-Exposure ([`auto_exposure.wgsl`](../../engine/src/gpu/shaders/auto_exposure.wgsl#L14-L28)):** Statt nur 1 Pixel pro Thread (`64` Pixel insgesamt) pro Thread ein `4×4`-Box-Mittel (`1.024` verteilte Samples) über den Bildschirm mitteln → völlig ruhige, flackerfreie Belichtungsanpassung beim Einfahren/Ausfahren aus Tunneln!
    - **Screen-Space Contact Shadows (`tonemap.wgsl`):** Vor dem Tonemapping 6 kurze Screen-Space-Strahlen (`0.04..0.38 m` in Sonnenrichtung auf `linearDepthTex`) bei `centerZ < 45.0` auswerten → Reifen, Schweller, Gräser und Leitplankenfüße kleben förmlich ohne Shadow-Bias-Spalt auf dem Asphalt!
@@ -471,7 +472,7 @@ Ersetze alle groben Box-Anbauteile in [`tools/assets/gen_car.py`](tools/assets/g
    - **Skulptierte Außenspiegel:** Aerodynamischer geschwungener Spiegelfuß + tropfenförmiges Gehäuse (`SUBSURF`) + verchromtes Spiegelglas + schmale Amber-Blinker-LED.
    - **Mehrteil-3D-Leuchten:**
      - Vorne: Verchromte Parabol-Reflektortöpfe + kugelförmige Projektorlinsen + geschwungener 5500K-LED-Tagfahrlichtstreifen hinter glatter `Headlight_Lens_Glass`-Abdeckung (`transmission = 0.92`, `ior = 1.52`, `roughness = 0.02`).
-     - Hinten: **`Taillight_Cyan_LED`-Node-Name aus Validator-Kompatibilität beibehalten**, aber das Material **karmesinrot (`tail_optic_*`, `#D81014`, Emissive `#FF1418`, `strength = 1.6`)** ausführen (ebenso in [`RacerPrefabManager.cpp`](src/render/RacerPrefabManager.cpp#L440) Standlicht-Farbe von Cyan auf Karmesinrot `{0.95f, 0.08f, 0.08f}` umstellen!) + 3D-OLED-Lamellen + abgedeckte klare Rücklicht-Scheibe.
+     - Hinten: **`Taillight_Cyan_LED`-Node-Name aus Validator-Kompatibilität beibehalten**, aber das Material **karmesinrot (`tail_optic_*`, `#D81014`, Emissive `#FF1418`, `strength = 1.6`)** ausführen (ebenso in [`RacerPrefabManager.cpp`](src/render/RacerPrefabManager.cpp#L401) Standlicht-Farbe von Cyan auf Karmesinrot `{0.95f, 0.08f, 0.08f}` umstellen!) + 3D-OLED-Lamellen + abgedeckte klare Rücklicht-Scheibe.
    - **Lenkrad (`Driver_Wheel_Rig`):** Mesh flach in lokaler XY-Ebene bauen (echter Torus-Lenkradkranz + 3 Speichen + Naben-Logo + Schaltwippen) und Node `Driver_Wheel_Rig` um `72°` um `X` kippen (löst Achsen-Taumeln endgültig!).
 2. **High-Poly Schmiedefelgen, Reifen & Bremsen (`Wheel_*` / `Caliper_*`):**
    - **Reifen (`96 × 28` Lathe):** Gerundete Reifenschulter, Felgenschutzlippe und **zylindrische UV-Abwicklung** (`u = Profilbreite [0..1]`, `v = Umfang * 6`), sodass `tire_*` (`1024×1024`) echtes Profil und Seitenwand-Text sauber abbildet!
@@ -548,7 +549,7 @@ Für echte Studio-/Photogrammetrie-Drops (sobald online ausgeführt oder Dateien
 
 #### Teil 3.4.B — Hochwertige Sound-Synthese & Racing-Layering (`gen_racer_audio.py`, `RacerAudio.hpp/.cpp`)
 1. **3-Band-Crossfade-Motor:** `engine_idle.wav` (~900 RPM), `engine_mid.wav` (~3500 RPM), `engine_high.wav` (~7200 RPM) mit 4-Takt-Zündimpulsen & Auspuff-Resonanzformanten (130 Hz / 310 Hz) auf `AudioBus::Engine` statt einzelnem Sinus-Sweep + `transmission_whine.wav` (Getriebeheulen).
-2. **Untergrund-Abrollgeräusche & mechanische SFX:** `road_roll_dry.wav`, `road_roll_wet.wav`, `gravel_roll.wav`, `gear_shift_clunk.wav` (passend zum `0.075 s` Schalt-Cut!), Klick-freies `Sidechain`-Ducking bei Boost/Schalten, echtes Tunnel-Reverb über `SetReverbPreset(Tunnel)`, Kamera-LPF in Cockpit/Hood-Ansicht sowie kontinuierlich getrackte 3D-Motoren (`SetEmitterPosition` + `SetEmitterVelocity` mit Doppler & Cone!) der 2 nächsten KI-Rivalen und 3D-Wasserfall-Rauschen!
+2. **Untergrund-Abrollgeräusche & mechanische SFX:** `road_roll_dry.wav`, `road_roll_wet.wav`, `gravel_roll.wav`, `gear_shift_clunk.wav` (passend zum `0.075 s` Schalt-Cut!), Klick-freies `Sidechain`-Ducking bei Boost/Schalten, echtes Tunnel-Reverb über `SetReverbPreset(bgl::audio::AudioReverbPreset::Tunnel)`, Kamera-LPF in Cockpit/Hood-Ansicht sowie kontinuierlich getrackte 3D-Motoren (`SetEmitterPosition` + `SetEmitterVelocity` mit Doppler & Cone!) der 2 nächsten KI-Rivalen und 3D-Wasserfall-Rauschen! Dazu `RacerAudio::Update(...)` um `bool inCockpitOrHood`, `listenerUp`, `listenerVel` und `rivalVelocities` ergänzen.
 
 ### Aufgabe 3.5 — Realistische GPU-Partikeleffekte 2.0 (`GpuParticleSystem.hpp/.cpp`, `particles_sim.wgsl`, `particles_render.wgsl`, `weather_sim.wgsl`, `RacerVfx.cpp`)
 
@@ -634,12 +635,12 @@ Für echte Studio-/Photogrammetrie-Drops (sobald online ausgeführt oder Dateien
 | **B3** | **CommandEncoder Redundante Bindings & Dual-Submit** (`CommandList.hpp:239`, `RacerApp.cpp:1100`): `SetBindGroup`/`SetVertexBuffer`/`SetIndexBuffer` tracken in `RenderPassEncoder` keinen Vorzustand (nur `lastPipeline_`); `smokeEnc` verursachte einen zweiten `Submit()` pro Frame. | Unnötige WebGPU C-API Calls & `SlotPool`-Lookups pro Draw + zweiter Fence/Queue-Submit | `Perf-1`: Dirty-Tracking für `@group(0..3)` & `Slot 0/1` + IB + **Single-Submit** pro Frame |
 | **B4** | **Leerlauffahrt von `GpuCuller`** (`EngineCore.cpp:334`, `RacerApp.cpp:395`, `PipelineRender.cpp:508`): `RacerApp` aktiviert `GpuCuller` (`gpu_cull.wgsl` läuft jedes Frame über alle Primitives!), aber `PipelineRender.cpp` liest `indirectArgsBuffer_` nie und macht zusätzlich volles CPU-Culling! | Reine Compute-Pass-Verschwendung jede Millisekunde ohne einzigen Nutzen | `Perf-2`: Entweder **echtes GPU Multi-Draw-Indirect** für statische Meshes anschließen ODER Doppelarbeit eliminieren |
 | **B5** | **Shadow-Cache-Invalidierung durch `scene.transformVersion_`** (`Scene.cpp:300`, `ShadowPass.cpp:283`): Bewegte Räder/Möwen rufen `UpdateDirty()` -> `++transformVersion_`, wodurch `ShadowPass::Render` seinen Cache (`lastTransformVersion_`) JEDEN Frame verwirft! | Vollständiges Neu-Durchsuchen des Quadtrees + kompletter Neu-Aufbau aller 3 Shadow-Kaskaden 120×/s | `Perf-2` + `Perf-3`: Statische vs. dynamische Dirty-Version + Kaskaden-Staggering |
-| **B6** | **`ShadowPass` rendert alle Primitives 3× durch alle 3 Kaskaden** (`ShadowPass.cpp:400-515`): Es wird *nur* einmal gegen `cascadeViewProj_[2]` (`320 m`) gecullt und diese komplette Draw-Liste in Kaskade 0 (`16 m`), 1 (`68 m`) und 2 (`320 m`) gereicht + `3×` in `cascadePerDrawScratch_` kopiert! | **Massivster GPU-Vertex- & Shadow-Bottleneck:** 3× zu viele Triangles & Alpha-Discard-Tests im Shadow-Pass (25–45 % der GPU-Zeit!) | `Perf-3`: **Per-Cascade Frustum & Size Culling** + Kaskaden-Update-Frequenz (K2 alle 3 Frames) → **~55–65 % schnellere Shadows** |
+| **B6** | **`ShadowPass` rendert alle Primitives 3× durch alle 3 Kaskaden** (`ShadowPass.cpp:400-515`): Es wird *nur* einmal gegen `cascadeViewProj_[2]` (`320 m`) gecullt und diese komplette Draw-Liste in Kaskade 0 (`16 m`), 1 (`68 m`) und 2 (`320 m`) gereicht + `3×` in `cascadePerDrawScratch_` kopiert! | **Massivster GPU-Vertex- & Shadow-Bottleneck:** 3× zu viele Triangles & Alpha-Discard-Tests im Shadow-Pass (25–45 % der GPU-Zeit!) | `Perf-3`: **Per-Cascade Frustum & Size Culling** + Kaskaden-Update-Frequenz (`K1` alle `2`, `K2` alle `4` Frames) → **~55–65 % schnellere Shadows** |
 | **B7** | **Per-Frame `Quadtree::QueryVisible` CPU-Rasterizer & Heap-Churn** (`Quadtree.cpp:200-500`, `DrawHelpers.hpp:297`): Pro Frame (und nochmal im ShadowPass) 8-Corner Mat4-AABB-Projektion + `64×32` CPU-OcclusionBuffer-Reset + `std::unordered_map`-Heap-Alloc in `CollectVisibleInstanceTransforms`. | Spürbare CPU-Framezeit (2–4 ms) in objekt- & baumreichen Szenen (`City`/`Alpine`) | `Perf-2`: Flat-Vector NodeCache, vereinfachter Occluder-Fast-Path & Instance-Distance-LOD |
 | **B8** | **Fehlender Depth Pre-Pass (`Z-Pre-Pass`) & Heavy PBR Overdraw** (`pbr.wgsl:250,667,720`): Komplexe überlappende Geometrie (Auto-Baugruppen, Armco-Planken, Bäume, Gebäude) schattiert verdeckte Pixel mit **12-Tap Poisson PCF + IBL-GGX + POM + Bump-8-Tap**. | Quad-Overdraw-Faktor ~2.2×–3.5× auf High-Poly-Autos und Straßenrand-Props | `Perf-6`: **Leichtgewichtiger Opaque `Z-Pre-Pass`** + Early-Z (`Equal`) im `pbr.wgsl`-Pass → **0 % Shading-Overdraw** |
 | **B9** | **`4× MSAA` + Doppel-Renderpass-Split durch `HasTransmissiveItems()`** (`EngineCore.cpp:393`, `Context.cpp:290`): Sobald das Auto eine transmissive Windschutzscheibe hat, beendet die Engine den `4× MSAA`-Pass, kopiert Full-Res `RGBA16Float`, generiert 5 Mips via 4 Renderpasses, löst `4× MSAA`-Depth auf und öffnet den `Transparent`-Pass mit `LoadOp::Load`! | ~120+ MB extra Memory-Bandbreite pro Frame auf 1440p/4K; kritisch für integrierte GPUs & WebGPU | `Perf-5`: Auto-Scheiben-Material wählbar ohne Full-Scene-5-Mip-Rebuild (`opaqueSnapshot` auf Half-Res, 2 Mips, oder konfigurierbares `MSAA 1x/2x/4x`) |
 | **B10** | **Full-Res Post-Processing-Monster in `tonemap.wgsl`** (`tonemap.wgsl:200-400`): Rechnet auf **100 % aller Screen-Pixel** `SSR` (`24+3+5` Depth/HDR-Taps) + `God Rays` (`16` Taps) + `Motion Blur` (`8` Taps) + `Lens Flare` (`5` Taps) + `DoF` in einem Monolith-Pass! | Auf 1440p/4K über **200 Mio. Textur-Taps/Frame**; größter Pixel-Shader-Flaschenhals | `Perf-7`: **Half-Res SSR** + **Quarter-Res GodRays** + Depth-Aware Bilateral Upsample + Quality Presets |
-| **B11** | **`GpuParticleSystem` zeichnet bis zu `49.152` Instanzen pro Frame — auch wenn 98 % tot sind!** (`GpuParticleSystem.cpp:245`, `particles_render.wgsl:34`): `pass.Draw(6u, maxParticles_, 0u, 0u)` schickt `294.912` Vertices pro Frame für ~300 lebende Partikel! | Vertex-Fetch/Shader-Verschwendung + massiver Alpha-Overdraw bei nahem Regen/Rauch | `Perf-4`: **GPU `AliveList` + `DrawIndirect`** (zeichnet exakt `aliveCount`!) + **Half-Res Soft Smoke Composite** |
+| **B11** | **`GpuParticleSystem` zeichnet bis zu `53.248` Instanzen pro Frame (`32k + 16k + 4k Weather`) — auch wenn 98 % tot sind!** (`GpuParticleSystem.cpp:245`, `particles_render.wgsl:34`): `pass.Draw(6u, maxParticles_, 0u, 0u)` schickt statisch alle Buffer-Slots! | Vertex-Fetch/Shader-Verschwendung + massiver Alpha-Overdraw bei nahem Regen/Rauch | `Perf-4`: **GPU `AliveList` + `DrawIndirect`** (`particles_sim` & `weather_sim`!) + **Half-Res Soft Smoke Composite** |
 | **B12** | **Ungecullte Riesen-Grids in `BeachTerrainPass` (`401k` Tris) & `OceanPass` (`130k` Tris)** (`BeachTerrainPass.cpp:166`, `OceanPass.cpp:155`): Zeichnen je einen einzigen monolithischen Draw-Call über `±1600 m` bzw. `±2600 m`, selbst wenn der Spieler in die Gegenrichtung blickt oder im Canyon fährt! | Hunderttausende frustrierte/verdeckte Dreiecke pro Frame im Main-Pass | `Perf-8`: **8×8 Chunk-Unterteilung mit Frustum-Culling & 2-stufigem Grid-LOD** + 1 merged Buffer pro `TrackPass` |
 | **B13** | **Teurer PBR-Wetter-Raymarch (`calculateRainStreaks`) + Redundanter Bump-Pass** (`pbr.wgsl:667,994`): Auf jedem PBR-Material werden bei Regen Streifen berechnet & ohne NormalMap `4–8` Extra-TextureSamples (`occR/L/U/D` + `baseR/L/U/D`) gemacht! | 8–12 zusätzliche Textur-Lookups pro Pixel auf Prop-Materialien | `Perf-6`: Distanz-Fade `< 25 m` für Normal-Fallback-Bump + optionales Abschalten von `calculateRainStreaks` wenn `weather_sim` aktiv ist |
 | **B14** | **Unkomprimierte RGBA8-Texturen & doppeltes RAM/VRAM-Vorhalten** (`PipelineScene.cpp:198`, `tex_gen.py`): `1024 px` PNG-Maps belegen je `~5.3 MB` VRAM unkomprimiert, plus `cpuImages[i].rgba` bleibt dauerhaft im System-RAM liegen! | 4× höhere Textur-Bandbreite & unnötiger System-RAM-Verbrauch (~200–350 MB extra) | `Perf-9`: Optionales offline **KTX2/BC7`-Transcoding (4:1 Kompression!) + **RAM-Freigabe** (`cpuImages[i].rgba`) nach GPU-Upload |
@@ -809,32 +810,32 @@ Für echte Studio-/Photogrammetrie-Drops (sobald online ausgeführt oder Dateien
      - **`c == 0`:** Jeden Frame (`period = 1`, `0 ms` Nachzug am Auto).
      - **`c == 1`:** Alle `2` Frames (`frame % 2 == 0`) oder `distance(focusCenter_, lastCascadeCenter_[1]) > 7.5f` (`Radius = 68 + 8 = 76 m` mit Texel-Snap).
      - **`c == 2`:** Alle `4` Frames (`frame % 4 == 1`, versetzt zu `c == 1`!) oder `distance(focusCenter_, lastCascadeCenter_[2]) > 22.0f` (`Radius = 320 + 22 = 342 m`).
-   - Übergib `c` an `extraCasters(pass, cascadeViewProj_[c], c)`, sodass auch `TrackPass::RenderShadow` pro Kaskade unabhängig aktualisiert wird!
+   - Übergib `c` an `extraCasters(pass, cascadeViewProj_[c], c)` und erweitere `EngineCore::OnRenderShadow(rhi::RenderPassEncoder&, const glm::mat4&, uint32_t cascadeIndex = 0)` sowie `RacerApp::OnRenderShadow` & `TrackPass::RenderShadow`, sodass auch Track-Geometrie pro Kaskade sauber gecullt/aktualisiert wird!
 
 4. **Dynamic-vs-Static Cache Check (`ShadowPass.cpp:283`):**
    - Nutze `scene.staticTransformVersion_` für statische Kaskaden-Validierung (`c == 2`), falls keine dynamischen Objekte in Kaskade `2` liegen (`Perf-2`)!
 
 #### `Perf-4` — GPU-Indirect Partikel (`AliveList`) & Half-Res Soft-Smoke Composite
-> **Ziel:** Reduziert Partikel-Vertex-Aufrufe von `49.152` auf **tatsächlich lebende ~300–2.000 (`-95 %` bis `-99 %`)** und senkt Alpha-Rauch-Fillrate um **16×** unter `4× MSAA`.
+> **Ziel:** Reduziert Partikel-Vertex-Aufrufe von `53.248` (`32k Additive + 16k Smoke + 4k Weather`) auf **tatsächlich lebende ~300–2.500 (`-95 %` bis `-99 %`)** und senkt Alpha-Rauch-Fillrate um **16×** unter `4× MSAA`.
 
 - **Betroffene Dateien:**
   - [engine/src/gpu/GpuParticleSystem.hpp](../../engine/src/gpu/GpuParticleSystem.hpp) & [GpuParticleSystem.cpp](../../engine/src/gpu/GpuParticleSystem.cpp)
-  - [engine/src/gpu/shaders/particles_sim.wgsl](../../engine/src/gpu/shaders/particles_sim.wgsl)
+  - [engine/src/gpu/shaders/particles_sim.wgsl](../../engine/src/gpu/shaders/particles_sim.wgsl) & [weather_sim.wgsl](../../engine/src/gpu/shaders/weather_sim.wgsl)
   - [engine/src/gpu/shaders/particles_render.wgsl](../../engine/src/gpu/shaders/particles_render.wgsl)
-  - Neu: `engine/src/gpu/shaders/particles_composite.wgsl`
+  - Neu: `engine/src/gpu/shaders/particles_composite.wgsl` *(sowie Registrierung in `ShaderManager.cpp` + `compile_shaders_spirv.mjs` — gilt analog für alle neuen Engine-`.wgsl` in `Perf-5..7` & `Phase 5 TAA`, geprüft via `check_shader_sync.py`!)*
   - [engine/src/engine/EngineCore.cpp](../../engine/src/engine/EngineCore.cpp) & [games/3d-racer/src/app/RacerApp.cpp](src/app/RacerApp.cpp)
 
-1. **GPU-Compute `AliveList` + `DrawIndirectArgs` (`GpuParticleSystem`):**
+1. **GPU-Compute `AliveList` + `DrawIndirectArgs` (`GpuParticleSystem`, `particles_sim.wgsl` UND `weather_sim.wgsl`):**
    - Lege 2 GPU-Buffer an:
      - `aliveIndexBuffer_` (`maxParticles_ * sizeof(uint32_t)`, `Storage`)
      - `indirectArgsBuffer_` (`DrawIndirectArgs { vertexCount=6, instanceCount=0, firstVertex=0, firstInstance=0 }`, `Storage | Indirect | CopyDst`)
-   - In `Simulate(encoder, dt)`: `encoder.ClearBuffer(indirectArgsBuffer_.Get(), 4ull, 4ull)` setzt `instanceCount = 0` auf GPU; `cs_simulate` kompaktert alle lebenden Partikel via `@group(0) @binding(2) aliveIndices` und `@group(0) @binding(3) drawArgs`:
+   - In `Simulate(encoder, dt)` **und** `SimulateWeather(encoder, ...)`: `encoder.ClearBuffer(indirectArgsBuffer_.Get(), 4ull, 4ull)` setzt `instanceCount = 0` auf GPU; sowohl `cs_simulate` (`particles_sim.wgsl`) als auch `cs_weather` (`weather_sim.wgsl`) binden `@group(0) @binding(2) aliveIndices` und `@group(0) @binding(3) drawArgs` und kompakten alle aktiven/sichtbaren Partikel (inkl. aktivem Wetteranteil bei `weather_sim`):
      ```wgsl
      let slot = atomicAdd(&drawArgs.instanceCount, 1u);
      aliveIndices[slot] = idx;
      ```
    - In `vs_particle` (`particles_render.wgsl`): `let realIdx = aliveIndices[instIdx]; let p = particles[realIdx];` (Read-Only Storage `@group(0) @binding(3)`).
-   - In `GpuParticleSystem::Render`: Ersetze `pass.Draw(6u, maxParticles_, 0u, 0u);` durch **`pass.DrawIndirect(indirectArgsBuffer_.Get(), 0u);`** (0 verworfene Vertices!).
+   - In `GpuParticleSystem::Render`: Ersetze `pass.Draw(6u, maxParticles_, 0u, 0u);` durch **`pass.DrawIndirect(indirectArgsBuffer_.Get(), 0u);`** (0 verworfene Vertices für Rauch, Funken *und* Wetter!).
 
 2. **Half-Res Volumetric Smoke/Mist Offscreen Target + Premultiplied Composite (`particles_composite.wgsl`):**
    - Für `gpuSmokeParticles_` (`additiveBlend == false`) ergänze `SetHalfResEnabled(bool enabled)`.
@@ -1065,7 +1066,7 @@ Für echte Studio-/Photogrammetrie-Drops (sobald online ausgeführt oder Dateien
 | **Shadow Maps** | `2048×2048` `Depth32F` (`16 MB`), 3× volle Draws | **`1024² × 3` Array (`12 MB`)**, 60 % weniger Draws | `Depth32F` 2DArray + Per-Cascade Culling + Staggering (`Perf-3`) |
 | **Post-Processing Pyramide** | Ungepoolte Targets + Full-Res `SSR` & `GodRays` | **RenderGraph Aliasing** + `Half-SSR` + `Quarter-GodRays` | `RenderGraph::Compile()`, `ssr_half.wgsl`, `godrays_quarter.wgsl` (`Perf-5/7`) |
 | **Szenen-Texturen (40× 1024²)** | `~212 MB` VRAM (`RGBA8`) + `~180 MB` CPU-RAM | **`~53 MB` VRAM (`BC7/KTX2`)** + **`0 MB` CPU-RAM** | `KTX2/BC7` + sofortiges `.swap({})` nach Upload (`Perf-9`) |
-| **Partikel (48k Slots)** | `49.152` Vertices/Frame + Fullscreen `4× MSAA` Smoke | **`DrawIndirect` (~300–2k)** + `Half-Res Smoke` | GPU `AliveList` + Premultiplied Composite (`Perf-4`) |
+| **Partikel (52k Slots)** | `53.248` Vertices/Frame + Fullscreen `4× MSAA` Smoke | **`DrawIndirect` (~300–2.5k)** + `Half-Res Smoke` | GPU `AliveList` (`particles_sim` + `weather_sim`) + Premultiplied Composite (`Perf-4`) |
 | **Terrain / Ocean / Track** | `~510k` ungecullte Tris + 120 Track-Buffers | **`~85k–130k` Tris** + **3 gemergte Track-Buffer** | `8×8` Chunk-LOD + Küsten-Prune + Single-Buffer-Merge (`Perf-8`) |
 
 - **WebGPU Sync-Regelwerk für Gemini Helium (Strikt einhalten!):**
@@ -1132,14 +1133,79 @@ Für echte Studio-/Photogrammetrie-Drops (sobald online ausgeführt oder Dateien
 
 ---
 
-## Phase 5 — Vollständige Verifikation, Performance-Benchmarks & Visuelle Abnahme
+## Phase 5 — Public Beta Readiness (Spiel-Loop, KI-Bremsen, Settings-UI, Grafik-Polish & `TAA`)
+
+> **Ziel:** Verwandelt den technisch schnellen Stand nach Phase 4 in eine runde, spielerfreundliche **Public Beta** ohne Stubs, Dead-Ends, blinde KI oder fehlende Menüs.
+
+### Aufgabe 5.1 — Vollständiger Spiel-Loop, Hauptmenü, Settings & Persistenz (`RacerApp.cpp`, `RacerHud.cpp`, `SaveManager.hpp/.cpp`, `InputRouter.cpp`)
+
+1. **Titelbildschirm, 3D-Garage & Streckenauswahl vor Rennstart (`AppFlowState`):**
+   - Füge `enum class AppFlowState : uint8_t { TitleMenu = 0, GarageSelect, TrackSelect, LoadingRace, InRace, PostRaceSummary, Settings };` in `RacerApp` ein (`--headless` & `--quick-race` überspringen das Menü direkt nach `InRace`, damit alle automatisierten Benchmarks weiter ohne Klick laufen).
+   - Im Hintergrund von `TitleMenu` / `GarageSelect` kreist eine sanfte **3D-Showcase-Kamera** um das aktuell gewählte Auto auf einer beleuchteten Ausstellungsplattform (kein grauer Start-Screen!).
+   - **`TrackSelect` zeigt pro Kurs:** Biom, Länge, Bestzeit, beste Drift-Punkte, verdiente Medaille (`Bronze/Silver/Gold/Platinum`) sowie **Strecken-Richtung `Forward / Reverse`**!
+   - **Reverse-Layouts für alle 4 Kurse (8 Strecken sofort!):** In `TrackDef` / `ConfigLoader` Option `reverse = true` einbauen: kehrt `controlPoints`-Reihenfolge um, spiegelt `bankDeg` & `curbLeft/Right`, re-skaliert `boostPads` (`s' = totalLen - s`) → **sofort 8 spielbare Kurse**!
+
+2. **Vollständiger `Grand Prix`-Modus, `Drift Attack` & Ziel-Leaderboard (P1–P6):**
+   - **Ziel-Ergebnis-Tabelle in [`RacerHud.cpp`](src/render/RacerHud.cpp#L678-L697):** Berechne und zeige im Finish-Overlay alle **6 Teilnehmer (`P1..P6`)** mit Namen, Fahrzeugklasse, Zielzeit/Abstand und GP-Punkten + **4 Buttons**: `"Next Race"` (im GP) / `"Instant Restart [R]"` / `"Track Select"` / `"Main Menu"`.
+   - **`Grand Prix` Meisterschaft (4 Läufe):** Nach jedem GP-Lauf speichert `RaceWorld` Punkte aller 6 Fahrer (`std::array<int32_t, 6>`), `"Next Race"` lädt automatisch die nächste Strecke (`coral_coast → alpine_ridge → red_rock_arch → bay_bridge_metro`) und krönt am Ende Gesamtsieger + Pokalstufe!
+   - **`Drift Attack` Fokus-Regeln:** `2` Runden (oder `150 s` Zeitlimit), sichtbare **Clipping-Zone-Markierungen** am Scheitelpunkt/Außenrand mit `+2×`-Drift-Multiplikator sowie Live-Anzeige des nächsten Medaillen-Ziels.
+
+3. **Einstellungs-Menü (`Settings`) & Erweiterte Persistenz (`SaveManager.hpp/.cpp`):**
+   - Speichere in `data/records.json` (bzw. `data/settings.json`, `version = 2`): Grafik-Preset (`Low / Balanced / High / Ultra`), `MSAA`, `ResolutionScale` (`0.65..1.0`), `Fullscreen/Borderless`, Lautstärken (`Master / Engine / Sfx / Ui`), `Transmission (Auto / Manual)`, `Difficulty (Easy / Normal / Pro / Ace)`, Fahrhilfen (`Abs / TractionControl / DriftAssist`) sowie geänderte Tastatur-/Gamepad-Bindings (`data/controls.json`).
+   - **Manuelles Schalten & Key-Rebinding (`InputRouter.hpp/.cpp`, `ArcadeCar.cpp`):** Ergänze `ShiftUp` (`E` / Pad `RB`) & `ShiftDown` (`Q` / Pad `LB`) in `ControlsConfig` + `data/controls.json`, erweitere `ParseKeyName` in [`InputRouter.cpp`](src/app/InputRouter.cpp#L17-L48) sauber um `"E"` → `bgl::Key::E` und `"Q"` → `bgl::Key::Q` und ergänze optionalen `manualGearbox`-Modus in `ArcadeCar`.
+   - **Erste-30-Sekunden-Onboarding & Stuck-Hilfe:** Dezent eingeblendetes Steuerungs-Spickzettel-Overlay während des allerersten Countdowns (`[WASD/Pfeile] Fahren  [Space] Drift  [Shift] Boost  [V] Kamera  [Tab/P] Menü  [Esc] Beenden`) + automatischer HUD-Hinweis `"Stuck? Press [Backspace] to Reset"`, falls `speedKmh < 8` für `> 2.5 s`.
+
+### Aufgabe 5.2 — Intelligente KI-Rivalen (`AiRivalController.hpp/.cpp`)
+
+1. **Vorausschauendes Kurvenbremsen (`60–110 m` Look-Ahead):**
+   - Miss maximale Krümmung auf `s + [18 m, 48 m, 85 m]`, berechne physikalische Ziel-Kurvengeschwindigkeit `vCornerMax = sqrt(mu_eff * 9.81 / max(|curv|, 1e-4))` und dosiere `input.throttle` / `input.brake` progressiv statt stur auf `1.0f` in jede Haarnadel zu rasen!
+2. **Schwierigkeitsgrade & Echte Fahrzeugklassen-Werte:**
+   - `AiDifficulty`: `Easy (0.86×)`, `Normal (0.94×)`, `Pro (1.00×)`, `Ace (1.05× + späteres Bremsen)`.
+   - Lade für jeden KI-Rivalen tatsächlich seine jeweilige Fahrzeug-JSON (`phantom_r.json`, `apex_s.json`, `coupe.json`) statt die Spieler-Konfiguration global zu klonen!
+3. **Echte Überhol- & Abwehrlogik:** Seitlicher Abstandscheck in `s ± 10 m` mit sanfter Spurwahl (`smoothDamp` auf `targetLaneD`) + Verteidigung auf der Innenlinie auf den letzten `400 m`.
+
+### Aufgabe 5.3 — Grafik-, Cockpit-, Strecken-Lesbarkeits- & UI-Polish (`gen_car.py`, `ChaseCamController`, `TrackMeshBuilder`, `pbr.wgsl`, `RacerHud`)
+
+1. **Detailliertes Interieur, Fahrer-Ausbau & `CockpitCam`:**
+   - In [`tools/assets/gen_car.py`](tools/assets/gen_car.py) & [`RacerPrefabManager.cpp#L517-L530`](src/render/RacerPrefabManager.cpp#L517-L530): Auf bestehendem `Driver_Helmet` und `Dashboard_Emissive` aufbauen — Schalensitze, Armaturenbrett mit Mittelkonsole, Überrollbügel sowie **animierte Unterarme/Handschuhe** an `Driver_Wheel_Rig` ergänzen!
+   - In [`ChaseCamController.hpp/.cpp`](src/app/ChaseCamController.hpp): Ergänze 5. Ansicht **`CockpitCam`** direkt hinter der Windschutzscheibe mit realistischer Kopf-Trägheit (triggert in `RacerAudio::Update` ebenfalls `inCockpitOrHood = true`).
+2. **Tunnel-IBL-Dämpfung, Light-Popping-Fix & Pfützen-Wellen:**
+   - **`pbr.wgsl` Tunnel-/Innenraum-Specular-Dämpfung:** Übergebe `tunnelFactor01` in `SceneGlobals` und blende bei `car.inTunnel` das blaue Himmel-IBL weich herunter (`* mix(1.0, 0.22, tunnelFactor)`), während warme Tunnel-Deckenlichter dominieren!
+   - **Weiches Ausblenden entfernter Rivalen-Lichter:** In [`RacerApp.cpp`](src/app/RacerApp.cpp#L796-L819) Scheinwerfer-Intensität mit der Entfernung über die letzten `15 m` sanft auf `0` ausfaden statt beim Wechsel der 3 nächsten Rivalen hart umzuschalten + optionale weiche 3D-Lichtkegel-Meshes vor Scheinwerfern bei Nacht/Regen.
+   - **Pfützen-Spritzwellen & leichtes Schmutz-/Kratzer-Feedback:** Bei `WallHardImpact` / `CarBump` erhöht sich `visualDamage01` / `visualDirt01` auf dem Karosserie-Shader (leichte matte Kratzer/Staub im unteren Schwellerbereich bis zum Reset/Neustart).
+3. **Kurven-Lesbarkeit bei Highspeed & Start-Inszenierung (`TrackMeshBuilder.cpp`, `RacerPrefabManager.cpp`, `track.wgsl`):**
+   - Automatische **reflektierende/leuchtende Kurven-Chevron-Tafeln (`>>>` / `<<<`)** am Kurven-Außenrand für alle Stellen mit `|curvature| > 0.011`.
+   - **Startgrid-Boxen (`P1..P6`), weiße Startlinie & Startampel-Brücke** mit `3 × 2` roten auf Grün schaltenden LED-Paaren synchron zum Countdown.
+   - **Biom-spezifische Fahrbahn-Übergänge (`track.wgsl`):** Eingewehter Sand auf den Seitenstreifen in `Beach`/`Canyon`, Schneematsch in `Alpine`, abgetrocknete Ideallinie bei Regen.
+4. **HUD-Aufwertung, Proximity-Radar & Credits-Screen (`RacerHud.cpp`, `MinimapPass.cpp`):**
+   - **Motorsport-HUD:** Drehzahl-/Tacho-Arc (Custom-Canvas/Quad-Bogen über `UiSystem`), großer Gang-Indikator, **Proximity-Radar** um den eigenen Pfeil herum (zeigt linke/rechte/hintere Gegner im toten Winkel!).
+   - **Credits-/Lizenzen-Screen** im Hauptmenü für verwendete Engine-/CC0-/CC-BY-Assets (`miniaudio`, `Poly Haven`, `Three.js`/`Khronos`).
+
+### Aufgabe 5.4 — Temporal Anti-Aliasing (`TAA`) & Shader-Prewarm (`EngineCore.cpp`, `PostProcessPass`, `ShaderManager.cpp`)
+
+1. **Optionales `TAA` (`taa.wgsl` + Subpixel Halton-Jitter in `Camera`):** Historien-Buffer (`RGBA16F`) + Variance-Clamping (`3×3` Nachbarschaft) beseitigt Kantenflimmern an Speichen, Leitplanken und Alpha-Nadelbäumen; im Settings-Menü zwischen `FXAA` und `TAA` wählbar (`taa.wgsl` in `ShaderManager.cpp` & `compile_shaders_spirv.mjs` einbinden!).
+2. **Pipeline-/Shader-Prewarm im Ladebildschirm:** Führe in `LoadStage::ActivateWorld` 1 stummen Offscreen-Warmup-Draw mit aktiven Regen-/Boost-/Partikel-/SSR-Pipelines aus → **null erster Ruckler** beim allerersten Boost oder Tunnel-Eintritt!
+
+- **Gate Phase 5:**
+  ```bash
+  NAGA_WASM_PATH=/tmp/naga_tools/node_modules/naga-wasm/dist/node.js node engine/scripts/compile_shaders_spirv.mjs && \
+  NAGA_WASM_PATH=/tmp/naga_tools/node_modules/naga-wasm/dist/node.js node engine/scripts/compile_shaders_spirv.mjs --check && \
+  NAGA_WASM_PATH=/tmp/naga_tools/node_modules/naga-wasm/dist/node.js node games/3d-racer/tools/compile_racer_shaders.mjs && \
+  cmake --build build/Release --target 3d_racer racer_sim_tests bgl_unit_tests -j8 && \
+  ./build/Release/racer_sim_tests && \
+  ./build/Release/bgl_unit_tests
+  ```
+
+---
+
+## Phase 6 — Vollständige Gesamt-Verifikation, Performance-Benchmarks & Public-Beta-Abnahme
 
 ```bash
 # 1. Architektur- & Shader-Sync-Checks
 python3 engine/scripts/check_layering.py && \
 python3 engine/scripts/check_shader_sync.py && \
 
-# 2. Komplett-Build + alle Tests (inkl. Phase-1-Physiktests + GpuParticle 80B + Z-PrePass + Shadow-LOD + Chunk-Culling Tests)
+# 2. Komplett-Build + alle Tests (Phase 1 Physik + Phase 3 Audio + Phase 4 Perf/Indirect-Particles + Phase 5 Reverse/KI-Braking/GP/TAA)
 cmake --build build/Release --target 3d_racer racer_sim_tests bgl_unit_tests -j8 && \
 ./build/Release/racer_sim_tests && \
 ctest --test-dir build/Release --output-on-failure -R "RacerSmoke|TrackSpline|ArcadeCar|RaceSession|AiRivals|GhostRecorder|Airborne|H5Features|LayeringCheck|ShaderSyncCheck|AllUnitTests" && \
@@ -1162,69 +1228,10 @@ ctest --test-dir build/Release --output-on-failure -R "RacerSmoke|TrackSpline|Ar
 2. **Performance-Zielwerte (`--backend webgpu` auf Desktop-GPU bei `1080p/1440p` Balanced Preset):**
    - CPU Frame-Vorbereitung (`Update + Culling + Encode`): **`< 1.8 ms`** (Zero Heap-Churn in Render-Loop, 1 `Submit()` pro Frame).
    - GPU ShadowPass: **`<= 1.2 ms`** (dank Per-Cascade Culling & Staggering).
-   - GPU Post-Process (GTAO + Bloom + Half-Res SSR + Tonemap + FXAA): **`<= 2.2 ms`**.
+   - GPU Post-Process (GTAO + Bloom + Half-Res SSR + Tonemap + FXAA/TAA): **`<= 2.2 ms`**.
    - **Gesamt-GPU-Framezeit:** **`< 6.9 ms`** (**`>= 144 FPS` Ziel** bei `Balanced WebGPU`, **`>= 100 FPS`** bei `Realistic High` `4× MSAA`).
-3. **Realistische GPU-Partikel:** Im Action-/Regen-Screenshot (`read_file` Sichtprüfung!) deutlich sichtbare, sonnen-/scheinwerfer-beleuchtete volumetrische Drift-/Staub-Wolken (keine flachen Kreise!), realistische Diffusor-Regengischt & weiß-orange glühende Schwarzkörper-Funken; `GpuParticleSystem` nutzt nachweislich `DrawIndirect` ohne tote Instanz-Vertices.
-4. **High-Poly-Fahrzeuge, Natur & Realismus:** Class-A-Karosserie ohne Block-Anbauteile, geschlossene Radhäuser, CNC-Speichenfelgen & Reifenprofil, echte Scheibenspiegelung, **karmesinrote** Rückleuchten, dezenter sauberer Bloom ohne Milchschleier, Alpha-Blattschatten (`MASK`) an Palmen/Tannen/Laubbäumen, verwitterte Betonwände & W-Profil-Leitplanken.
-5. **Fluidität & Fullscreen/ESC:** Perfekte Ausrichtung von Auto, Rädern, Skidmarks und `SmoothDamp`-Kamera im Action-Shot (`260` Frames). Verifiziere im Code/Test, dass Fullscreen + WebGPU-Default ohne `--windowed`/`--headless`/`--backend` greifen und `SDLK_ESCAPE` jederzeit sauber beendet.
+3. **Realistische GPU-Partikel:** Im Action-/Regen-Screenshot (`read_file` Sichtprüfung!) deutlich sichtbare, sonnen-/scheinwerfer-beleuchtete volumetrische Drift-/Staub-Wolken (keine flachen Kreise!), realistische Diffusor-Regengischt & weiß-orange glühende Schwarzkörper-Funken; `GpuParticleSystem` nutzt nachweislich `DrawIndirect` ohne tote Instanz-Vertices (`particles_sim` + `weather_sim`).
+4. **High-Poly-Fahrzeuge, Natur & Realismus:** Class-A-Karosserie ohne Block-Anbauteile, geschlossene Radhäuser, CNC-Speichenfelgen & Reifenprofil, echte Scheibenspiegelung, **karmesinrote** Rückleuchten, dezenter sauberer Bloom ohne Milchschleier, Alpha-Blattschatten (`MASK`) an Palmen/Tannen/Laubbäumen, verwitterte Betonwände, W-Profil-Leitplanken, Kurven-Chevrons & Tunnel-IBL-Dämpfung.
+5. **Fluidität & Fullscreen/ESC:** Perfekte Ausrichtung von Auto, Rädern, Skidmarks und `SmoothDamp`-Kamera im Action-Shot (`260` Frames). Verifiziere im Code/Test, dass Fullscreen + WebGPU-Default + Titelmenü ohne `--windowed`/`--headless`/`--backend`/`--quick-race` greifen und `SDLK_ESCAPE` jederzeit sauber beendet.
 6. **Audio-Engine-Features & WebAudio-Parity:** Alle `SoundEngineTest`-Fälle (`BusRoutingAndDucking`, `PreloadAndOneShotPolyphony`, `DopplerAndSpatialParamsClamping`, `ReverbAndFilterStateSafety`) bestehen; `UpdateListener` übergibt `up + velocity`, `ma_sound_init_copy` verhindert Disk-I/O während der Fahrt, Tunnel-Reverb nutzt DSP-Delay statt `+22 %`-Pitch-Hack, und `BGL_ENABLE_AUDIO` lässt sich sauber mit `EMSCRIPTEN`/WASM konfigurieren.
-
-
----
-
-## Phase 6 — Public Beta Readiness (Spiel-Loop, KI-Bremsen, Settings-UI, Grafik-Polish & Beta-Stabilität)
-
-> **Ziel:** Verwandelt den technisch fertigen Stand nach Phase 5 in eine runde, spielerfreundliche **Public Beta** ohne Stubs, Dead-Ends, blinde KI oder fehlende Menüs.
-
-### Aufgabe 6.1 — Vollständiger Spiel-Loop, Hauptmenü, Settings & Persistenz (`RacerApp.cpp`, `RacerHud.cpp`, `SaveManager.hpp/.cpp`)
-
-1. **Titelbildschirm, 3D-Garage & Streckenauswahl vor Rennstart (`AppFlowState`):**
-   - Füge `enum class AppFlowState : uint8_t { TitleMenu = 0, GarageSelect, TrackSelect, LoadingRace, InRace, PostRaceSummary, Settings };` in `RacerApp` ein (`--headless` & `--quick-race` überspringen das Menü direkt nach `InRace`).
-   - Im Hintergrund von `TitleMenu` / `GarageSelect` kreist eine sanfte **3D-Showcase-Kamera** um das aktuell gewählte Auto auf einer beleuchteten Ausstellungsplattform (kein grauer Start-Screen!).
-   - **`TrackSelect` zeigt pro Kurs:** Biom, Länge, Bestzeit, beste Drift-Punkte, verdiente Medaille (`Bronze/Silver/Gold/Platinum`) sowie **Strecken-Richtung `Forward / Reverse`**!
-   - **Reverse-Layouts für alle 4 Kurse (8 Strecken sofort!):** In `TrackDef` / `ConfigLoader` Option `reverse = true` einbauen: kehrt `controlPoints`-Reihenfolge um, spiegelt `bankDeg` & `curbLeft/Right`, re-skaliert `boostPads` (`s' = totalLen - s`) → **sofort 8 spielbare Kurse**!
-
-2. **Vollständiger `Grand Prix`-Modus, `Drift Attack` & Ziel-Leaderboard (P1–P6):**
-   - **Ziel-Ergebnis-Tabelle in [`RacerHud.cpp`](src/render/RacerHud.cpp#L678-L697):** Berechne und zeige im Finish-Overlay alle **6 Teilnehmer (`P1..P6`)** mit Namen, Fahrzeugklasse, Zielzeit/Abstand und GP-Punkten + **3 Buttons**: `"Next Race"` (im GP) / `"Instant Restart [R]"` / `"Track Select"` / `"Main Menu"`.
-   - **`Grand Prix` Meisterschaft (4 Läufe):** Nach jedem GP-Lauf speichert `RaceWorld` Punkte aller 6 Fahrer (`std::array<int32_t, 6>`), `"Next Race"` lädt automatisch die nächste Strecke (`coral_coast → alpine_ridge → red_rock_arch → bay_bridge_metro`) und krönt am Ende Gesamtsieger + Pokalstufe!
-   - **`Drift Attack` Fokus-Regeln:** `2` Runden (oder `150 s` Zeitlimit), sichtbare **Clipping-Zone-Markierungen** am Scheitelpunkt/Außenrand mit `+2×`-Drift-Multiplikator sowie Live-Anzeige des nächsten Medaillen-Ziels.
-
-3. **Einstellungs-Menü (`Settings`) & Erweiterte Persistenz (`SaveManager.hpp/.cpp`):**
-   - Speichere in `data/records.json` (bzw. `data/settings.json`, `version = 2`): Grafik-Preset (`Low / Balanced / High / Ultra`), `MSAA`, `ResolutionScale` (`0.65..1.0`), `Fullscreen/Borderless`, Lautstärken (`Master / Engine / Sfx / Ui`), `Transmission (Auto / Manual)`, `Difficulty (Easy / Normal / Pro / Ace)`, Fahrhilfen (`Abs / TractionControl / DriftAssist`) sowie geänderte Tastatur-/Gamepad-Bindings (`data/controls.json`).
-   - **Manuelles Schalten & Fahrhilfen (`InputRouter.hpp` + `ArcadeCar.cpp`):** Ergänze `ShiftUp` (`E` / Pad `RB`) & `ShiftDown` (`Q` / Pad `LB`) in `ControlsConfig` + optionalen `manualGearbox`-Modus in `ArcadeCar`.
-   - **Erste-30-Sekunden-Onboarding & Stuck-Hilfe:** Dezent eingeblendetes Steuerungs-Spickzettel-Overlay während des allerersten Countdowns (`[WASD/Pfeile] Fahren  [Space] Drift  [Shift] Boost  [V] Kamera  [Tab] Menü  [Esc] Beenden`) + automatischer HUD-Hinweis `"Stuck? Press [Backspace] to Reset"`, falls `speedKmh < 8` für `> 2.5 s`.
-
-### Aufgabe 6.2 — Intelligente KI-Rivalen (`AiRivalController.hpp/.cpp`)
-
-1. **Vorausschauendes Kurvenbremsen (`60–110 m` Look-Ahead):**
-   - Miss maximale Krümmung auf `s + [18 m, 48 m, 85 m]`, berechne physikalische Ziel-Kurvengeschwindigkeit `vCornerMax = sqrt(mu_eff * 9.81 / max(|curv|, 1e-4))` und dosiere `input.throttle` / `input.brake` progressiv statt stur auf `1.0f` in jede Haarnadel zu rasen!
-2. **Schwierigkeitsgrade & Echte Fahrzeugklassen-Werte:**
-   - `AiDifficulty`: `Easy (0.86×)`, `Normal (0.94×)`, `Pro (1.00×)`, `Ace (1.05× + späteres Bremsen)`.
-   - Lade für jeden KI-Rivalen tatsächlich seine jeweilige Fahrzeug-JSON (`phantom_r.json`, `apex_s.json`, `coupe.json`) statt die Spieler-Konfiguration global zu klonen!
-3. **Echte Überhol- & Abwehrlogik:** Seitlicher Abstandscheck in `s ± 10 m` mit sanfter Spurwahl (`smoothDamp` auf `targetLaneD`) + Verteidigung auf der Innenlinie auf den letzten `400 m`.
-
-### Aufgabe 6.3 — Grafik-, Cockpit-, Strecken-Lesbarkeits- & UI-Polish (`gen_car.py`, `ChaseCamController`, `TrackMeshBuilder`, `pbr.wgsl`, `RacerHud`, `EngineCore`)
-
-1. **Detailliertes Interieur, animierter Fahrer & `CockpitCam`:**
-   - In [`gen_car.py`](tools/assets/gen_car.py): Schalensitze, Armaturenbrett mit Mittelkonsole, Überrollbügel-Andeutung sowie eine stilisierte **Rennfahrer-Silhouette mit Helm & Handschuhen**, deren Hände an das `Driver_Wheel_Rig` geparentet sind!
-   - In [`ChaseCamController.hpp/.cpp`](src/app/ChaseCamController.hpp): Ergänze 5. Ansicht **`CockpitCam`** direkt hinter der Windschutzscheibe mit realistischer Kopf-Trägheit.
-2. **Tunnel-IBL-Dämpfung, Light-Popping-Fix & Pfützen-Wellen:**
-   - **`pbr.wgsl` Tunnel-/Innenraum-Specular-Dämpfung:** Übergebe `tunnelFactor01` in `SceneGlobals` (oder per `track.wgsl`/PBR-Faktor) und blende bei `car.inTunnel` das blaue Himmel-IBL weich herunter (`* mix(1.0, 0.22, tunnelFactor)`), während warme Tunnel-Deckenlichter dominieren!
-   - **Weiches Ausblenden entfernter Rivalen-Lichter:** In [`RacerApp.cpp`](src/app/RacerApp.cpp#L796-L819) Scheinwerfer-Intensität mit der Entfernung über die letzten `15 m` sanft auf `0` ausfaden statt beim Wechsel der 3 nächsten Rivalen hart umzuschalten + optionale weiche 3D-Lichtkegel-Meshes vor Scheinwerfern bei Nacht/Regen.
-   - **Pfützen-Spritzwellen & leichtes Schmutz-/Kratzer-Feedback:** Bei `WallHardImpact` / `CarBump` erhöht sich `visualDamage01` / `visualDirt01` auf dem Karosserie-Shader (leichte matte Kratzer/Staub im unteren Schwellerbereich bis zum Reset/Neustart).
-3. **Kurven-Lesbarkeit bei Highspeed & Start-Inszenierung (`TrackMeshBuilder.cpp`, `RacerPrefabManager.cpp`, `track.wgsl`):**
-   - Automatische **reflektierende/leuchtende Kurven-Chevron-Tafeln (`>>>` / `<<<`)** am Kurven-Außenrand für alle Stellen mit `|curvature| > 0.011`.
-   - **Startgrid-Boxen (`P1..P6`), weiße Startlinie & Startampel-Brücke** mit `3 × 2` roten auf Grün schaltenden LED-Paaren synchron zum Countdown.
-   - **Biom-spezifische Fahrbahn-Übergänge (`track.wgsl`):** Eingewehter Sand auf den Seitenstreifen in `Beach`/`Canyon`, Schneematsch in `Alpine`, abgetrocknete Ideallinie bei Regen.
-4. **HUD-Aufwertung, Proximity-Radar & Credits-Screen (`RacerHud.cpp`, `MinimapPass.cpp`):**
-   - **Motorsport-HUD:** Drehzahl-/Tacho-Arc (Custom-Canvas/Quad-Bogen über `UiSystem`), großer Gang-Indikator, **Proximity-Radar** um den eigenen Pfeil herum (zeigt linke/rechte/hintere Gegner im toten Winkel!).
-   - **Credits-/Lizenzen-Screen** im Hauptmenü für verwendete Engine-/CC0-/CC-BY-Assets (`miniaudio`, `Poly Haven`, `Three.js`/`Khronos`).
-
-### Aufgabe 6.4 — Temporal Anti-Aliasing (`TAA`), Shader-Prewarm & Beta-Deployment (`EngineCore.cpp`, `PostProcessPass`)
-
-1. **Optionales `TAA` (`taa.wgsl` + Subpixel Halton-Jitter in `Camera`):** Historien-Buffer (`RGBA16F`) + Variance-Clamping (`3×3` Nachbarschaft) beseitigt Kantenflimmern an Speichen, Leitplanken und Alpha-Nadelbäumen; im Settings-Menü zwischen `FXAA` und `TAA` wählbar.
-2. **Pipeline-/Shader-Prewarm im Ladebildschirm:** Führe in `LoadStage::ActivateWorld` 1 stummen Offscreen-Warmup-Draw mit aktiven Regen-/Boost-/Partikel-/SSR-Pipelines aus → **null erster Ruckler** beim allerersten Boost oder Tunnel-Eintritt!
-3. **Verbindliches Gate Phase 6 (Public Beta Sign-Off):**
-   - `racer_sim_tests` inkl. Tests für **Reverse-Strecken-Validierung**, **KI-Kurvenbremsen ohne Wand-Crash** und **Grand-Prix-4-Rennen-Durchlauf**.
-   - `bgl_unit_tests` inkl. `Audio`- & `TAA`-Sicherheitstests.
-   - Manuelle + automatisierte WebGPU-Prüfung: Start im **Fullscreen-Titelmenü** → Auto-/Streckenwechsel (`Forward` & `Reverse`) → Settings speichern/neu laden → Komplettes 3-Runden-Rennen mit KI → Ziel-Leaderboard (`P1..P6`) → sauberer Exit über `ESC`.
+7. **Public-Beta-Flow-Check:** Start im **Fullscreen-Titelmenü** → Auto-/Streckenwechsel (`Forward` & `Reverse`) → Settings speichern/neu laden → KI bremst sauber vor Haarnadeln (`racer_sim_tests`) → Komplettes 3-Runden-Rennen / 4-Lauf-Grand-Prix → Ziel-Leaderboard (`P1..P6`) → sauberer Exit über `ESC`.
