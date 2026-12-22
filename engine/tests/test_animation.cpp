@@ -429,3 +429,44 @@ TEST(AnimationTest, UpdateAnimationClampsNegativeDeltaTimeAndWrapsCleanly) {
     EXPECT_NEAR(scene.animationTime, 1.0f, 1e-4f);
     EXPECT_NEAR(node->translation.x, 5.0f, 1e-4f);
 }
+
+TEST(AnimationTest, PerRigAnimatorCrossfadeAndEventNotify) {
+    Scene scene;
+    auto node = std::make_shared<SceneNode>();
+    scene.allNodes.push_back(node);
+    scene.rootNodes.push_back(node);
+
+    Animation idle;
+    idle.name = "Idle";
+    idle.duration = 1.0f;
+    idle.channels.push_back(AnimationChannel{.samplerIndex = 0, .targetNodeIndex = 0, .path = AnimationPath::Translation});
+    idle.samplers.push_back(AnimationSampler{
+        .timestamps = {0.0f, 1.0f}, .keyframeValues = {0, 0, 0, 0, 0, 0}, .interpolation = AnimationInterpolation::Linear});
+
+    Animation run;
+    run.name = "Run";
+    run.duration = 1.0f;
+    run.channels.push_back(AnimationChannel{.samplerIndex = 0, .targetNodeIndex = 0, .path = AnimationPath::Translation});
+    run.samplers.push_back(AnimationSampler{
+        .timestamps = {0.0f, 1.0f}, .keyframeValues = {10, 0, 0, 10, 0, 0}, .interpolation = AnimationInterpolation::Linear});
+
+    scene.animations.push_back(std::move(idle));
+    scene.animations.push_back(std::move(run));
+
+    const size_t animIdx = scene.AddAnimator(0, true);
+    int notifyCount = 0;
+    scene.animators[animIdx].notifies.push_back(AnimNotify{.timeSec = 0.1f, .eventName = "footstep"});
+    scene.animators[animIdx].onNotify = [&](std::string_view ev) {
+        if (ev == "footstep") ++notifyCount;
+    };
+
+    scene.CrossfadeAnimator(animIdx, 1, 0.4f);
+    scene.UpdateAnimation(0.2f);
+    EXPECT_EQ(notifyCount, 1);
+    EXPECT_NEAR(node->translation.x, 5.0f, 1e-3f);
+
+    scene.UpdateAnimation(0.2f);
+    EXPECT_NEAR(node->translation.x, 10.0f, 1e-3f);
+    EXPECT_EQ(scene.animators[animIdx].currentAnim, 1);
+    EXPECT_EQ(scene.animators[animIdx].nextAnim, -1);
+}

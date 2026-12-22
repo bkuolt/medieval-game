@@ -38,6 +38,7 @@ struct QuadtreeItem {
     float lodTransition{0.0f};   ///< Smooth transition factor [0.0..1.0] near LOD boundary
     float screenSpaceArea{1.0f}; ///< Projected NDC area [0.0..4.0]
     bool isDynamic{false};       ///< Cached dynamic-node flag for fast incremental Refit(true)
+    bool canOcclude{true};       ///< Whether this item may rasterize into the Hi-Z OcclusionBuffer
 };
 
 /**

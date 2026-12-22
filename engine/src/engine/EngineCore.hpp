@@ -8,10 +8,14 @@
 
 #include "audio/SoundEngine.hpp"
 #include "core/Camera.hpp"
+#include "core/EventBus.hpp"
 #include "core/Gamepad.hpp"
 #include "core/Types.hpp"
+#include "engine/EngineModule.hpp"
 #include "gpu/Context.hpp"
+#include "gpu/GpuParticleSystem.hpp"
 #include "gpu/Pipeline.hpp"
+#include "gpu/RenderFeature.hpp"
 #include "gpu/Skybox.hpp"
 #include "gpu/SpriteRenderer.hpp"
 #include "scene/AssetManager.hpp"
@@ -20,7 +24,9 @@
 #include "scene/RayPicker.hpp"
 #include "scene/Scene.hpp"
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -177,8 +183,20 @@ public:
 
     [[nodiscard]] core::Camera& GetCamera() noexcept { return camera_; }
     [[nodiscard]] core::Gamepad& GetGamepad() noexcept { return gamepad_; }
+    [[nodiscard]] core::EventBus& GetEventBus() noexcept { return eventBus_; }
     [[nodiscard]] scene::AssetManager& GetAssetManager() noexcept { return assetManager_; }
     [[nodiscard]] audio::SoundEngine& GetSoundEngine() noexcept { return soundEngine_; }
+
+    /** @brief Registers a composable runtime module (attached on Initialize or immediately if initialized). */
+    core::Result<void> RegisterModule(std::shared_ptr<IEngineModule> module);
+    /** @brief Detaches and removes a registered runtime module by name. */
+    void UnregisterModule(std::string_view name);
+    /** @brief Configures fixed-timestep rate in Hz for module `OnFixedUpdate` (0 disables fixed ticks). */
+    void SetFixedTimestepHz(float hz) noexcept {
+        fixedStepSec_ = (std::isfinite(hz) && hz > 0.0f) ? (1.0f / std::clamp(hz, 1.0f, 1000.0f)) : 0.0f;
+        fixedAccumulatorSec_ = 0.0f;
+    }
+    [[nodiscard]] float GetFixedStepSec() const noexcept { return fixedStepSec_; }
 
     /** @brief Switches active KTX2 texture transcoding target at runtime and re-uploads loaded KTX2 assets. */
     void SetKtxCompressionTarget(scene::KtxTranscodeTarget target);
@@ -190,8 +208,11 @@ public:
     [[nodiscard]] gpu::SpriteRenderer& GetSpriteRenderer() noexcept { return spriteRenderer_; }
     [[nodiscard]] const std::shared_ptr<scene::Scene>& GetScene() const noexcept { return activeScene_; }
 
-    /** @brief Rebuilds the spatial Quadtree covering the settlement world bounds. */
-    void RebuildSpatialIndex();
+    /** @brief Sets default world bounds used by RebuildSpatialIndex(). */
+    void SetQuadtreeBounds(const core::AABB& bounds) noexcept { quadtreeWorldBounds_ = bounds; }
+
+    /** @brief Rebuilds the spatial Quadtree covering the world bounds. */
+    void RebuildSpatialIndex(std::optional<core::AABB> customBounds = std::nullopt);
 
     /** @brief Focuses directional shadows within `radius` meters around the camera target (`0` = whole scene). */
     void SetShadowFocusRadius(float radius) noexcept { shadowFocusRadius_ = std::max(0.0f, radius); }
@@ -201,9 +222,24 @@ public:
     /** @brief Enqueues a 3D billboard into the frame's HDR transparent pass batch. */
     void SubmitBillboard(const core::Billboard& billboard) { spriteRenderer_.SubmitBillboard(billboard); }
 
+    /** @brief Registers a pluggable GPU render feature (shadow, opaque, transparent, overlay hooks). */
+    void AddRenderFeature(std::shared_ptr<gpu::IRenderFeature> feature);
+    /** @brief Unregisters a pluggable GPU render feature by name. */
+    void RemoveRenderFeature(std::string_view name);
+    /** @brief Enables or disables GPU compute frustum culling dispatch prior to rendering. */
+    void SetGpuCullerEnabled(bool enabled) noexcept { gpuCullerEnabled_ = enabled; }
+    [[nodiscard]] bool IsGpuCullerEnabled() const noexcept { return gpuCullerEnabled_; }
+    [[nodiscard]] gpu::GpuParticleSystem& GetGpuParticleSystem() noexcept { return gpuParticles_; }
+
 protected:
     /** @brief Called inside ActivateScene() after currentModelName_ is set. Override for UI sync hooks. */
     virtual void OnSceneActivated(std::string_view sourceUri) { (void)sourceUri; }
+    /** @brief Called inside RenderShadowPass() while the directional shadow depth pass is open (do NOT bind
+     * SceneGlobals!). */
+    virtual void OnRenderShadow(rhi::RenderPassEncoder& shadowPass, const glm::mat4& lightViewProj) {
+        (void)shadowPass;
+        (void)lightViewProj;
+    }
     /** @brief Called inside Render() right after RenderOpaqueScene in the 4x MSAA HDR pass. */
     virtual void OnRenderOpaque(rhi::RenderPassEncoder& hdrPass, const gpu::FrameView& frameView) {
         (void)hdrPass;
@@ -245,6 +281,7 @@ protected:
     std::unique_ptr<scene::FastGltfLoader> gltfLoader_{nullptr};
     std::shared_ptr<scene::Scene> activeScene_{nullptr};
     float shadowFocusRadius_{0.0f};
+    core::AABB quadtreeWorldBounds_{{-140.0f, -30.0f, -140.0f}, {140.0f, 50.0f, 140.0f}};
     std::unique_ptr<scene::Quadtree> quadtree_{nullptr};
 
     // Selection & Interactivity
@@ -271,6 +308,14 @@ protected:
     float hotReloadPollTimer_{0.0f};
     float lastDeltaTime_{0.016f};
     float elapsedTime_{0.0f};
+    float fixedStepSec_{0.0f};
+    float fixedAccumulatorSec_{0.0f};
+    core::EventBus eventBus_{};
+    std::vector<std::shared_ptr<IEngineModule>> modules_{};
+    std::vector<std::shared_ptr<IEngineModule>> attachedModules_{};
+    std::vector<std::shared_ptr<gpu::IRenderFeature>> renderFeatures_{};
+    bool gpuCullerEnabled_{false};
+    gpu::GpuParticleSystem gpuParticles_{};
 };
 
 } // namespace bgl::engine

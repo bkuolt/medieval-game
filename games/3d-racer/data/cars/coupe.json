@@ -1,0 +1,56 @@
+{
+  "id": "drift_coupe_01",
+  "name": "Azure GT Coupe",
+  "physics": {
+    "topSpeedNormalKmh": 235.0,
+    "topSpeedBoostKmh": 295.0,
+    "baseAccelMs2": 22.0,
+    "accelCurveExponent": 1.35,
+    "brakeDecelMs2": 34.0,
+    "coastDecelMs2": 5.5,
+    "gearTopSpeedsKmh": [55.0, 98.0, 142.0, 188.0, 232.0, 295.0],
+    "gearDownHysteresisKmh": 8.0,
+    "carHalfWidthM": 1.05,
+    "wheelRadiusM": 0.34
+  },
+  "drift": {
+    "minEntryKmh": 90.0,
+    "abortSpeedKmh": 70.0,
+    "minSteerToInitiate": 0.35,
+    "initiationDurationSec": 0.14,
+    "minAngleDeg": 18.0,
+    "maxAngleDeg": 40.0,
+    "speedRetention": 0.92,
+    "switchWindowSec": 0.85,
+    "maxComboMultiplier": 5,
+    "exitBoostTiersSec": [0.6, 1.5, 2.8],
+    "exitBoostSpeedKmh": [12.0, 22.0, 32.0],
+    "exitBoostDurationSec": [0.4, 0.7, 1.0]
+  },
+  "boost": {
+    "minActivationPercent": 33.3,
+    "drainPerSec": 18.5,
+    "driftChargeBasePerSec": 16.0,
+    "closeWallDistM": 1.4,
+    "closeWallChargeBonus": 0.5,
+    "curbChargeBonus": 0.25,
+    "padChargePercent": 20.0,
+    "startBoostImpulseKmh": 22.0
+  },
+  "wallSlide": {
+    "softImpactMaxDeg": 25.0,
+    "softSpeedLossPerSec": 0.06,
+    "hardImpactSpeedMult": 0.65,
+    "respawnStuckSec": 1.5
+  },
+  "camera": {
+    "chaseDistM": 5.8,
+    "chaseHeightM": 2.15,
+    "lookAheadM": 6.0,
+    "lookHeightM": 1.05,
+    "fovBaseDeg": 60.0,
+    "fovTopSpeedAddDeg": 8.0,
+    "fovBoostAddDeg": 10.0,
+    "maxRollDeg": 2.5
+  }
+}

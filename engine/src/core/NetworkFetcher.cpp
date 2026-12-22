@@ -6,6 +6,7 @@
 #include "core/Log.hpp"
 #include "core/ThreadPool.hpp"
 #include "core/Version.hpp"
+#include "core/Vfs.hpp"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -515,7 +516,12 @@ Result<std::vector<uint8_t>> NetworkFetcher::FetchSync(std::string_view url, con
 #endif
     }
 
-    // 4. Local filesystem path (with automatic percent-decoding fallback)
+    // 4. VFS virtual mountpoints (e.g. assets://) & local filesystem fallback
+    if (const auto vfsResolved{Vfs::Instance().Resolve(cleanedUri)}; vfsResolved.has_value()) {
+        return ReadLocalFileBytes(*vfsResolved, progressCb);
+    }
+
+    // 5. Local filesystem path (with automatic percent-decoding fallback)
     auto localRes = ReadLocalFileBytes(std::filesystem::path{cleanedUri}, progressCb);
     if (localRes) {
         return localRes;

@@ -1,0 +1,20 @@
+{
+  "keyboard": {
+    "steerLeft": ["A", "Left"],
+    "steerRight": ["D", "Right"],
+    "throttle": ["W", "Up"],
+    "brake": ["S", "Down"],
+    "drift": ["Space"],
+    "boost": ["LeftShift", "RightShift"],
+    "lookBack": ["C"],
+    "respawn": ["Backspace"],
+    "restart": ["R"],
+    "pause": ["Escape"]
+  },
+  "gamepad": {
+    "steeringDeadzone": 0.12,
+    "steeringExpo": 1.40,
+    "triggerDeadzone": 0.05,
+    "brakeTapThreshold": 0.35
+  }
+}

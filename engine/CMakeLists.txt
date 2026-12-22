@@ -238,6 +238,8 @@ add_library(bgl_core ${BGL_LIB_TYPE}
     src/core/CrashHandler.cpp
     src/core/MemoryTracker.cpp
     src/core/Sprite.cpp
+    src/core/EventBus.cpp
+    src/core/Vfs.cpp
 )
 target_include_directories(bgl_core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/third_party>
@@ -380,6 +382,8 @@ add_library(bgl_gpu ${BGL_LIB_TYPE}
     src/gpu/SpriteRenderer.cpp
     src/gpu/AabbRenderer.cpp
     src/gpu/ShadowPass.cpp
+    src/gpu/RenderGraph.cpp
+    src/gpu/GpuParticleSystem.cpp
     src/gpu/PostProcessPass.cpp
     src/gpu/PostProcessPassRender.cpp
     src/gpu/PostProcessPassTargets.cpp
@@ -405,6 +409,7 @@ add_library(bgl::gpu ALIAS bgl_gpu)
 # 5. libbgl_ui (Retained UI, Font Engine, FreeType 2, HarfBuzz & Overlays)
 # ==============================================================================
 add_library(bgl_ui ${BGL_LIB_TYPE}
+    src/ui/UiAnimator.cpp
     src/ui/UiBuilder.cpp
     src/ui/UiBuilderWidgets.cpp
     src/ui/UiGpu.cpp
@@ -413,6 +418,7 @@ add_library(bgl_ui ${BGL_LIB_TYPE}
     src/ui/UiInputPointer.cpp
     src/ui/UiLayout.cpp
     src/ui/UiOverlays.cpp
+    src/ui/UiThemeSheet.cpp
     src/ui/UiTree.cpp
     src/ui/UiWidgetBuilders.cpp
     src/ui/UiWidgetProps.cpp
@@ -530,6 +536,7 @@ if(BGL_BUILD_TESTING AND NOT EMSCRIPTEN)
         tests/test_network_fetcher.cpp
         tests/test_rhi.cpp
         tests/test_scene_mesh.cpp
+        tests/test_core_arch.cpp
     )
 
     if(TARGET GTest::gtest)

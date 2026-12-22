@@ -371,14 +371,43 @@ UiId UiContext::HitTestNode(UiId id, float mx, float my, const UiRect& clipRect,
     }
 
     if (visitChildren) {
-        UiId ch{node->lastChild};
-        while (ch.IsValid()) {
-            const UiId prev{GetNode(ch) ? GetNode(ch)->prevSibling : UiId{}};
-            const UiId childHit{HitTestNode(ch, mx, my, childClip, childHasClip)};
-            if (childHit.IsValid()) {
-                return childHit;
+        bool anyChildZ{false};
+        for (UiId ch{node->firstChild}; ch.IsValid();) {
+            const UiNode* cn{GetNode(ch)};
+            if (cn && cn->zIndex != 0) {
+                anyChildZ = true;
+                break;
             }
-            ch = prev;
+            ch = cn ? cn->nextSibling : UiId{};
+        }
+        if (!anyChildZ) {
+            UiId ch{node->lastChild};
+            while (ch.IsValid()) {
+                const UiId prev{GetNode(ch) ? GetNode(ch)->prevSibling : UiId{}};
+                const UiId childHit{HitTestNode(ch, mx, my, childClip, childHasClip)};
+                if (childHit.IsValid()) {
+                    return childHit;
+                }
+                ch = prev;
+            }
+        } else {
+            std::vector<UiId> sortedChildren;
+            for (UiId ch{node->firstChild}; ch.IsValid();) {
+                const UiNode* cn{GetNode(ch)};
+                sortedChildren.push_back(ch);
+                ch = cn ? cn->nextSibling : UiId{};
+            }
+            std::stable_sort(sortedChildren.begin(), sortedChildren.end(), [&](UiId a, UiId b) {
+                const UiNode* na{GetNode(a)};
+                const UiNode* nb{GetNode(b)};
+                return (na ? na->zIndex : 0) < (nb ? nb->zIndex : 0);
+            });
+            for (auto it{sortedChildren.rbegin()}; it != sortedChildren.rend(); ++it) {
+                const UiId childHit{HitTestNode(*it, mx, my, childClip, childHasClip)};
+                if (childHit.IsValid()) {
+                    return childHit;
+                }
+            }
         }
     }
 
@@ -393,6 +422,16 @@ void UiContext::HandleNodePointer(UiId id, const UiInputState& input) {
 
     if (!node->effectiveEnabled) {
         return;
+    }
+
+    if (input.mousePressed && node->draggable && !dragDrop_.active) {
+        dragDrop_.active = true;
+        dragDrop_.sourceId = id;
+        dragDrop_.dragType = node->dragType;
+        dragDrop_.payload.clear();
+        dragDrop_.startPos = {input.mouseX, input.mouseY};
+        dragDrop_.currentPos = dragDrop_.startPos;
+        dragDrop_.thresholdCrossed = false;
     }
 
     hoveredId_ = id;
@@ -785,6 +824,85 @@ void UiContext::HandleNodePointer(UiId id, const UiInputState& input) {
                         onSelect();
                     }
                 }
+            }
+        }
+        break;
+    }
+    case UiNodeKind::Viewport: {
+        auto& vp{std::get<ViewportData>(node->payload)};
+        if (vp.onClick) {
+            desiredCursor_ = UiCursor::Hand;
+            if (input.mousePressed) {
+                auto onClick{vp.onClick};
+                const UiRect rect{node->rect};
+                onClick(rect);
+            }
+        }
+        break;
+    }
+    case UiNodeKind::VirtualList: {
+        auto& vl{std::get<VirtualListData>(node->payload)};
+        const float totalH{static_cast<float>(vl.itemCount) * vl.rowHeight};
+        if (totalH > node->rect.h + 1.0f && vl.trackRect.Contains(input.mouseX, input.mouseY)) {
+            desiredCursor_ = UiCursor::Hand;
+            if (input.mousePressed) {
+                activeVirtualListScrollId_ = id;
+            }
+            break;
+        }
+        const float relY{input.mouseY - node->rect.y + vl.scrollOffset};
+        const int rowIdx{static_cast<int>(relY / std::max(1.0f, vl.rowHeight))};
+        const int nextHovered{(rowIdx >= 0 && static_cast<size_t>(rowIdx) < vl.itemCount) ? rowIdx : -1};
+        if (nextHovered != vl.hoveredRow) {
+            vl.hoveredRow = nextHovered;
+            geometryDirty_ = true;
+        }
+        if (nextHovered >= 0) {
+            desiredCursor_ = UiCursor::Hand;
+            if (input.mousePressed) {
+                const size_t nextSel{static_cast<size_t>(nextHovered)};
+                if (vl.selectedIndex != nextSel) {
+                    vl.selectedIndex = nextSel;
+                    geometryDirty_ = true;
+                }
+                if (vl.onSelect) {
+                    auto onSelect{vl.onSelect};
+                    onSelect(nextSel);
+                }
+            }
+        }
+        break;
+    }
+    case UiNodeKind::Keybind: {
+        auto& kb{std::get<KeybindData>(node->payload)};
+        if (kb.buttonRect.Contains(input.mouseX, input.mouseY)) {
+            desiredCursor_ = UiCursor::Hand;
+            if (input.mousePressed) {
+                if (activeKeybindId_.IsValid() && activeKeybindId_ != id) {
+                    if (UiNode* prevKb{GetNode(activeKeybindId_)}; prevKb && prevKb->kind == UiNodeKind::Keybind) {
+                        std::get<KeybindData>(prevKb->payload).capturing = false;
+                        MarkDirty(activeKeybindId_, UiDirtyFlags::Text | UiDirtyFlags::Geometry);
+                    }
+                }
+                kb.capturing = !kb.capturing;
+                activeKeybindId_ = kb.capturing ? id : UiId{};
+                focusedWidgetId_ = id;
+                MarkDirty(id, UiDirtyFlags::Text | UiDirtyFlags::Geometry);
+            }
+        }
+        break;
+    }
+    case UiNodeKind::SplitView: {
+        auto& sv{std::get<SplitViewData>(node->payload)};
+        const bool divHov{sv.dividerRect.Contains(input.mouseX, input.mouseY)};
+        if (divHov != sv.dividerHovered) {
+            sv.dividerHovered = divHov;
+            geometryDirty_ = true;
+        }
+        if (divHov) {
+            desiredCursor_ = UiCursor::Hand;
+            if (input.mousePressed) {
+                activeSplitViewId_ = id;
             }
         }
         break;

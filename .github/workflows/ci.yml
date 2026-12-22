@@ -33,9 +33,9 @@ jobs:
         for f in engine/web/js/*.js engine/web/app.js engine/web/gltf_worker.js; do
           node --check "$f"
         done
-        node --check game/tools/validate_glb.mjs
+        node --check games/medieval/tools/validate_glb.mjs
         (cd engine && node tests/test_web_unit.js)
-        node game/tools/validate_glb.mjs game/assets/models/*/*.glb
+        node games/medieval/tools/validate_glb.mjs games/medieval/assets/models/*/*.glb
 
   code-quality:
     name: Code Formatting & Clang-Tidy Quality
@@ -51,7 +51,7 @@ jobs:
 
     - name: Check Clang-Format Compliance
       run: |
-        find engine/src engine/tools engine/include engine/samples engine/tests game/src game/tests \( -name "*.cpp" -o -name "*.hpp" \) -print0 2>/dev/null | xargs -0 -r clang-format --dry-run -Werror
+        find engine/src engine/tools engine/include engine/samples engine/tests games/*/src games/*/tests \( -name "*.cpp" -o -name "*.hpp" \) -print0 2>/dev/null | xargs -0 -r clang-format --dry-run -Werror
 
     - name: Check Module Layering
       run: |

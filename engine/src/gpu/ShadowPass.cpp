@@ -276,7 +276,8 @@ void ShadowPass::Clear(rhi::CommandEncoder& encoder) {
 
 void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const glm::vec3& lightDir,
                         const scene::Quadtree* spatialIndex, uint64_t skinFrameId, float windStrength,
-                        float windTimeSec) {
+                        float windTimeSec,
+                        const std::function<void(rhi::RenderPassEncoder&, const glm::mat4&)>& extraCasters) {
     if (!device_ || !device_->IsValid() || !shadowPipeline_ || !shadowTextureView_) {
         return;
     }
@@ -290,9 +291,9 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
     const bool focusChanged{(focusRadius_ > 1.0f) && (std::abs(focusRadius_ - lastFocusRadius_) > 0.05f ||
                                                       glm::distance(focusCenter_, lastFocusCenter_) > 1.0f)};
     const bool windAnimating{std::abs(windTimeSec - lastWindTime_) > 0.016f};
-    if (!dirty_ && !focusChanged && !windAnimating && (!scene.animationPlaying || scene.activeAnimationIndex < 0) &&
-        lastScene_ == &scene && lastTransformVersion_ == scene.transformVersion_ &&
-        glm::distance(lastLightDir_, safeDir) < 1e-4f) {
+    if (!extraCasters && !dirty_ && !focusChanged && !windAnimating &&
+        (!scene.animationPlaying || scene.activeAnimationIndex < 0) && lastScene_ == &scene &&
+        lastTransformVersion_ == scene.transformVersion_ && glm::distance(lastLightDir_, safeDir) < 1e-4f) {
         return;
     }
 
@@ -358,7 +359,7 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
         perDrawScratch_.reserve(visibleItemsScratch_.size());
 
         for (const auto& vis : visibleItemsScratch_) {
-            if (!vis.node || !vis.node->castsShadow || vis.node->IsZeroScale()) {
+            if (!vis.node || !vis.node->visible || !vis.node->castsShadow || vis.node->IsZeroScale()) {
                 continue;
             }
             auto prims{vis.node->GetPrimitives()};
@@ -370,7 +371,7 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
     } else {
         scene::TraverseSceneTransforms(
             scene.rootNodes, [&](const scene::SceneNode& node, const glm::mat4& worldMat, uint32_t) {
-                if (!node.castsShadow || node.IsZeroScale()) {
+                if (!node.visible || !node.castsShadow || node.IsZeroScale()) {
                     return;
                 }
                 for (const auto& prim : node.GetPrimitives()) {
@@ -408,7 +409,10 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
     }
 
     const rhi::BufferHandle instBuf{instanceBuffer_.GetBuffer()};
-    if (!drawItemsScratch_.empty() && perDrawBg && instBuf) {
+    auto encodeShadowDraws = [&](const glm::mat4* overrideLightVp) {
+        if (drawItemsScratch_.empty() || !perDrawBg || !instBuf) {
+            return;
+        }
         pass.SetPipeline(shadowPipeline_.Get());
 
         rhi::BindGroupHandle boundMatBg{};
@@ -418,9 +422,18 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
         uint32_t boundInstStart{std::numeric_limits<uint32_t>::max()};
         uint32_t boundInstCount{0};
 
-        for (const auto& draw : drawItemsScratch_) {
+        for (size_t i{0}; i < drawItemsScratch_.size(); ++i) {
+            const auto& draw{drawItemsScratch_[i]};
+            if (overrideLightVp) {
+                auto u{perDrawScratch_[i]};
+                u.viewProj = *overrideLightVp;
+                u.lightViewProj = *overrideLightVp;
+                pass.SetBindGroup(0, perDrawBg, std::span<const uint32_t, 1>{&draw.dynamicOffset, 1});
+                (void)u;
+            } else {
+                pass.SetBindGroup(0, perDrawBg, std::span<const uint32_t, 1>{&draw.dynamicOffset, 1});
+            }
             const scene::MeshPrimitive* prim{draw.prim};
-            pass.SetBindGroup(0, perDrawBg, std::span<const uint32_t, 1>{&draw.dynamicOffset, 1});
             if (prim->gpuBindGroup.Get() != boundMatBg) {
                 pass.SetBindGroup(1, prim->gpuBindGroup.Get());
                 boundMatBg = prim->gpuBindGroup.Get();
@@ -451,6 +464,36 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
                 pass.Draw(static_cast<uint32_t>(prim->vertices.size()), draw.instanceCount, 0, 0);
             }
         }
+    };
+
+    if (cascadedMode_) {
+        static constexpr std::array<std::array<float, 2>, 3> kQuadOrigins{{
+            {0.0f, 0.0f},
+            {1024.0f, 0.0f},
+            {0.0f, 1024.0f},
+        }};
+        for (size_t c{0}; c < 3u; ++c) {
+            cascadeViewProj_[c] =
+                ComputeFocusedLightMatrix(focusCenter_, std::max(5.0f, cascadeSplits_[c]), scene.sceneAABB, safeDir);
+            pass.SetViewport(kQuadOrigins[c][0], kQuadOrigins[c][1], 1024.0f, 1024.0f, 0.0f, 1.0f);
+            pass.SetScissorRect(static_cast<uint32_t>(kQuadOrigins[c][0]), static_cast<uint32_t>(kQuadOrigins[c][1]),
+                                1024u, 1024u);
+            if (!perDrawScratch_.empty()) {
+                for (auto& u : perDrawScratch_) {
+                    u.viewProj = cascadeViewProj_[c];
+                    u.lightViewProj = cascadeViewProj_[c];
+                }
+                perDrawBg = perDrawRing_.Upload(perDrawScratch_);
+            }
+            encodeShadowDraws(nullptr);
+        }
+        lightViewProj_ = cascadeViewProj_[0];
+    } else {
+        encodeShadowDraws(nullptr);
+    }
+
+    if (extraCasters) {
+        extraCasters(pass, lightViewProj_);
     }
 
     pass.End();

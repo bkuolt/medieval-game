@@ -74,6 +74,9 @@ UiWidget UiWidget::AddContainer(const ContainerDesc& desc) {
     data.itemWidth = desc.itemWidth;
     data.align = desc.align;
     data.wrap = desc.wrap;
+    data.flex = desc.flex;
+    data.justify = desc.justify;
+    data.alignItems = desc.alignItems;
     data.showBackground = desc.showBackground;
     data.showBorder = desc.showBorder;
     data.hoverable = desc.hoverable;
@@ -509,6 +512,146 @@ UiWidget UiWidget::AddTreeNode(const TreeNodeDesc& desc) {
         n->visible = desc.visible;
     }
     return ctx_->Wrap(child);
+}
+
+UiWidget UiWidget::AddCanvas(const CanvasDesc& desc) {
+    if (!IsValid()) {
+        return {};
+    }
+    CanvasData d{};
+    d.width = desc.width;
+    d.height = std::max(16.0f, desc.height);
+    d.showBackground = desc.showBackground;
+    d.backgroundColor = desc.backgroundColor;
+    d.borderColor = desc.borderColor;
+    d.onPaint = desc.onPaint;
+
+    const UiId child{ctx_->AllocateNode(UiNodeKind::Canvas, std::move(d), id_)};
+    if (UiNode * n{ctx_->GetNode(child)}) {
+        n->tooltip = desc.tooltip;
+        n->visible = desc.visible;
+    }
+    return ctx_->Wrap(child);
+}
+
+UiWidget UiWidget::AddNineSlice(const NineSliceDesc& desc) {
+    if (!IsValid()) {
+        return {};
+    }
+    NineSliceData d{};
+    d.size = desc.size;
+    d.uvRect = desc.uvRect;
+    d.borderPx = desc.borderPx;
+    d.uvBorder = desc.uvBorder;
+    d.tint = desc.tint;
+
+    const UiId child{ctx_->AllocateNode(UiNodeKind::NineSlice, d, id_)};
+    if (UiNode * n{ctx_->GetNode(child)}) {
+        n->tooltip = desc.tooltip;
+        n->visible = desc.visible;
+    }
+    return ctx_->Wrap(child);
+}
+
+UiWidget UiWidget::AddViewport(const ViewportDesc& desc) {
+    if (!IsValid()) {
+        return {};
+    }
+    ViewportData d{};
+    d.width = desc.width;
+    d.height = std::max(16.0f, desc.height);
+    d.textureView = desc.textureView;
+    d.tint = desc.tint;
+    d.borderColor = desc.borderColor;
+    d.cornerRadius = desc.cornerRadius;
+    d.flipY = desc.flipY;
+    d.onClick = desc.onClick;
+
+    const UiId child{ctx_->AllocateNode(UiNodeKind::Viewport, std::move(d), id_)};
+    if (UiNode * n{ctx_->GetNode(child)}) {
+        n->tooltip = desc.tooltip;
+        n->visible = desc.visible;
+    }
+    return ctx_->Wrap(child);
+}
+
+UiWidget UiWidget::AddVirtualList(const VirtualListDesc& desc) {
+    if (!IsValid()) {
+        return {};
+    }
+    VirtualListData d{};
+    d.itemCount = desc.itemCount;
+    d.rowHeight = std::max(14.0f, desc.rowHeight);
+    d.maxHeight = std::max(32.0f, desc.maxHeight);
+    d.selectedIndex = desc.selectedIndex;
+    d.getLabel = desc.getLabel;
+    d.onSelect = desc.onSelect;
+
+    const UiId child{ctx_->AllocateNode(UiNodeKind::VirtualList, std::move(d), id_)};
+    if (UiNode * n{ctx_->GetNode(child)}) {
+        n->tooltip = desc.tooltip;
+        n->visible = desc.visible;
+    }
+    return ctx_->Wrap(child);
+}
+
+UiWidget UiWidget::AddKeybind(const KeybindDesc& desc) {
+    if (!IsValid()) {
+        return {};
+    }
+    KeybindData d{};
+    d.label = desc.label;
+    d.bindingText = desc.bind ? *desc.bind : desc.bindingText;
+    if (d.bindingText.empty()) {
+        d.bindingText = "None";
+    }
+    d.bind = desc.bind;
+    d.onChange = desc.onChange;
+
+    const UiId child{ctx_->AllocateNode(UiNodeKind::Keybind, std::move(d), id_)};
+    if (UiNode * n{ctx_->GetNode(child)}) {
+        n->tooltip = desc.tooltip;
+        n->enabled = desc.enabled;
+        n->visible = desc.visible;
+    }
+    return ctx_->Wrap(child);
+}
+
+UiWidget UiWidget::AddSplitView(const SplitViewDesc& desc) {
+    if (!IsValid()) {
+        return {};
+    }
+    SplitViewData d{};
+    d.horizontal = desc.horizontal;
+    d.ratio = std::clamp(desc.ratio, 0.05f, 0.95f);
+    d.minPaneSize = std::max(16.0f, desc.minPaneSize);
+    d.splitterThickness = std::max(2.0f, desc.splitterThickness);
+    d.width = desc.width;
+    d.height = std::max(32.0f, desc.height);
+
+    const UiId child{ctx_->AllocateNode(UiNodeKind::SplitView, d, id_)};
+    if (UiNode * n{ctx_->GetNode(child)}) {
+        n->visible = desc.visible;
+    }
+    return ctx_->Wrap(child);
+}
+
+core::Result<void> UiContext::ApplyThemeSheet(std::string_view jsonText) {
+    if (auto res{themeSheet_.LoadFromString(jsonText)}; !res) {
+        return res;
+    }
+    themeSheet_.ApplyBaseTo(style_);
+    MarkAllTextDirty();
+    layoutDirty_ = true;
+    geometryDirty_ = true;
+    return {};
+}
+
+void UiContext::SetInspectorEnabled(bool enabled) noexcept {
+    if (inspectorEnabled_ != enabled) {
+        inspectorEnabled_ = enabled;
+        geometryDirty_ = true;
+    }
 }
 
 void UiContext::ShowContextMenu(float x, float y, std::span<const MenuItemDesc> items) {

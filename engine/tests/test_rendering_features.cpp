@@ -13,6 +13,7 @@
 #include "core/Types.hpp"
 #include "gpu/Handle.hpp"
 #include "gpu/Pipeline.hpp"
+#include "gpu/RenderGraph.hpp"
 #include "gpu/Uniforms.hpp"
 #include "scene/AssetManager.hpp"
 #include "scene/FastGltfLoader.hpp"
@@ -779,12 +780,17 @@ TEST(RenderingFeaturesTest, UniformBufferAlignmentAndStd140Rules) {
     EXPECT_EQ(sizeof(gpu::MaterialUniforms), 256u);
     EXPECT_EQ(alignof(gpu::MaterialUniforms), 16u);
 
-    EXPECT_EQ(sizeof(gpu::SceneLightingUniforms), 6448u);
+    EXPECT_EQ(sizeof(gpu::SceneLightingUniforms), 6704u);
     EXPECT_EQ(alignof(gpu::SceneLightingUniforms), 16u);
     EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, weatherParams), 6384u);
     EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, cameraPos), 6400u);
     EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, lightDir), 6416u);
     EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, renderParams), 6432u);
+    EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, horizonFogColor), 6448u);
+    EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, horizonFogParams), 6464u);
+    EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, styleParams), 6480u);
+    EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, cascadeViewProj), 6496u);
+    EXPECT_EQ(offsetof(gpu::SceneLightingUniforms, cascadeSplits), 6688u);
 
     EXPECT_EQ(sizeof(gpu::TonemapUniforms), 80u);
     EXPECT_EQ(alignof(gpu::TonemapUniforms), 16u);
@@ -916,4 +922,45 @@ TEST(RenderingFeaturesTest, ShadowMatrixBoundingBoxContainment) {
             }
         }
     }
+}
+
+TEST(RenderGraphTest, TopologicalSortDeadPassCullingAndTransientAliasing) {
+    gpu::RenderGraph rg;
+    const gpu::RGTextureDesc desc{.width = 512, .height = 512, .format = rhi::Format::RGBA16Float};
+
+    auto backbuffer = rg.ImportTexture("Backbuffer", {}, {}, desc);
+    auto gbuf = rg.CreateTransient("GBuffer", desc);
+    auto tempBlur = rg.CreateTransient("TempBlur", desc);
+    auto unusedTex = rg.CreateTransient("UnusedTarget", desc);
+
+    std::vector<std::string> execOrder;
+    rg.AddPass(
+        "DeadPass", [&](gpu::RGPassBuilder& b) { b.WriteColor(unusedTex); },
+        [&](rhi::CommandEncoder&, const gpu::RGResourceMap&) { execOrder.emplace_back("DeadPass"); });
+
+    rg.AddPass(
+        "PassA_GBuffer", [&](gpu::RGPassBuilder& b) { b.WriteColor(gbuf); },
+        [&](rhi::CommandEncoder&, const gpu::RGResourceMap&) { execOrder.emplace_back("PassA"); });
+
+    rg.AddPass(
+        "PassB_Blur",
+        [&](gpu::RGPassBuilder& b) {
+            b.ReadTexture(gbuf);
+            b.WriteColor(tempBlur);
+        },
+        [&](rhi::CommandEncoder&, const gpu::RGResourceMap&) { execOrder.emplace_back("PassB"); });
+
+    rg.AddPass(
+        "PassC_Composite",
+        [&](gpu::RGPassBuilder& b) {
+            b.ReadTexture(tempBlur);
+            b.WriteColor(backbuffer);
+        },
+        [&](rhi::CommandEncoder&, const gpu::RGResourceMap&) { execOrder.emplace_back("PassC"); });
+
+    ASSERT_TRUE(rg.Compile().has_value());
+    EXPECT_EQ(rg.GetCompiledOrder().size(), 3u);
+    EXPECT_LE(rg.GetPooledTextureCount(), 2u);
+    EXPECT_NE(rg.GetAssignedPoolSlot(gbuf), std::numeric_limits<size_t>::max());
+    EXPECT_EQ(rg.GetAssignedPoolSlot(unusedTex), std::numeric_limits<size_t>::max());
 }

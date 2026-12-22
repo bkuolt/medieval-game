@@ -48,19 +48,19 @@ tasks:
   validate-assets:
     desc: Validate generated medieval game .glb assets
     cmds:
-      - node game/tools/validate_glb.mjs game/assets/models/*/*.glb
+      - node games/medieval/tools/validate_glb.mjs games/medieval/assets/models/*/*.glb
 
   format:
-    desc: Verify C++23 clang-format compliance across engine/ and game/
+    desc: Verify C++23 clang-format compliance across engine/ and games/
     cmds:
-      - find engine/src engine/tools engine/include engine/samples engine/tests game/src game/tests \( -name "*.cpp" -o -name "*.hpp" \) -print0 2>/dev/null | xargs -0 -r clang-format --dry-run -Werror
+      - find engine/src engine/tools engine/include engine/samples engine/tests games/*/src games/*/tests \( -name "*.cpp" -o -name "*.hpp" \) -print0 2>/dev/null | xargs -0 -r clang-format --dry-run -Werror
 
   lint:
     desc: Run clang-tidy static analysis on WASM bridge and Clang compile database
     cmds:
       - clang-tidy --config-file=.clang-tidy engine/src/wasm/wasm_bridge.cpp -- -std=c++23 -Wall -Wextra -Iengine/src
       - cmake --preset clang
-      - run-clang-tidy -p {{.CLANG_BUILD_DIR}} -config-file=.clang-tidy '(engine/(src|tools|samples)|game/src)/.*\.cpp$'
+      - run-clang-tidy -p {{.CLANG_BUILD_DIR}} -config-file=.clang-tidy '(engine/(src|tools|samples)|games/[^/]+/src)/.*\.cpp$'
 
   docs:
     desc: Generate Doxygen + Graphviz HTML API documentation into build/docs/html/

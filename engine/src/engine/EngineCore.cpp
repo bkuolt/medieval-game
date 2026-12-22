@@ -126,9 +126,51 @@ core::Result<void> EngineCore::Initialize(const EngineCoreConfig& config) {
     loggedFirstFrame_ = false;
     initialized_ = true;
     running_ = true;
+    for (const auto& mod : modules_) {
+        if (mod && std::find(attachedModules_.begin(), attachedModules_.end(), mod) == attachedModules_.end()) {
+            if (auto modRes{mod->OnAttach(*this)}; !modRes) {
+                BGL_LOG_ERROR("Module '{}' OnAttach failed: {}", mod->Name(), modRes.error());
+                Shutdown();
+                return modRes;
+            }
+            attachedModules_.push_back(mod);
+        }
+    }
     BGL_LOG_INFO("bgl Engine initialized successfully (active RHI: {}).",
                  core::GetBackendTypeName(gpuContext_.GetBackendType()));
     return {};
+}
+
+core::Result<void> EngineCore::RegisterModule(std::shared_ptr<IEngineModule> module) {
+    if (!module) {
+        return std::unexpected("Cannot register null engine module");
+    }
+    for (const auto& existing : modules_) {
+        if (existing && existing->Name() == module->Name()) {
+            return std::unexpected("Duplicate engine module name: " + std::string{module->Name()});
+        }
+    }
+    modules_.push_back(module);
+    if (initialized_) {
+        if (auto res{module->OnAttach(*this)}; !res) {
+            modules_.pop_back();
+            return res;
+        }
+        attachedModules_.push_back(std::move(module));
+    }
+    return {};
+}
+
+void EngineCore::UnregisterModule(std::string_view name) {
+    for (auto it{attachedModules_.begin()}; it != attachedModules_.end();) {
+        if (*it && (*it)->Name() == name) {
+            (*it)->OnDetach(*this);
+            it = attachedModules_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    std::erase_if(modules_, [name](const std::shared_ptr<IEngineModule>& m) { return m && m->Name() == name; });
 }
 
 void EngineCore::SyncCameraAndListener() noexcept {
@@ -143,19 +185,81 @@ void EngineCore::SyncCameraAndListener() noexcept {
     soundEngine_.UpdateListener(camera_.GetPosition(), forwardDir);
 }
 
+void EngineCore::AddRenderFeature(std::shared_ptr<gpu::IRenderFeature> feature) {
+    if (!feature) {
+        return;
+    }
+    for (const auto& existing : renderFeatures_) {
+        if (existing && existing->Name() == feature->Name()) {
+            return;
+        }
+    }
+    renderFeatures_.push_back(std::move(feature));
+}
+
+void EngineCore::RemoveRenderFeature(std::string_view name) {
+    std::erase_if(renderFeatures_,
+                  [name](const std::shared_ptr<gpu::IRenderFeature>& f) { return f && f->Name() == name; });
+}
+
 void EngineCore::UpdateSimulation(float deltaTime) {
     const float safeDt{std::isfinite(deltaTime) ? std::clamp(deltaTime, 0.0005f, 0.25f) : 0.016f};
     lastDeltaTime_ = safeDt;
     elapsedTime_ += lastDeltaTime_;
 
+    if (fixedStepSec_ > 0.0f && !attachedModules_.empty()) {
+        fixedAccumulatorSec_ += safeDt;
+        constexpr int kMaxSubsteps{8};
+        int steps{0};
+        while (fixedAccumulatorSec_ >= fixedStepSec_ && steps < kMaxSubsteps) {
+            for (const auto& mod : attachedModules_) {
+                if (mod) {
+                    mod->OnFixedUpdate(*this, fixedStepSec_);
+                }
+            }
+            fixedAccumulatorSec_ -= fixedStepSec_;
+            ++steps;
+        }
+        if (steps == kMaxSubsteps && fixedAccumulatorSec_ >= fixedStepSec_) {
+            fixedAccumulatorSec_ = std::fmod(fixedAccumulatorSec_, fixedStepSec_);
+        }
+    }
+
+    for (const auto& mod : attachedModules_) {
+        if (mod) {
+            mod->OnUpdate(*this, safeDt);
+        }
+    }
+    eventBus_.DispatchQueued();
+
     PollShaderHotReload(safeDt);
 
     if (activeScene_) {
+        activeScene_->UpdateDirty();
         activeScene_->UpdateAnimation(safeDt);
         if (quadtree_ && activeScene_->transformVersion_ != lastQuadtreeTransformVersion_) {
             quadtree_->Refit(true);
             cachedQuadtreeNodeCount_ = quadtree_->GetNodeCount();
             lastQuadtreeTransformVersion_ = activeScene_->transformVersion_;
+        }
+        for (auto& entry : activeScene_->audioEmitters.Entries()) {
+            if (entry.nodeIndex < 0 || static_cast<size_t>(entry.nodeIndex) >= activeScene_->allNodes.size()) {
+                continue;
+            }
+            const auto& node{activeScene_->allNodes[static_cast<size_t>(entry.nodeIndex)]};
+            if (!node || !node->active) {
+                continue;
+            }
+            const glm::vec3 pos{glm::vec3{node->worldTransform[3]}};
+            if (!entry.component.started && entry.component.autoPlay) {
+                entry.component.started = true;
+                (void)soundEngine_.PlaySound3D(entry.component.soundId, entry.component.filePath, pos,
+                                               entry.component.loop);
+                soundEngine_.SetVolume(entry.component.soundId, entry.component.volume);
+                soundEngine_.SetPitch(entry.component.soundId, entry.component.pitch);
+            } else if (entry.component.started) {
+                soundEngine_.SetEmitterPosition(entry.component.soundId, pos);
+            }
         }
     }
 
@@ -223,10 +327,9 @@ void EngineCore::Render() {
         .zFar = camera_.GetFarPlane(),
     };
 
-    // 0. Compute GPU Frustum Culling (only when enabled) + RT Pre-Pass or Directional Shadow Map Pre-Pass
+    // 0. Compute GPU Frustum Culling (when enabled) + RT Pre-Pass or Directional Shadow Map Pre-Pass
     if (activeScene_) {
-        constexpr bool kEnableGpuCullerDispatch{false};
-        if (kEnableGpuCullerDispatch && pipelineManager_.GetGpuCuller().IsInitialized() &&
+        if (gpuCullerEnabled_ && pipelineManager_.GetGpuCuller().IsInitialized() &&
             pipelineManager_.GetGpuCuller().GetPrimitiveCount() > 0) {
             pipelineManager_.GetGpuCuller().Dispatch(gpuContext_.GetCommandEncoder(),
                                                      core::Frustum::FromViewProjection(vp));
@@ -238,8 +341,21 @@ void EngineCore::Render() {
             if (shadowFocusRadius_ > 1.0f) {
                 pipelineManager_.SetShadowFocusRegion(camera_.GetTarget(), shadowFocusRadius_);
             }
-            pipelineManager_.RenderShadowPass(gpuContext_.GetCommandEncoder(), *activeScene_, sunDir, quadtree_.get());
+            pipelineManager_.RenderShadowPass(
+                gpuContext_.GetCommandEncoder(), *activeScene_, sunDir, quadtree_.get(),
+                [this](rhi::RenderPassEncoder& shadowPass, const glm::mat4& lightViewProj) {
+                    OnRenderShadow(shadowPass, lightViewProj);
+                    for (const auto& feat : renderFeatures_) {
+                        if (feat) {
+                            feat->OnShadowPass(shadowPass, lightViewProj);
+                        }
+                    }
+                });
         }
+    }
+
+    if (gpuParticles_.IsInitialized()) {
+        gpuParticles_.Simulate(gpuContext_.GetCommandEncoder(), lastDeltaTime_);
     }
 
     rhi::RenderPassEncoder hdrPass{gpuContext_.BeginFrame()};
@@ -258,6 +374,11 @@ void EngineCore::Render() {
         }
     }
     OnRenderOpaque(hdrPass, frameView);
+    for (const auto& feat : renderFeatures_) {
+        if (feat) {
+            feat->OnOpaquePass(hdrPass, frameView);
+        }
+    }
 
     // 2. Procedural Atmospheric Skybox (rendered before opaque snapshot so glass refracts the skybox)
     skybox_.Render(hdrPass, vp, camPos, sunDir, pipelineManager_.GetSolarElevationFactor(),
@@ -267,8 +388,10 @@ void EngineCore::Render() {
     //    effects (e.g. water refraction) need it; otherwise keep a single HDR render pass without resolve+load
     //    overhead.
     rhi::RenderPassEncoder transparentPass{};
-    const bool needsSnapshot{activeScene_ &&
-                             (pipelineManager_.HasTransparentItems() || pipelineManager_.IsOpaqueSnapshotEnabled())};
+    const bool featureNeedsSnapshot{
+        std::ranges::any_of(renderFeatures_, [](const auto& f) { return f && f->NeedsOpaqueSnapshot(); })};
+    const bool needsSnapshot{activeScene_ && (pipelineManager_.HasTransmissiveItems() ||
+                                              pipelineManager_.IsOpaqueSnapshotEnabled() || featureNeedsSnapshot)};
     if (needsSnapshot) {
         gpuContext_.SnapshotOpaqueToCopy(hdrPass, pipelineManager_.GetOpaqueColorCopyTexture(),
                                          pipelineManager_.GetOpaqueCopyWidth(), pipelineManager_.GetOpaqueCopyHeight());
@@ -304,6 +427,14 @@ void EngineCore::Render() {
     // 5. Render depth-tested / additive HDR 3D billboards, then end HDR MSAA pass for RT reflections, outline &
     // post-process
     OnRenderTransparent(transparentPass, frameView);
+    for (const auto& feat : renderFeatures_) {
+        if (feat) {
+            feat->OnTransparentPass(transparentPass, frameView);
+        }
+    }
+    if (gpuParticles_.IsInitialized()) {
+        gpuParticles_.Render(transparentPass, vp, camera_.GetRight(), camera_.GetUp());
+    }
     spriteRenderer_.Render3D(transparentPass, vp, camPos, camera_.GetViewMatrix());
     gpuContext_.FinishHdrPass(transparentPass);
 
@@ -327,6 +458,11 @@ void EngineCore::Render() {
         gpuContext_.GetWidth(), gpuContext_.GetHeight(), lastDeltaTime_, elapsedTime_);
 
     OnPrepareOverlay();
+    for (const auto& feat : renderFeatures_) {
+        if (feat) {
+            feat->OnPrepareOverlay();
+        }
+    }
 
     // 7. Open Swapchain pass (1x), finish FXAA / Tonemap, and draw HUD + retained UI crisp on top
     rhi::RenderPassEncoder swapchainPass{gpuContext_.BeginSwapchainPass()};
@@ -341,6 +477,11 @@ void EngineCore::Render() {
 
     spriteRenderer_.Render2D(swapchainPass, gpuContext_.GetWidth(), gpuContext_.GetHeight());
     OnRenderOverlay(swapchainPass);
+    for (const auto& feat : renderFeatures_) {
+        if (feat) {
+            feat->OnOverlayPass(swapchainPass);
+        }
+    }
 
     gpuContext_.EndFrame(swapchainPass);
     pipelineManager_.PollRayTracingTimestamps();
@@ -350,6 +491,16 @@ void EngineCore::Shutdown() {
     const bool hadActiveState = initialized_ || sdlInitialized_ || nativeWindow_ != nullptr ||
                                 gpuContext_.IsInitialized() || soundEngine_.IsInitialized() || activeScene_ != nullptr;
 
+    for (auto it{attachedModules_.rbegin()}; it != attachedModules_.rend(); ++it) {
+        if (*it) {
+            (*it)->OnDetach(*this);
+        }
+    }
+    attachedModules_.clear();
+    eventBus_.Clear();
+
+    renderFeatures_.clear();
+    gpuParticles_.Shutdown();
     activeScene_.reset();
     quadtree_.reset();
     gltfLoader_.reset();
@@ -377,11 +528,14 @@ void EngineCore::Shutdown() {
     }
 }
 
-void EngineCore::RebuildSpatialIndex() {
+void EngineCore::RebuildSpatialIndex(std::optional<core::AABB> customBounds) {
     if (!activeScene_) {
         return;
     }
-    core::AABB bounds{.minBound = {-140.0f, -30.0f, -140.0f}, .maxBound = {140.0f, 50.0f, 140.0f}};
+    core::AABB bounds{customBounds.value_or(quadtreeWorldBounds_)};
+    if (activeScene_->sceneAABB.IsValid()) {
+        bounds.Expand(activeScene_->sceneAABB);
+    }
     quadtree_ = std::make_unique<scene::Quadtree>(bounds);
     quadtree_->InsertNodes(activeScene_->rootNodes);
     cachedQuadtreeNodeCount_ = quadtree_->GetNodeCount();

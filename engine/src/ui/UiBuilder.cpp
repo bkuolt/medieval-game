@@ -18,7 +18,8 @@ void UiContext::FlushDrawCommand(bool hasScissor, const UiRect& scissorRect) {
                                     .indexCount = currentIdxCount - batchStartIndex_,
                                     .fontSlot = batchFontSlot_,
                                     .hasScissor = hasScissor,
-                                    .scissorRect = scissorRect});
+                                    .scissorRect = scissorRect,
+                                    .customTextureView = batchCustomTextureView_});
     batchStartIndex_ = currentIdxCount;
 }
 
@@ -38,11 +39,32 @@ void UiContext::RebuildGeometry() {
     drawCmds_.clear();
     batchStartIndex_ = 0u;
     batchFontSlot_ = 0u;
+    batchCustomTextureView_ = {};
 
     const UiRect fullVp{0.0f, 0.0f, static_cast<float>(viewportWidth_), static_cast<float>(viewportHeight_)};
 
     UiId topModalDialogId{};
+    std::vector<UiId> sortedRoots;
+    sortedRoots.reserve(topLevelRoots_.size());
+    bool anyRootZ{false};
     for (const UiId rootId : topLevelRoots_) {
+        const UiNode* root{GetNode(rootId)};
+        if (!root || !root->visible) {
+            continue;
+        }
+        if (root->zIndex != 0) {
+            anyRootZ = true;
+        }
+        sortedRoots.push_back(rootId);
+    }
+    if (anyRootZ) {
+        std::stable_sort(sortedRoots.begin(), sortedRoots.end(), [&](UiId a, UiId b) {
+            const UiNode* na{GetNode(a)};
+            const UiNode* nb{GetNode(b)};
+            return (na ? na->zIndex : 0) < (nb ? nb->zIndex : 0);
+        });
+    }
+    for (const UiId rootId : sortedRoots) {
         const UiNode* root{GetNode(rootId)};
         if (!root || !root->visible) {
             continue;
@@ -95,6 +117,8 @@ void UiContext::RebuildGeometry() {
         EmitLoadingScreenOverlay();
     }
 
+    EmitDragDropOverlay();
+    EmitInspectorOverlay();
     EmitTooltipOverlay();
 
     FlushOverlayBatch();
@@ -125,14 +149,73 @@ void UiContext::EmitNodeTree(UiId id, bool hasClip, const UiRect& clipRect) {
         return;
     }
 
+    const size_t vStart{vertices_.size()};
+    const UiTransform2D nodeTransform{node->transform};
+    const UiRect nodeRectCopy{node->rect};
+
+    auto applyTransform = [&]() {
+        if (nodeTransform.IsIdentity() || vertices_.size() <= vStart) {
+            return;
+        }
+        const glm::vec2 pivotPx{nodeRectCopy.x + nodeRectCopy.w * nodeTransform.pivot.x,
+                                nodeRectCopy.y + nodeRectCopy.h * nodeTransform.pivot.y};
+        const float cosR{std::cos(nodeTransform.rotationRad)};
+        const float sinR{std::sin(nodeTransform.rotationRad)};
+        const glm::vec2 absScale{std::abs(nodeTransform.scale.x), std::abs(nodeTransform.scale.y)};
+        for (size_t i{vStart}; i < vertices_.size(); ++i) {
+            glm::vec2 p{vertices_[i].pos - pivotPx};
+            p *= nodeTransform.scale;
+            const glm::vec2 rot{p.x * cosR - p.y * sinR, p.x * sinR + p.y * cosR};
+            vertices_[i].pos = pivotPx + rot + nodeTransform.translate;
+            if (vertices_[i].isSdf >= 1.5f && vertices_[i].isSdf <= 4.5f) {
+                vertices_[i].sdfRect.x *= absScale.x;
+                vertices_[i].sdfRect.y *= absScale.y;
+                vertices_[i].uv *= absScale;
+            }
+        }
+    };
+
     EnsureNodeTextCaches(*node, node->rect.w);
     SetActiveBatchFont(node->effectiveFontSlot, hasClip, clipRect);
-    EmitNodeSelf(*node);
+    if (node->kind == UiNodeKind::Viewport) {
+        const auto& vp{std::get<ViewportData>(node->payload)};
+        if (vp.textureView) {
+            FlushDrawCommand(hasClip, clipRect);
+            batchCustomTextureView_ = vp.textureView;
+            EmitViewportNode(*node, !node->effectiveEnabled);
+            FlushDrawCommand(hasClip, clipRect);
+            batchCustomTextureView_ = {};
+        } else {
+            EmitViewportNode(*node, !node->effectiveEnabled);
+        }
+    } else if (node->kind == UiNodeKind::VirtualList) {
+        const auto& vl{std::get<VirtualListData>(node->payload)};
+        EmitRoundedBox(vertices_, indices_, node->rect.x, node->rect.y, node->rect.w, node->rect.h,
+                       style_.widgetRadius, style_.groupBg, style_.windowBorder, 1.0f, false);
+        FlushDrawCommand(hasClip, clipRect);
+        const UiRect nextClip{hasClip ? UiRect::Intersect(clipRect, node->rect) : node->rect};
+        EmitVirtualListNode(*node, !node->effectiveEnabled);
+        FlushDrawCommand(true, nextClip);
+        SetActiveBatchFont(node->effectiveFontSlot, hasClip, clipRect);
+        const float totalH{static_cast<float>(vl.itemCount) * vl.rowHeight};
+        if (totalH > node->rect.h + 1.0f) {
+            EmitRoundedBox(vertices_, indices_, vl.trackRect.x, vl.trackRect.y, vl.trackRect.w, vl.trackRect.h, 2.0f,
+                           style_.sliderTrack, glm::vec4{0.0f}, 0.0f, false);
+            EmitRoundedBox(vertices_, indices_, vl.trackRect.x, vl.thumbRect.y, vl.trackRect.w, vl.thumbRect.h, 2.0f,
+                           (activeVirtualListScrollId_ == id) ? style_.accent : style_.windowBorder, glm::vec4{0.0f},
+                           0.0f, false);
+        }
+        applyTransform();
+        return;
+    } else {
+        EmitNodeSelf(*node);
+    }
 
     if ((node->kind == UiNodeKind::Panel && !std::get<PanelData>(node->payload).open) ||
         (node->kind == UiNodeKind::Section && !std::get<SectionData>(node->payload).open) ||
         (node->kind == UiNodeKind::Group && !std::get<GroupData>(node->payload).open) ||
         (node->kind == UiNodeKind::TreeNode && !std::get<TreeNodeData>(node->payload).expanded)) {
+        applyTransform();
         return;
     }
 
@@ -162,6 +245,7 @@ void UiContext::EmitNodeTree(UiId id, bool hasClip, const UiRect& clipRect) {
             EmitRoundedBox(vertices_, indices_, trackX, sc.thumbRect.y, 4.0f, sc.thumbRect.h, 2.0f,
                            glm::mix(style_.windowBorder, style_.accent, thumbMix), glm::vec4{0.0f}, 0.0f, false);
         }
+        applyTransform();
         return;
     }
 
@@ -180,15 +264,43 @@ void UiContext::EmitNodeTree(UiId id, bool hasClip, const UiRect& clipRect) {
             }
             ch = c ? c->nextSibling : UiId{};
         }
+        applyTransform();
         return;
     }
 
-    UiId ch{node->firstChild};
-    while (ch.IsValid()) {
-        const UiId nx{GetNode(ch) ? GetNode(ch)->nextSibling : UiId{}};
-        EmitNodeTree(ch, hasClip, clipRect);
-        ch = nx;
+    bool anyChildZ{false};
+    for (UiId ch{node->firstChild}; ch.IsValid();) {
+        const UiNode* cn{GetNode(ch)};
+        if (cn && cn->zIndex != 0) {
+            anyChildZ = true;
+            break;
+        }
+        ch = cn ? cn->nextSibling : UiId{};
     }
+    if (!anyChildZ) {
+        UiId ch{node->firstChild};
+        while (ch.IsValid()) {
+            const UiId nx{GetNode(ch) ? GetNode(ch)->nextSibling : UiId{}};
+            EmitNodeTree(ch, hasClip, clipRect);
+            ch = nx;
+        }
+    } else {
+        std::vector<UiId> sortedChildren;
+        for (UiId ch{node->firstChild}; ch.IsValid();) {
+            const UiNode* cn{GetNode(ch)};
+            sortedChildren.push_back(ch);
+            ch = cn ? cn->nextSibling : UiId{};
+        }
+        std::stable_sort(sortedChildren.begin(), sortedChildren.end(), [&](UiId a, UiId b) {
+            const UiNode* na{GetNode(a)};
+            const UiNode* nb{GetNode(b)};
+            return (na ? na->zIndex : 0) < (nb ? nb->zIndex : 0);
+        });
+        for (const UiId cid : sortedChildren) {
+            EmitNodeTree(cid, hasClip, clipRect);
+        }
+    }
+    applyTransform();
 }
 
 void UiContext::EmitNodeSelf(const UiNode& node) {
@@ -268,6 +380,18 @@ void UiContext::EmitNodeSelf(const UiNode& node) {
     case UiNodeKind::TreeNode:
         EmitTreeNode(node, dimmed);
         break;
+    case UiNodeKind::Canvas:
+        EmitCanvasNode(node);
+        break;
+    case UiNodeKind::NineSlice:
+        EmitNineSliceNode(node, dimmed);
+        break;
+    case UiNodeKind::Keybind:
+        EmitKeybindNode(node, glow, dimmed);
+        break;
+    case UiNodeKind::SplitView:
+        EmitSplitViewNode(node, glow);
+        break;
     default:
         break;
     }
@@ -275,12 +399,12 @@ void UiContext::EmitNodeSelf(const UiNode& node) {
 
 void UiContext::EmitQuad(std::vector<UiVertex>& verts, std::vector<uint32_t>& idxs, float x, float y, float w, float h,
                          const glm::vec2& uvMin, const glm::vec2& uvMax, const glm::vec4& color, float isSdf,
-                         const glm::vec4& sdfRect, const glm::vec4& auxColor) const {
+                         const glm::vec4& sdfRect, const glm::vec4& auxColor, float extra) const {
     const uint32_t base{static_cast<uint32_t>(verts.size())};
-    verts.push_back(UiVertex{{x, y}, {uvMin.x, uvMin.y}, color, sdfRect, auxColor, isSdf});
-    verts.push_back(UiVertex{{x + w, y}, {uvMax.x, uvMin.y}, color, sdfRect, auxColor, isSdf});
-    verts.push_back(UiVertex{{x + w, y + h}, {uvMax.x, uvMax.y}, color, sdfRect, auxColor, isSdf});
-    verts.push_back(UiVertex{{x, y + h}, {uvMin.x, uvMax.y}, color, sdfRect, auxColor, isSdf});
+    verts.push_back(UiVertex{{x, y}, {uvMin.x, uvMin.y}, color, sdfRect, auxColor, isSdf, extra});
+    verts.push_back(UiVertex{{x + w, y}, {uvMax.x, uvMin.y}, color, sdfRect, auxColor, isSdf, extra});
+    verts.push_back(UiVertex{{x + w, y + h}, {uvMax.x, uvMax.y}, color, sdfRect, auxColor, isSdf, extra});
+    verts.push_back(UiVertex{{x, y + h}, {uvMin.x, uvMax.y}, color, sdfRect, auxColor, isSdf, extra});
     tree_detail::AppendQuadIndices(idxs, base);
 }
 
@@ -293,13 +417,13 @@ void UiContext::EmitRect(std::vector<UiVertex>& verts, std::vector<uint32_t>& id
 
 void UiContext::EmitRoundedBox(std::vector<UiVertex>& verts, std::vector<uint32_t>& idxs, float x, float y, float w,
                                float h, float radius, const glm::vec4& fill, const glm::vec4& border, float borderWidth,
-                               bool frostedGlass) const {
+                               bool frostedGlass, float skewX) const {
     const float hw{std::max(0.5f, w * 0.5f)};
     const float hh{std::max(0.5f, h * 0.5f)};
     constexpr float kPad{1.5f};
     const glm::vec4 sdfRect{hw, hh, radius, borderWidth};
     EmitQuad(verts, idxs, x - kPad, y - kPad, w + 2.0f * kPad, h + 2.0f * kPad, {-hw - kPad, -hh - kPad},
-             {hw + kPad, hh + kPad}, fill, frostedGlass ? 4.0f : 2.0f, sdfRect, border);
+             {hw + kPad, hh + kPad}, fill, frostedGlass ? 4.0f : 2.0f, sdfRect, border, skewX);
 }
 
 void UiContext::EmitShadowBox(std::vector<UiVertex>& verts, std::vector<uint32_t>& idxs, float x, float y, float w,
@@ -332,13 +456,14 @@ void UiContext::EmitHoverHighlight(std::vector<UiVertex>& verts, std::vector<uin
 }
 
 void UiContext::EmitProgressTrack(std::vector<UiVertex>& verts, std::vector<uint32_t>& idxs, const UiRect& trackRect,
-                                  float fraction, const glm::vec4& accentColor, float alpha, float hoverMix) const {
+                                  float fraction, const glm::vec4& accentColor, float alpha, float hoverMix,
+                                  float skewX, bool shimmer) const {
     const float radius{std::min(style_.widgetRadius, trackRect.h * 0.5f)};
     const glm::vec4 trackFill{WithAlpha(style_.sliderTrack, style_.sliderTrack.a * alpha)};
     const glm::vec4 trackBorder{
         WithAlpha(glm::mix(style_.windowBorder, style_.accent, hoverMix), (0.68f + 0.25f * hoverMix) * alpha)};
     EmitRoundedBox(verts, idxs, trackRect.x, trackRect.y, trackRect.w, trackRect.h, radius, trackFill, trackBorder,
-                   1.0f + 0.35f * hoverMix, false);
+                   1.0f + 0.35f * hoverMix, false, skewX);
 
     if (fraction < 0.0f) {
         const float cycle{std::fmod(timeSec_ * 0.85f, 1.0f)};
@@ -346,7 +471,7 @@ void UiContext::EmitProgressTrack(std::vector<UiVertex>& verts, std::vector<uint
         const float segW{std::max(trackRect.h * 1.4f, trackRect.w * 0.28f)};
         const float segX{trackRect.x + travel * std::max(0.0f, trackRect.w - segW)};
         EmitRoundedBox(verts, idxs, segX, trackRect.y, segW, trackRect.h, radius, accentColor, glm::vec4{0.0f}, 0.0f,
-                       false);
+                       false, skewX);
         return;
     }
 
@@ -354,8 +479,14 @@ void UiContext::EmitProgressTrack(std::vector<UiVertex>& verts, std::vector<uint
     if (clamped > 0.002f) {
         const float fillW{std::max(std::min(trackRect.w, trackRect.h * 0.7f), trackRect.w * clamped)};
         EmitRoundedBox(verts, idxs, trackRect.x, trackRect.y, fillW, trackRect.h, radius, accentColor, glm::vec4{0.0f},
-                       0.0f, false);
-        if (fillW > 10.0f && trackRect.h >= 10.0f) {
+                       0.0f, false, skewX);
+        if (shimmer && fillW > 8.0f && std::abs(skewX) < 1e-4f) {
+            EmitQuad(verts, idxs, trackRect.x + 1.0f, trackRect.y + 1.0f, fillW - 2.0f,
+                     std::max(2.0f, trackRect.h - 2.0f), {0.0f, 0.0f}, {1.0f, 1.0f},
+                     glm::vec4{accentColor.r, accentColor.g, accentColor.b, 0.28f * alpha}, 0.0f, glm::vec4{0.0f},
+                     glm::vec4{0.0f}, 2.0f);
+        }
+        if (fillW > 10.0f && trackRect.h >= 10.0f && std::abs(skewX) < 1e-4f) {
             EmitRoundedBox(verts, idxs, trackRect.x + 2.0f, trackRect.y + 1.5f, fillW - 4.0f, 3.0f, 1.5f,
                            glm::vec4{1.0f, 1.0f, 1.0f, (0.22f + 0.14f * hoverMix) * alpha}, glm::vec4{0.0f}, 0.0f,
                            false);

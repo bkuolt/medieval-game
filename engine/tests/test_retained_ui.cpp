@@ -1119,3 +1119,255 @@ TEST(RetainedUiRenderSmokeTest, HeadlessVulkanBuildAndDraw) {
     ui.Shutdown();
     EXPECT_FALSE(ui.IsInitialized());
 }
+
+TEST(RetainedUITest, LoadingAntiFlickerTabularDigitsSkewAndTweens) {
+    ui::UiContext ui;
+    ASSERT_TRUE(ui.SetDefaultFont("embedded", 24.0f));
+
+    // 1. UI-1 Anti-Flicker LoadingScreen: delayShowSec (0.12s) and minVisibleSec (0.45s)
+    ui.ShowLoadingScreen("Loading Track", 0.1f, "Step 1");
+    ui.Update(0.02f, 1280, 720, ui::UiInputState{});
+    const size_t vertsBeforeDelay{ui.GetVertexCount()};
+    ui.Update(0.15f, 1280, 720, ui::UiInputState{});
+    EXPECT_GT(ui.GetVertexCount(), vertsBeforeDelay);
+
+    // Non-immediate HideLoadingScreen waits until delayShowSec + minVisibleSec before fading
+    ui.HideLoadingScreen(false);
+    ui.Update(0.05f, 1280, 720, ui::UiInputState{});
+    EXPECT_GT(ui.GetVertexCount(), vertsBeforeDelay);
+
+    ui.HideLoadingScreen(true);
+    ui.Update(0.016f, 1280, 720, ui::UiInputState{});
+
+    // 2. UI-2 tabularDigits & uiScale
+    auto panel{ui.CreatePanel(ui::PanelDesc{.title = "HUD", .x = 20.0f, .y = 20.0f, .width = 240.0f})};
+    auto lblNarrow{panel.AddLabel(ui::LabelDesc{.text = "111.1", .style = ui::TextStyle{.tabularDigits = true}})};
+    auto lblWide{panel.AddLabel(ui::LabelDesc{.text = "888.8", .style = ui::TextStyle{.tabularDigits = true}})};
+    auto bar{panel.AddProgress(ui::ProgressDesc{.fraction = 0.75f, .label = "Boost"})};
+    bar.SetStyle(ui::WidgetStyle{.skewX = -0.21f});
+
+    int clicks{0};
+    auto btn{panel.AddButton("Resume", [&]() { ++clicks; })};
+
+    ui.SetUiScale(1.25f);
+    EXPECT_FLOAT_EQ(ui.GetUiScale(), 1.25f);
+    ui.Update(0.016f, 1280, 720, ui::UiInputState{});
+
+    // With tabularDigits=true, "111.1" and "888.8" must have equal rendered width
+    EXPECT_NEAR(lblNarrow.Rect().w, lblWide.Rect().w, 1.0f);
+
+    // 3. UI-3 PulseScale, Shake, MoveFocus & ActivateFocused
+    lblNarrow.PulseScale(1.2f, 0.25f);
+    lblWide.Shake(5.0f, 0.30f);
+    EXPECT_TRUE(ui.MoveFocus(1));
+    EXPECT_TRUE(btn.IsFocused());
+    EXPECT_TRUE(ui.ActivateFocused());
+    EXPECT_EQ(clicks, 1);
+
+    ui.Update(0.10f, 1280, 720, ui::UiInputState{});
+    EXPECT_TRUE(ui.ValidateInvariants());
+}
+
+TEST(RetainedUITest, LayoutFlexTransformsAnimatorAndSafeAreas) {
+    ui::UiContext ui;
+    ASSERT_TRUE(ui.SetDefaultFont("embedded", 24.0f));
+    ui.SetSafeAreaInsets(ui::UiEdges{24.0f, 18.0f, 24.0f, 18.0f});
+
+    auto win{ui.CreateWindow(ui::WindowDesc{.title = "FlexWin", .width = 400.0f, .anchor = ui::Anchor::TopLeft})};
+    auto flexRow{win.AddContainer(ui::ContainerDesc{.horizontal = true,
+                                                    .spacing = 10.0f,
+                                                    .padding = 0.0f,
+                                                    .flex = true,
+                                                    .justify = ui::JustifyContent::Start,
+                                                    .alignItems = ui::Align::Center})};
+    auto leftBtn{flexRow.AddButton("L")};
+    leftBtn.SetSizeSpec(ui::UiSizeSpec::Px(80.0f));
+    auto midBtn{flexRow.AddButton("Grow")};
+    midBtn.SetFlexGrow(1.0f);
+    midBtn.SetMargin(ui::UiEdges::HV(4.0f, 2.0f));
+    auto rightBtn{flexRow.AddButton("R")};
+    rightBtn.SetSizeSpec(ui::UiSizeSpec::Px(60.0f));
+
+    ui.Update(0.016f, 1280, 720, ui::UiInputState{});
+    // Safe area TopLeft pushes window past default 16px margin to 16 + 24 = 40px
+    EXPECT_GE(win.Rect().x, 40.0f - 0.1f);
+    EXPECT_GE(win.Rect().y, 34.0f - 0.1f);
+    EXPECT_NEAR(leftBtn.Rect().w, 80.0f, 1.0f);
+    EXPECT_NEAR(rightBtn.Rect().w, 60.0f, 1.0f);
+    EXPECT_GT(midBtn.Rect().w, 150.0f);
+
+    // UiTransform2D + UiAnimator Tween & Spring
+    bool tweenDone{false};
+    leftBtn.Animate(ui::AnimProp::TranslateX, 40.0f, 0.20f, ui::EaseType::EaseOutCubic, [&]() { tweenDone = true; });
+    rightBtn.SpringTo(ui::AnimProp::ScaleX, 1.25f, 220.0f, 14.0f);
+    ui.Update(0.12f, 1280, 720, ui::UiInputState{});
+    EXPECT_GT(leftBtn.GetTransform2D().translate.x, 10.0f);
+    EXPECT_GT(rightBtn.GetTransform2D().scale.x, 1.05f);
+    ui.Update(0.25f, 1280, 720, ui::UiInputState{});
+    EXPECT_TRUE(tweenDone);
+    EXPECT_NEAR(leftBtn.GetTransform2D().translate.x, 40.0f, 0.1f);
+
+    // zIndex ordering moves later in roots without breaking invariants
+    auto lowPanel{ui.CreatePanel(ui::PanelDesc{.title = "Low", .x = 100.0f, .y = 100.0f, .width = 160.0f})};
+    lowPanel.SetZIndex(-1);
+    ui.Update(0.016f, 1280, 720, ui::UiInputState{});
+    EXPECT_TRUE(ui.ValidateInvariants());
+}
+
+TEST(RetainedUITest, CanvasNineSliceViewportAndSpatialNav) {
+    ui::UiContext ui;
+    ASSERT_TRUE(ui.SetDefaultFont("embedded", 24.0f));
+
+    auto win{ui.CreateWindow(ui::WindowDesc{.title = "Widgets", .x = 20.0f, .y = 20.0f, .width = 360.0f})};
+    auto canvas{win.AddCanvas(ui::CanvasDesc{.height = 90.0f,
+                                             .onPaint = [](std::vector<ui::CanvasCommand>& cmds, const ui::UiRect& r) {
+                                                 cmds.push_back(ui::CanvasCommand{
+                                                     .kind = ui::CanvasCmdKind::Line,
+                                                     .p0 = {4.0f, 4.0f},
+                                                     .p1 = {r.w - 4.0f, r.h - 4.0f},
+                                                     .color = {1.0f, 0.5f, 0.1f, 1.0f},
+                                                 });
+                                             }})};
+    canvas.CanvasAddCommand(ui::CanvasCommand{
+        .kind = ui::CanvasCmdKind::Circle,
+        .p0 = {40.0f, 40.0f},
+        .radius = 16.0f,
+        .color = {0.2f, 0.8f, 0.4f, 1.0f},
+        .filled = true,
+    });
+    auto ns{win.AddNineSlice(ui::NineSliceDesc{.size = {140.0f, 52.0f}})};
+    auto vp{win.AddViewport(ui::ViewportDesc{.height = 100.0f})};
+    EXPECT_TRUE(ns.IsValid());
+    EXPECT_TRUE(vp.IsValid());
+
+    auto grid{win.AddContainer(ui::ContainerDesc{.horizontal = true, .columns = 2, .spacing = 8.0f})};
+    auto b00{grid.AddButton("B00")};
+    auto b01{grid.AddButton("B01")};
+    auto b10{grid.AddButton("B10")};
+    auto b11{grid.AddButton("B11")};
+
+    ui.Update(0.016f, 1280, 720, ui::UiInputState{});
+    EXPECT_NEAR(ns.Rect().w, 140.0f, 1.0f);
+    EXPECT_NEAR(vp.Rect().h, 100.0f, 1.0f);
+    EXPECT_GT(ui.GetVertexCount(), 36u);
+
+    // 2D spatial nav + focus scopes
+    ui.PushFocusScope(grid.Id());
+    b00.Focus();
+    EXPECT_TRUE(b00.IsFocused());
+    ui::UiInputState nav{};
+    nav.navRightPressed = true;
+    ui.Update(0.016f, 1280, 720, nav);
+    EXPECT_TRUE(b01.IsFocused());
+    nav.BeginFrame();
+    nav.navDownPressed = true;
+    ui.Update(0.016f, 1280, 720, nav);
+    EXPECT_TRUE(b11.IsFocused());
+    nav.BeginFrame();
+    nav.navLeftPressed = true;
+    ui.Update(0.016f, 1280, 720, nav);
+    EXPECT_TRUE(b10.IsFocused());
+    nav.BeginFrame();
+    nav.navCancelPressed = true;
+    ui.Update(0.016f, 1280, 720, nav);
+    EXPECT_FALSE(ui.ActiveFocusScope().IsValid());
+    EXPECT_TRUE(ui.ValidateInvariants());
+}
+
+TEST(RetainedUITest, VirtualListDragDropKeybindSplitViewThemeSheetInspector) {
+    ui::UiContext ui;
+    ASSERT_TRUE(ui.SetDefaultFont("embedded", 24.0f));
+
+    ASSERT_TRUE(ui.ApplyThemeSheet(R"({
+        "theme": { "accent": "#FF8822", "cornerRadius": 8.0 },
+        "classes": { "danger": { "backgroundColor": "#CC3333", "cornerRadius": 10.0 } }
+    })"));
+    EXPECT_NEAR(ui.Style().cornerRadius, 8.0f, 0.01f);
+    EXPECT_NEAR(ui.Style().accent.r, 1.0f, 0.01f);
+
+    auto win{ui.CreateWindow(ui::WindowDesc{.title = "InspectorWin", .x = 20.0f, .y = 20.0f, .width = 380.0f})};
+    size_t pickedRow{99999u};
+    auto vlist{win.AddVirtualList(ui::VirtualListDesc{
+        .itemCount = 10000,
+        .rowHeight = 24.0f,
+        .maxHeight = 120.0f,
+        .getLabel = [](size_t i) { return "Row #" + std::to_string(i); },
+        .onSelect = [&](size_t i) { pickedRow = i; },
+    })};
+
+    std::string boundKey{"Q"};
+    auto kb{win.AddKeybind(ui::KeybindDesc{.label = "Interact", .bind = &boundKey})};
+
+    auto split{win.AddSplitView(ui::SplitViewDesc{.horizontal = true, .ratio = 0.5f, .height = 90.0f})};
+    auto dragSrc{split.AddButton("DragMe")};
+    dragSrc.SetStyleClass("danger");
+    dragSrc.SetDraggable(true, "slot", []() { return std::string{"Sword"}; });
+
+    std::string droppedPayload;
+    auto dropDst{split.AddButton("DropHere")};
+    dropDst.SetOnDrop([&](std::string_view type, std::string_view payload) {
+        if (type == "slot") {
+            droppedPayload.assign(payload);
+            return true;
+        }
+        return false;
+    });
+
+    ui.Update(0.016f, 1280, 720, ui::UiInputState{});
+    EXPECT_NEAR(dragSrc.Rect().w, dropDst.Rect().w, 4.0f);
+
+    // Click row 1 of VirtualList
+    ui::UiInputState in{};
+    in.mouseX = vlist.Rect().x + 20.0f;
+    in.mouseY = vlist.Rect().y + 30.0f;
+    in.mousePressed = true;
+    in.mouseDown = true;
+    ui.Update(0.016f, 1280, 720, in);
+    in.BeginFrame();
+    in.mouseDown = false;
+    in.mouseReleased = true;
+    ui.Update(0.016f, 1280, 720, in);
+    EXPECT_EQ(pickedRow, 1u);
+
+    // Keybind capture
+    const auto kbRect{ui.GetNode(kb.Id())->rect};
+    in.BeginFrame();
+    in.mouseX = kbRect.x + kbRect.w - 20.0f;
+    in.mouseY = kbRect.y + 10.0f;
+    in.mousePressed = true;
+    in.mouseDown = true;
+    ui.Update(0.016f, 1280, 720, in);
+    EXPECT_TRUE(ui.WantsKeyboard());
+    in.BeginFrame();
+    in.mouseDown = false;
+    in.textInputUtf8 = "e";
+    ui.Update(0.016f, 1280, 720, in);
+    EXPECT_EQ(boundKey, "E");
+    EXPECT_FALSE(ui.WantsKeyboard());
+
+    // Drag & Drop from dragSrc to dropDst
+    in.BeginFrame();
+    in.mouseX = dragSrc.Rect().x + dragSrc.Rect().w * 0.5f;
+    in.mouseY = dragSrc.Rect().y + dragSrc.Rect().h * 0.5f;
+    in.mousePressed = true;
+    in.mouseDown = true;
+    ui.Update(0.016f, 1280, 720, in);
+    in.BeginFrame();
+    in.mouseDown = true;
+    in.mouseX = dropDst.Rect().x + dropDst.Rect().w * 0.5f;
+    in.mouseY = dropDst.Rect().y + dropDst.Rect().h * 0.5f;
+    ui.Update(0.016f, 1280, 720, in);
+    EXPECT_TRUE(ui.IsDragging());
+    in.BeginFrame();
+    in.mouseDown = false;
+    in.mouseReleased = true;
+    ui.Update(0.016f, 1280, 720, in);
+    EXPECT_EQ(droppedPayload, "Sword");
+
+    // Live UI Inspector overlay adds vertices
+    const size_t vertsBefore{ui.GetVertexCount()};
+    ui.SetInspectorEnabled(true);
+    ui.Update(0.016f, 1280, 720, in);
+    EXPECT_GT(ui.GetVertexCount(), vertsBefore);
+    EXPECT_TRUE(ui.ValidateInvariants());
+}

@@ -22,7 +22,7 @@ Gamepad::~Gamepad() {
 }
 
 Gamepad::Gamepad(Gamepad&& other) noexcept
-    : state_{std::move(other.state_)}
+    : state_{std::move(other.state_)}, prevState_{std::move(other.prevState_)}
 #if defined(BGL_PLATFORM_NATIVE)
       ,
       activeController_{other.activeController_}
@@ -43,8 +43,74 @@ Gamepad& Gamepad::operator=(Gamepad&& other) noexcept {
         other.activeController_ = nullptr;
 #endif
         state_ = std::move(other.state_);
+        prevState_ = std::move(other.prevState_);
     }
     return *this;
+}
+
+bool Gamepad::ReadButton(const GamepadState& s, GamepadButton btn) noexcept {
+    switch (btn) {
+    case GamepadButton::South:
+        return s.buttonA;
+    case GamepadButton::East:
+        return s.buttonB;
+    case GamepadButton::West:
+        return s.buttonX;
+    case GamepadButton::North:
+        return s.buttonY;
+    case GamepadButton::LeftShoulder:
+        return s.leftShoulder;
+    case GamepadButton::RightShoulder:
+        return s.rightShoulder;
+    case GamepadButton::Start:
+        return s.buttonStart;
+    case GamepadButton::Back:
+        return s.buttonBack;
+    case GamepadButton::DpadUp:
+        return s.dpadUp;
+    case GamepadButton::DpadDown:
+        return s.dpadDown;
+    case GamepadButton::DpadLeft:
+        return s.dpadLeft;
+    case GamepadButton::DpadRight:
+        return s.dpadRight;
+    }
+    return false;
+}
+
+bool Gamepad::IsButtonDown(GamepadButton btn) const noexcept {
+    return ReadButton(state_, btn);
+}
+
+bool Gamepad::IsButtonPressed(GamepadButton btn) const noexcept {
+    return ReadButton(state_, btn) && !ReadButton(prevState_, btn);
+}
+
+bool Gamepad::IsButtonReleased(GamepadButton btn) const noexcept {
+    return !ReadButton(state_, btn) && ReadButton(prevState_, btn);
+}
+
+float Gamepad::ApplyAxisDeadzone(float val, float dz) noexcept {
+    if (!std::isfinite(val) || !std::isfinite(dz)) {
+        return 0.0f;
+    }
+    const float clampedDz{std::clamp(dz, 0.0f, 0.99f)};
+    const float absVal{std::abs(val)};
+    if (absVal <= clampedDz) {
+        return 0.0f;
+    }
+    const float remapped{std::min((absVal - clampedDz) / (1.0f - clampedDz), 1.0f)};
+    return (val < 0.0f) ? -remapped : remapped;
+}
+
+float Gamepad::ApplySteeringCurve(float axis, float deadzone, float expo) noexcept {
+    const float linear{ApplyAxisDeadzone(axis, deadzone)};
+    if (linear == 0.0f) {
+        return 0.0f;
+    }
+    const float safeExpo{(std::isfinite(expo) && expo > 0.0f) ? expo : 1.0f};
+    const float mag{std::pow(std::min(std::abs(linear), 1.0f), safeExpo)};
+    return (linear < 0.0f) ? -mag : mag;
 }
 
 glm::vec2 Gamepad::ApplyDeadzone(glm::vec2 rawAxis) noexcept {
@@ -75,6 +141,7 @@ glm::vec2 Gamepad::ApplyPs5ResponseCurve(glm::vec2 stick, float exponent, float 
 }
 
 void Gamepad::SetRawState(const GamepadState& raw, float deltaTime) noexcept {
+    prevState_ = state_;
     const glm::vec2 prevSmoothedMove = state_.smoothedMove;
     const glm::vec2 prevSmoothedLook = state_.smoothedLook;
     state_ = raw;
@@ -107,14 +174,13 @@ void Gamepad::Rumble(float lowFreq, float highFreq, uint32_t durationMs) noexcep
 void Gamepad::Update(float deltaTime) noexcept {
 #if defined(BGL_PLATFORM_NATIVE)
     if (SDL_WasInit(SDL_INIT_GAMECONTROLLER) == 0) {
-        state_ = GamepadState{};
+        SetRawState(GamepadState{}, deltaTime);
         return;
     }
 
     if (activeController_ && !SDL_GameControllerGetAttached(activeController_)) {
         SDL_GameControllerClose(activeController_);
         activeController_ = nullptr;
-        state_ = GamepadState{};
     }
 
     if (!activeController_) {
@@ -129,7 +195,7 @@ void Gamepad::Update(float deltaTime) noexcept {
     }
 
     if (!activeController_) {
-        state_ = GamepadState{};
+        SetRawState(GamepadState{}, deltaTime);
         return;
     }
 
@@ -177,6 +243,7 @@ void Gamepad::Update(float deltaTime) noexcept {
     raw.leftShoulder = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_LEFTSHOULDER) != 0;
     raw.rightShoulder = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) != 0;
     raw.buttonStart = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_START) != 0;
+    raw.buttonBack = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_BACK) != 0;
     raw.leftStickBtn = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_LEFTSTICK) != 0;
     raw.rightStickBtn = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_RIGHTSTICK) != 0;
     raw.dpadUp = SDL_GameControllerGetButton(activeController_, SDL_CONTROLLER_BUTTON_DPAD_UP) != 0;

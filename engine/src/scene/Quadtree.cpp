@@ -241,8 +241,8 @@ bool OcclusionBuffer::IsOccluded(const glm::vec2& ndcMin, const glm::vec2& ndcMa
     }
 
     // Object is occluded only if its nearest point (minZ) is strictly behind the farthest depth in all covered tiles
-    constexpr float kBias{0.002f};
-    return (minZ > maxTileDepth + kBias);
+    const float bias{std::clamp((1.0f - maxTileDepth) * 0.05f, 1e-5f, 0.002f)};
+    return (minZ > maxTileDepth + bias);
 }
 
 void OcclusionBuffer::RasterizeOccluder(const glm::vec2& ndcMin, const glm::vec2& ndcMax, float occluderMaxZ) noexcept {
@@ -356,7 +356,7 @@ void QuadtreeNode::QueryFrustum(const core::Frustum& frustum, const glm::vec3& c
                         }
 
                         // Register large near/mid objects as conservative occluders
-                        if (ndcArea > 0.035f) {
+                        if (item.canOcclude && ndcArea > 0.035f) {
                             occlusionBuf->RasterizeOccluder(itemNdcMin, itemNdcMax, itemMaxZ);
                         }
                     }
@@ -443,6 +443,7 @@ void Quadtree::Insert(const std::shared_ptr<SceneNode>& node) {
                 item.primitiveIndex = 0;
                 item.aabb = n->worldAABB;
                 item.isDynamic = nodeDynamic;
+                item.canOcclude = n->canOcclude && n->instanceTransforms.empty() && !nodeDynamic;
                 if (!root_->Insert(item)) {
                     root_->ForceInsert(item);
                 }
@@ -456,6 +457,7 @@ void Quadtree::Insert(const std::shared_ptr<SceneNode>& node) {
                     item.primitiveIndex = pIdx;
                     item.aabb = ComputeItemWorldAABB(item);
                     item.isDynamic = nodeDynamic;
+                    item.canOcclude = n->canOcclude && n->instanceTransforms.empty() && !nodeDynamic;
                     if (!root_->Insert(item)) {
                         root_->ForceInsert(item);
                     }

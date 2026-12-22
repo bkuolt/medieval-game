@@ -558,3 +558,62 @@ TEST(QuadtreeTest, AnimationPlaybackTriggersTransformVersionAndQuadtreeRefit) {
     EXPECT_EQ(visible[0].node, node);
     EXPECT_GT(visible[0].aabb.Center().x, 30.0f);
 }
+
+TEST(QuadtreeTest, InstancedNodeWithLargeAabbDoesNotOccludeObjectBehindIt) {
+    bgl::core::AABB worldBounds{{-500.0f, -50.0f, -500.0f}, {500.0f, 50.0f, 500.0f}};
+    bgl::scene::Quadtree quadtree{worldBounds};
+
+    auto instanced = std::make_shared<bgl::scene::SceneNode>();
+    instanced->name = "InstancedFoliage";
+    instanced->instanceTransforms = {glm::translate(glm::mat4{1.0f}, glm::vec3{-20.0f, 0.0f, -10.0f}),
+                                     glm::translate(glm::mat4{1.0f}, glm::vec3{20.0f, 0.0f, -10.0f})};
+    bgl::scene::MeshPrimitive instPrim{};
+    instPrim.boundingBox = bgl::core::AABB{{-5.0f, -5.0f, -1.0f}, {5.0f, 5.0f, 1.0f}};
+    instanced->primitives.push_back(std::move(instPrim));
+    instanced->UpdateTransforms();
+
+    auto behind = std::make_shared<bgl::scene::SceneNode>();
+    behind->name = "TargetBehind";
+    behind->translation = glm::vec3{0.0f, 0.0f, -25.0f};
+    behind->UpdateLocalTransform();
+    bgl::scene::MeshPrimitive behindPrim{};
+    behindPrim.boundingBox = bgl::core::AABB{{-1.0f, -1.0f, -1.0f}, {1.0f, 1.0f, 1.0f}};
+    behind->primitives.push_back(std::move(behindPrim));
+    behind->UpdateTransforms();
+
+    quadtree.Insert(instanced);
+    quadtree.Insert(behind);
+
+    const glm::vec3 camPos{0.0f, 0.0f, 5.0f};
+    const glm::mat4 view = glm::lookAt(camPos, glm::vec3{0.0f, 0.0f, -25.0f}, glm::vec3{0.0f, 1.0f, 0.0f});
+    const glm::mat4 proj = glm::perspectiveRH_ZO(glm::radians(60.0f), 16.0f / 9.0f, 0.25f, 2500.0f);
+    const glm::mat4 vp = proj * view;
+    const bgl::core::Frustum frustum = bgl::core::Frustum::FromViewProjection(vp);
+
+    std::vector<bgl::scene::QuadtreeItem> visible{};
+    quadtree.QueryVisible(frustum, camPos, vp, visible, true);
+
+    bool foundBehind{false};
+    for (const auto& item : visible) {
+        if (item.node == behind) {
+            foundBehind = true;
+        }
+    }
+    EXPECT_TRUE(foundBehind);
+}
+
+TEST(QuadtreeTest, AdaptiveOcclusionBiasSeparatesFarDepths) {
+    bgl::scene::OcclusionBuffer occBuffer{};
+    const glm::mat4 view = glm::lookAt(glm::vec3{0.0f, 0.0f, 0.0f}, glm::vec3{0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f});
+    const glm::mat4 proj = glm::perspectiveRH_ZO(glm::radians(60.0f), 16.0f / 9.0f, 0.25f, 2500.0f);
+    const glm::mat4 vp = proj * view;
+
+    const glm::vec4 c200 = vp * glm::vec4{0.0f, 0.0f, -200.0f, 1.0f};
+    const glm::vec4 c1200 = vp * glm::vec4{0.0f, 0.0f, -1200.0f, 1.0f};
+    const float z200 = c200.z / c200.w;
+    const float z1200 = c1200.z / c1200.w;
+
+    occBuffer.RasterizeOccluder(glm::vec2{-0.8f, -0.8f}, glm::vec2{0.8f, 0.8f}, z200);
+    EXPECT_TRUE(occBuffer.IsOccluded(glm::vec2{-0.2f, -0.2f}, glm::vec2{0.2f, 0.2f}, z1200));
+    EXPECT_FALSE(occBuffer.IsOccluded(glm::vec2{-0.2f, -0.2f}, glm::vec2{0.2f, 0.2f}, z200));
+}

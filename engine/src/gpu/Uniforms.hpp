@@ -121,9 +121,18 @@ struct alignas(16) SceneLightingUniforms {
     glm::vec4 weatherParams{0.0f, 1.0f, 0.3f, 0.0f};
     glm::vec4 cameraPos{0.0f, 0.0f, 0.0f, 1.0f};
     glm::vec4 lightDir{0.35f, 1.0f, 0.25f, 0.866f};
-    glm::vec4 renderParams{7.0f, 0.0015f, 1.0f, 0.0f}; // x = envMipCount, y = shadowBias, z = aoIntensity
+    glm::vec4 renderParams{7.0f, 0.0015f, 1.0f,
+                           0.0f}; // x = envMipCount, y = shadowBias, z = aoIntensity, w = opaqueMipMax
+    glm::vec4 horizonFogColor{0.76f, 0.81f, 0.74f, 54.0f}; // xyz = linear haze color, w = startDistanceM
+    glm::vec4 horizonFogParams{0.0085f, 0.56f, 28.0f,
+                               1.0f}; // x = density, y = maxBlend, z = heightFadeTopM, w = heightFadeEnabled
+    glm::vec4 styleParams{
+        0.42f, 0.0f, 1.0f,
+        0.0f}; // x = dayEmissiveScale, y = rimLightStrength, z = foliageWindScale, w = shadowFillBoost
+    std::array<glm::mat4, 3> cascadeViewProj{glm::mat4{1.0f}, glm::mat4{1.0f}, glm::mat4{1.0f}};
+    glm::vec4 cascadeSplits{25.0f, 95.0f, 350.0f, 0.0f};
 };
-static_assert(sizeof(SceneLightingUniforms) == 6448, "SceneLightingUniforms must be 6448 bytes");
+static_assert(sizeof(SceneLightingUniforms) == 6704, "SceneLightingUniforms must be 6704 bytes");
 static_assert(alignof(SceneLightingUniforms) == 16, "SceneLightingUniforms must be 16-byte aligned");
 
 struct alignas(16) PrefilterComputeParams {

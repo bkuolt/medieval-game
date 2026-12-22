@@ -149,6 +149,12 @@ constexpr char kEmbWater[] = {
 constexpr char kEmbSelectionRing[] = {
 #embed "shaders/selection_ring.wgsl"
 };
+constexpr char kEmbParticlesSim[] = {
+#embed "shaders/particles_sim.wgsl"
+};
+constexpr char kEmbParticlesRender[] = {
+#embed "shaders/particles_render.wgsl"
+};
 
 #if __has_embed("shaders/spirv/pbr.spv")
 alignas(uint32_t) constexpr unsigned char kEmbSpvBrdfLut[] = {
@@ -258,7 +264,7 @@ struct EmbeddedEntry {
     std::string_view bytes;
 };
 
-constexpr std::array<EmbeddedEntry, 41> kEmbeddedShaders{{
+constexpr std::array<EmbeddedEntry, 43> kEmbeddedShaders{{
     {"common/uniforms.wgsl", {kEmbCommonUniforms, sizeof(kEmbCommonUniforms)}},
     {"common/ggx_sample.wgsl", {kEmbCommonGgxSample, sizeof(kEmbCommonGgxSample)}},
     {"common/weather.wgsl", {kEmbCommonWeather, sizeof(kEmbCommonWeather)}},
@@ -300,6 +306,8 @@ constexpr std::array<EmbeddedEntry, 41> kEmbeddedShaders{{
     {"terrain.wgsl", {kEmbTerrain, sizeof(kEmbTerrain)}},
     {"water.wgsl", {kEmbWater, sizeof(kEmbWater)}},
     {"selection_ring.wgsl", {kEmbSelectionRing, sizeof(kEmbSelectionRing)}},
+    {"particles_sim.wgsl", {kEmbParticlesSim, sizeof(kEmbParticlesSim)}},
+    {"particles_render.wgsl", {kEmbParticlesRender, sizeof(kEmbParticlesRender)}},
 }};
 
 #if defined(BGL_GPU_SPIRV_EMBEDDED)

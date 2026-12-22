@@ -1,0 +1,415 @@
+/**
+ * @file TrackMeshBuilder.cpp
+ * @brief Generates frustum-cullable track chunks with road, 3D curbs, Jersey barriers, guardrails, shoulders, and boost
+ * pads.
+ */
+#include "render/TrackMeshBuilder.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace racer::render {
+
+namespace {
+
+struct ProfileNode {
+    float lateralOffsetM{0.0f};
+    float heightOffsetM{0.0f};
+    float u{0.0f};
+    float ao{1.0f};
+};
+
+void EmitStrip(TrackChunkGeometry& chunk, const std::vector<sim::TrackSample>& ringSamples,
+               const std::vector<float>& ringS, const std::vector<ProfileNode>& profile, float surfaceId,
+               float sideFlag, bool includeInShadow, bool computeHardNormals, bool closedCrossSection = false) {
+    if (ringSamples.size() < 2 || profile.size() < 2) {
+        return;
+    }
+
+    const size_t nRings{ringSamples.size()};
+    const size_t nProf{profile.size()};
+
+    if (!computeHardNormals) {
+        const uint32_t baseVertex{static_cast<uint32_t>(chunk.vertices.size())};
+        for (size_t ri{0}; ri < nRings; ++ri) {
+            const auto& smp{ringSamples[ri]};
+            const float sVal{ringS[ri]};
+            for (size_t pi{0}; pi < nProf; ++pi) {
+                const auto& pn{profile[pi]};
+                const glm::vec3 pos{smp.pos + smp.right * pn.lateralOffsetM + smp.up * pn.heightOffsetM};
+                chunk.bounds.Expand(pos);
+
+                glm::vec3 nrm{smp.up};
+                if (pi + 1 < nProf && pi > 0) {
+                    const float dLat{profile[pi + 1].lateralOffsetM - profile[pi - 1].lateralOffsetM};
+                    const float dH{profile[pi + 1].heightOffsetM - profile[pi - 1].heightOffsetM};
+                    const glm::vec3 slopeVec{smp.right * dLat + smp.up * dH};
+                    if (glm::length(slopeVec) > 1e-5f) {
+                        nrm = glm::normalize(glm::cross(smp.tangent, slopeVec));
+                        if (glm::dot(nrm, smp.up) < 0.0f) {
+                            nrm = -nrm;
+                        }
+                    }
+                }
+                chunk.vertices.push_back(TrackVertex{
+                    .position = pos,
+                    .normal = nrm,
+                    .uv = {pn.u, sVal},
+                    .attrs = {surfaceId, smp.curvature, sideFlag, pn.ao},
+                });
+            }
+        }
+
+        for (size_t ri{0}; ri + 1 < nRings; ++ri) {
+            for (size_t pi{0}; pi + 1 < nProf; ++pi) {
+                const uint32_t i00{baseVertex + static_cast<uint32_t>(ri * nProf + pi)};
+                const uint32_t i10{i00 + 1u};
+                const uint32_t i01{i00 + static_cast<uint32_t>(nProf)};
+                const uint32_t i11{i01 + 1u};
+
+                chunk.indices.push_back(i00);
+                chunk.indices.push_back(i10);
+                chunk.indices.push_back(i01);
+                chunk.indices.push_back(i10);
+                chunk.indices.push_back(i11);
+                chunk.indices.push_back(i01);
+
+                if (includeInShadow) {
+                    chunk.shadowIndices.push_back(i00);
+                    chunk.shadowIndices.push_back(i10);
+                    chunk.shadowIndices.push_back(i01);
+                    chunk.shadowIndices.push_back(i10);
+                    chunk.shadowIndices.push_back(i11);
+                    chunk.shadowIndices.push_back(i01);
+                }
+            }
+        }
+        return;
+    }
+
+    // Hard-edged quads for crisp NJ concrete barriers and metal guardrails
+    const size_t segCount{closedCrossSection ? nProf : (nProf - 1)};
+    for (size_t ri{0}; ri + 1 < nRings; ++ri) {
+        const auto& s0{ringSamples[ri]};
+        const auto& s1{ringSamples[ri + 1]};
+        for (size_t pi{0}; pi < segCount; ++pi) {
+            const auto& pa{profile[pi]};
+            const auto& pb{profile[(pi + 1) % nProf]};
+
+            const glm::vec3 v00{s0.pos + s0.right * pa.lateralOffsetM + s0.up * pa.heightOffsetM};
+            const glm::vec3 v10{s0.pos + s0.right * pb.lateralOffsetM + s0.up * pb.heightOffsetM};
+            const glm::vec3 v01{s1.pos + s1.right * pa.lateralOffsetM + s1.up * pa.heightOffsetM};
+            const glm::vec3 v11{s1.pos + s1.right * pb.lateralOffsetM + s1.up * pb.heightOffsetM};
+
+            chunk.bounds.Expand(v00);
+            chunk.bounds.Expand(v10);
+            chunk.bounds.Expand(v01);
+            chunk.bounds.Expand(v11);
+
+            const glm::vec3 e1{v10 - v00};
+            const glm::vec3 e2{v01 - v00};
+            glm::vec3 nrm{glm::cross(e1, e2)};
+            const float nLen{glm::length(nrm)};
+            nrm = (nLen > 1e-6f) ? (nrm / nLen) : s0.up;
+
+            const uint32_t base{static_cast<uint32_t>(chunk.vertices.size())};
+            chunk.vertices.push_back({v00, nrm, {pa.u, ringS[ri]}, {surfaceId, s0.curvature, sideFlag, pa.ao}});
+            chunk.vertices.push_back({v10, nrm, {pb.u, ringS[ri]}, {surfaceId, s0.curvature, sideFlag, pb.ao}});
+            chunk.vertices.push_back({v01, nrm, {pa.u, ringS[ri + 1]}, {surfaceId, s1.curvature, sideFlag, pa.ao}});
+            chunk.vertices.push_back({v11, nrm, {pb.u, ringS[ri + 1]}, {surfaceId, s1.curvature, sideFlag, pb.ao}});
+
+            chunk.indices.push_back(base + 0u);
+            chunk.indices.push_back(base + 1u);
+            chunk.indices.push_back(base + 2u);
+            chunk.indices.push_back(base + 1u);
+            chunk.indices.push_back(base + 3u);
+            chunk.indices.push_back(base + 2u);
+
+            if (includeInShadow) {
+                chunk.shadowIndices.push_back(base + 0u);
+                chunk.shadowIndices.push_back(base + 1u);
+                chunk.shadowIndices.push_back(base + 2u);
+                chunk.shadowIndices.push_back(base + 1u);
+                chunk.shadowIndices.push_back(base + 3u);
+                chunk.shadowIndices.push_back(base + 2u);
+            }
+        }
+    }
+}
+
+void EmitBarrierSide(TrackChunkGeometry& chunk, const std::vector<sim::TrackSample>& samples,
+                     const std::vector<float>& ringS, bool isRightSide, sim::BarrierType type) {
+    if (type == sim::BarrierType::None) {
+        return;
+    }
+    const float sign{isRightSide ? 1.0f : -1.0f};
+    std::vector<sim::TrackSample> tmpSamples = samples;
+
+    if (type == sim::BarrierType::ConcreteCyanWhite || type == sim::BarrierType::ConcreteWithRail) {
+        // NJ Concrete Barrier profile: 0.42 m base, 0.92 m tall, angled lower toe
+        // Built per-sample using each sample's width/2
+        std::vector<ProfileNode> unitProf{
+            {0.0f, -0.04f, 0.0f, 0.72f},        {0.09f * sign, 0.24f, 0.25f, 0.88f}, {0.14f * sign, 0.92f, 0.55f, 1.0f},
+            {0.34f * sign, 0.92f, 0.75f, 1.0f}, {0.42f * sign, -0.04f, 1.0f, 0.78f},
+        };
+        if (!isRightSide) {
+            std::reverse(unitProf.begin(), unitProf.end());
+        }
+
+        // Shift sample positions laterally to inner barrier edge (halfW + 0.15 m)
+        for (auto& s : tmpSamples) {
+            const float offset{(s.width * 0.5f + 0.15f) * sign};
+            s.pos += s.right * offset;
+        }
+        EmitStrip(chunk, tmpSamples, ringS, unitProf, 2.0f, sign, true, true, false);
+    }
+
+    if (type == sim::BarrierType::MetalGuardrail || type == sim::BarrierType::ConcreteWithRail) {
+        const float baseOff{(type == sim::BarrierType::ConcreteWithRail) ? 0.36f : 0.20f};
+        const float baseY{(type == sim::BarrierType::ConcreteWithRail) ? 0.92f : 0.35f};
+        std::vector<ProfileNode> railProf{
+            {0.0f, baseY, 0.0f, 0.80f},
+            {0.0f, baseY + 0.34f, 0.5f, 1.0f},
+            {0.12f * sign, baseY + 0.34f, 0.75f, 1.0f},
+            {0.12f * sign, baseY, 1.0f, 0.80f},
+        };
+        if (!isRightSide) {
+            std::reverse(railProf.begin(), railProf.end());
+        }
+        std::vector<sim::TrackSample> railSamples = samples;
+        for (auto& s : railSamples) {
+            s.pos += s.right * ((s.width * 0.5f + baseOff) * sign);
+        }
+        EmitStrip(chunk, railSamples, ringS, railProf, 3.0f, sign, true, true, false);
+    }
+}
+
+} // namespace
+
+std::vector<TrackChunkGeometry> TrackMeshBuilder::Build(const sim::TrackSpline& track,
+                                                        const std::vector<sim::BoostPadDef>& boostPads) {
+    std::vector<TrackChunkGeometry> chunks{};
+    if (!track.IsBuilt()) {
+        return chunks;
+    }
+
+    const float totalLen{track.GetTotalLength()};
+    const int numChunks{std::max(1, static_cast<int>(std::ceil(totalLen / kChunkLengthM)))};
+    const float chunkLen{totalLen / static_cast<float>(numChunks)};
+    constexpr float kStepM{2.0f};
+
+    chunks.reserve(static_cast<size_t>(numChunks));
+
+    for (int ci{0}; ci < numChunks; ++ci) {
+        const float sStart{static_cast<float>(ci) * chunkLen};
+        const float sEnd{static_cast<float>(ci + 1) * chunkLen};
+        const int steps{std::max(4, static_cast<int>(std::ceil((sEnd - sStart) / kStepM)))};
+
+        std::vector<sim::TrackSample> ringSamples{};
+        std::vector<float> ringS{};
+        ringSamples.reserve(static_cast<size_t>(steps + 1));
+        ringS.reserve(static_cast<size_t>(steps + 1));
+
+        for (int si{0}; si <= steps; ++si) {
+            const float t{static_cast<float>(si) / static_cast<float>(steps)};
+            const float sVal{sStart + t * (sEnd - sStart)};
+            ringSamples.push_back(track.EvaluateAtS(track.WrapS(sVal)));
+            ringS.push_back(sVal);
+        }
+
+        TrackChunkGeometry chunk{};
+
+        // 1. Main asphalt deck (5 lateral subdivisions across width for smooth banking & curvature)
+        // Build via custom vertex rows because width(s) varies slightly per sample
+        {
+            constexpr int kRoadCols{5};
+            const uint32_t baseVertex{static_cast<uint32_t>(chunk.vertices.size())};
+            for (size_t ri{0}; ri < ringSamples.size(); ++ri) {
+                const auto& smp{ringSamples[ri]};
+                const float halfW{smp.width * 0.5f};
+                for (int c{0}; c <= kRoadCols; ++c) {
+                    const float u{static_cast<float>(c) / static_cast<float>(kRoadCols)};
+                    const float lat{(u * 2.0f - 1.0f) * halfW};
+                    const float edgeAo{(c == 0 || c == kRoadCols) ? 0.88f : 1.0f};
+                    const glm::vec3 pos{smp.pos + smp.right * lat};
+                    chunk.bounds.Expand(pos);
+                    chunk.vertices.push_back(TrackVertex{
+                        .position = pos,
+                        .normal = smp.up,
+                        .uv = {u, ringS[ri]},
+                        .attrs = {0.0f, smp.curvature, 0.0f, edgeAo},
+                    });
+                }
+            }
+            const size_t stride{kRoadCols + 1};
+            for (size_t ri{0}; ri + 1 < ringSamples.size(); ++ri) {
+                const bool bridgeShadow{ringSamples[ri].isElevatedBridge || ringSamples[ri + 1].isElevatedBridge};
+                for (int c{0}; c < kRoadCols; ++c) {
+                    const uint32_t i00{baseVertex + static_cast<uint32_t>(ri * stride + static_cast<size_t>(c))};
+                    const uint32_t i10{i00 + 1u};
+                    const uint32_t i01{i00 + static_cast<uint32_t>(stride)};
+                    const uint32_t i11{i01 + 1u};
+                    chunk.indices.push_back(i00);
+                    chunk.indices.push_back(i10);
+                    chunk.indices.push_back(i01);
+                    chunk.indices.push_back(i10);
+                    chunk.indices.push_back(i11);
+                    chunk.indices.push_back(i01);
+                    if (bridgeShadow) {
+                        chunk.shadowIndices.push_back(i00);
+                        chunk.shadowIndices.push_back(i10);
+                        chunk.shadowIndices.push_back(i01);
+                        chunk.shadowIndices.push_back(i10);
+                        chunk.shadowIndices.push_back(i11);
+                        chunk.shadowIndices.push_back(i01);
+                    }
+                }
+            }
+        }
+
+        // 2. Shoulder / Promenade strips outside barriers (surfaceId = 4)
+        for (int side : {-1, 1}) {
+            const float sign{static_cast<float>(side)};
+            const uint32_t baseVertex{static_cast<uint32_t>(chunk.vertices.size())};
+            for (size_t ri{0}; ri < ringSamples.size(); ++ri) {
+                const auto& smp{ringSamples[ri]};
+                const float innerLat{(smp.width * 0.5f + 0.50f) * sign};
+                const float outerLat{(smp.width * 0.5f + 2.10f) * sign};
+                const glm::vec3 pIn{smp.pos + smp.right * innerLat - smp.up * 0.04f};
+                const glm::vec3 pOut{smp.pos + smp.right * outerLat - smp.up * 0.14f};
+                chunk.bounds.Expand(pIn);
+                chunk.bounds.Expand(pOut);
+                if (side > 0) {
+                    chunk.vertices.push_back({pIn, smp.up, {0.0f, ringS[ri]}, {4.0f, smp.curvature, sign, 0.85f}});
+                    chunk.vertices.push_back({pOut, smp.up, {1.0f, ringS[ri]}, {4.0f, smp.curvature, sign, 0.95f}});
+                } else {
+                    chunk.vertices.push_back({pOut, smp.up, {1.0f, ringS[ri]}, {4.0f, smp.curvature, sign, 0.95f}});
+                    chunk.vertices.push_back({pIn, smp.up, {0.0f, ringS[ri]}, {4.0f, smp.curvature, sign, 0.85f}});
+                }
+            }
+            for (size_t ri{0}; ri + 1 < ringSamples.size(); ++ri) {
+                const uint32_t i00{baseVertex + static_cast<uint32_t>(ri * 2u)};
+                const uint32_t i10{i00 + 1u};
+                const uint32_t i01{i00 + 2u};
+                const uint32_t i11{i01 + 1u};
+                chunk.indices.push_back(i00);
+                chunk.indices.push_back(i10);
+                chunk.indices.push_back(i01);
+                chunk.indices.push_back(i10);
+                chunk.indices.push_back(i11);
+                chunk.indices.push_back(i01);
+            }
+        }
+
+        // 3. 3D Curbs (surfaceId = 1), emitted per contiguous segment where curbLeft/curbRight is true
+        auto emitCurbs = [&](bool rightSide) {
+            const float sign{rightSide ? 1.0f : -1.0f};
+            size_t segStart{0};
+            while (segStart + 1 < ringSamples.size()) {
+                const bool active0{rightSide ? ringSamples[segStart].curbRight : ringSamples[segStart].curbLeft};
+                if (!active0) {
+                    ++segStart;
+                    continue;
+                }
+                size_t segEnd{segStart + 1};
+                while (segEnd < ringSamples.size() &&
+                       (rightSide ? ringSamples[segEnd].curbRight : ringSamples[segEnd].curbLeft)) {
+                    ++segEnd;
+                }
+                const uint32_t baseVertex{static_cast<uint32_t>(chunk.vertices.size())};
+                for (size_t ri{segStart}; ri < segEnd; ++ri) {
+                    const auto& smp{ringSamples[ri]};
+                    const float edge{smp.width * 0.5f};
+                    const glm::vec3 pInner{smp.pos + smp.right * ((edge - 0.65f) * sign) + smp.up * 0.005f};
+                    const glm::vec3 pMid{smp.pos + smp.right * ((edge - 0.15f) * sign) + smp.up * 0.065f};
+                    const glm::vec3 pOuter{smp.pos + smp.right * ((edge + 0.16f) * sign) + smp.up * 0.002f};
+                    chunk.bounds.Expand(pInner);
+                    chunk.bounds.Expand(pMid);
+                    chunk.bounds.Expand(pOuter);
+                    if (rightSide) {
+                        chunk.vertices.push_back(
+                            {pInner, smp.up, {0.0f, ringS[ri]}, {1.0f, smp.curvature, sign, 0.90f}});
+                        chunk.vertices.push_back({pMid, smp.up, {0.5f, ringS[ri]}, {1.0f, smp.curvature, sign, 1.0f}});
+                        chunk.vertices.push_back(
+                            {pOuter, smp.up, {1.0f, ringS[ri]}, {1.0f, smp.curvature, sign, 0.82f}});
+                    } else {
+                        chunk.vertices.push_back(
+                            {pOuter, smp.up, {1.0f, ringS[ri]}, {1.0f, smp.curvature, sign, 0.82f}});
+                        chunk.vertices.push_back({pMid, smp.up, {0.5f, ringS[ri]}, {1.0f, smp.curvature, sign, 1.0f}});
+                        chunk.vertices.push_back(
+                            {pInner, smp.up, {0.0f, ringS[ri]}, {1.0f, smp.curvature, sign, 0.90f}});
+                    }
+                }
+                const size_t nRows{segEnd - segStart};
+                for (size_t ri{0}; ri + 1 < nRows; ++ri) {
+                    for (uint32_t c{0}; c < 2u; ++c) {
+                        const uint32_t i00{baseVertex + static_cast<uint32_t>(ri * 3u + c)};
+                        const uint32_t i10{i00 + 1u};
+                        const uint32_t i01{i00 + 3u};
+                        const uint32_t i11{i01 + 1u};
+                        chunk.indices.push_back(i00);
+                        chunk.indices.push_back(i10);
+                        chunk.indices.push_back(i01);
+                        chunk.indices.push_back(i10);
+                        chunk.indices.push_back(i11);
+                        chunk.indices.push_back(i01);
+                    }
+                }
+                segStart = segEnd;
+            }
+        };
+        emitCurbs(false);
+        emitCurbs(true);
+
+        // 4. Barriers (surfaceId = 2 ConcreteCyanWhite, surfaceId = 3 MetalGuardrail)
+        const sim::BarrierType leftB{ringSamples[ringSamples.size() / 2].barrierLeft};
+        const sim::BarrierType rightB{ringSamples[ringSamples.size() / 2].barrierRight};
+        EmitBarrierSide(chunk, ringSamples, ringS, false, leftB);
+        EmitBarrierSide(chunk, ringSamples, ringS, true, rightB);
+
+        // 5. Boost pads overlapping this chunk (surfaceId = 5)
+        for (const auto& pad : boostPads) {
+            if (pad.sEnd < sStart || pad.sStart > sEnd) {
+                continue;
+            }
+            const float ps0{std::max(sStart, pad.sStart)};
+            const float ps1{std::min(sEnd, pad.sEnd)};
+            if (ps1 - ps0 < 0.25f) {
+                continue;
+            }
+            const int pSteps{std::max(2, static_cast<int>(std::ceil((ps1 - ps0) / 2.0f)))};
+            const uint32_t baseVertex{static_cast<uint32_t>(chunk.vertices.size())};
+            for (int pi{0}; pi <= pSteps; ++pi) {
+                const float frac{static_cast<float>(pi) / static_cast<float>(pSteps)};
+                const float sVal{ps0 + frac * (ps1 - ps0)};
+                const auto smp{track.EvaluateAtS(track.WrapS(sVal))};
+                const glm::vec3 pL{smp.pos + smp.right * (pad.dCenter - pad.halfWidth) + smp.up * 0.022f};
+                const glm::vec3 pR{smp.pos + smp.right * (pad.dCenter + pad.halfWidth) + smp.up * 0.022f};
+                chunk.bounds.Expand(pL);
+                chunk.bounds.Expand(pR);
+                const float padV{(sVal - pad.sStart) / std::max(0.5f, pad.sEnd - pad.sStart)};
+                chunk.vertices.push_back({pL, smp.up, {0.0f, padV}, {5.0f, 0.0f, 0.0f, 1.0f}});
+                chunk.vertices.push_back({pR, smp.up, {1.0f, padV}, {5.0f, 0.0f, 0.0f, 1.0f}});
+            }
+            for (int pi{0}; pi < pSteps; ++pi) {
+                const uint32_t i00{baseVertex + static_cast<uint32_t>(pi * 2)};
+                const uint32_t i10{i00 + 1u};
+                const uint32_t i01{i00 + 2u};
+                const uint32_t i11{i01 + 1u};
+                chunk.indices.push_back(i00);
+                chunk.indices.push_back(i10);
+                chunk.indices.push_back(i01);
+                chunk.indices.push_back(i10);
+                chunk.indices.push_back(i11);
+                chunk.indices.push_back(i01);
+            }
+        }
+
+        if (!chunk.indices.empty()) {
+            chunks.push_back(std::move(chunk));
+        }
+    }
+
+    return chunks;
+}
+
+} // namespace racer::render

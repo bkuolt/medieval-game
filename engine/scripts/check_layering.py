@@ -112,19 +112,23 @@ def main() -> int:
                         f"{path.relative_to(ROOT)}: forbidden graphics API include \"{inc}\" outside src/rhi"
                     )
 
-    # Enforce strict game simulation separation in ../game/src/sim (no SDL, RHI, GPU, UI, Audio, Engine internals)
-    game_sim_dir = ROOT.parent / "game" / "src" / "sim"
-    if game_sim_dir.exists():
+    # Enforce strict game simulation separation in ../games/*/src/sim (no SDL, RHI, GPU, UI, Audio, Engine internals)
+    games_dir = ROOT.parent / "games"
+    if games_dir.exists():
         forbidden_in_sim = re.compile(r'^(rhi|gpu|ui|audio|engine|render)/|SDL|webgpu|vulkan', re.IGNORECASE)
-        for path in sorted(game_sim_dir.rglob("*")):
-            if path.suffix not in {".hpp", ".cpp", ".h"}:
+        for game_dir in sorted(games_dir.iterdir()):
+            game_sim_dir = game_dir / "src" / "sim"
+            if not game_sim_dir.exists():
                 continue
-            text = path.read_text(encoding="utf-8", errors="replace")
-            for inc in INCLUDE_RE.findall(text):
-                if forbidden_in_sim.search(inc):
-                    errors.append(
-                        f"game/src/sim/{path.relative_to(game_sim_dir)}: forbidden platform/render include \"{inc}\""
-                    )
+            for path in sorted(game_sim_dir.rglob("*")):
+                if path.suffix not in {".hpp", ".cpp", ".h"}:
+                    continue
+                text = path.read_text(encoding="utf-8", errors="replace")
+                for inc in INCLUDE_RE.findall(text):
+                    if forbidden_in_sim.search(inc):
+                        errors.append(
+                            f"games/{game_dir.name}/src/sim/{path.relative_to(game_sim_dir)}: forbidden platform/render include \"{inc}\""
+                        )
 
     for e in errors:
         print(e)

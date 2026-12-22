@@ -184,10 +184,21 @@ namespace {
 }
 
 float ShapeSingleSpan(FontAtlas& atlas, std::string_view spanText, float& cursorX, float baselineY,
-                      const glm::vec4& color, float scale, float letterSpacing, uint8_t fontVariant, hb_buffer_t* hbBuf,
-                      std::vector<TextQuad>& outQuads) {
+                      const glm::vec4& color, float scale, float letterSpacing, bool tabularDigits, uint8_t fontVariant,
+                      hb_buffer_t* hbBuf, std::vector<TextQuad>& outQuads) {
     if (spanText.empty() || !atlas.GetHarfBuzzFont() || !hbBuf) {
         return 0.0f;
+    }
+    float maxDigitAdv{0.0f};
+    if (tabularDigits) {
+        hb_font_t* hbFont{atlas.GetHarfBuzzFont()};
+        for (uint32_t cp{'0'}; cp <= '9'; ++cp) {
+            hb_codepoint_t gid{0};
+            if (hb_font_get_nominal_glyph(hbFont, cp, &gid)) {
+                const float adv{static_cast<float>(hb_font_get_glyph_h_advance(hbFont, gid)) / 64.0f};
+                maxDigitAdv = std::max(maxDigitAdv, adv);
+            }
+        }
     }
     hb_buffer_reset(hbBuf);
     hb_buffer_add_utf8(hbBuf, spanText.data(), static_cast<int>(spanText.size()), 0, static_cast<int>(spanText.size()));
@@ -204,7 +215,8 @@ float ShapeSingleSpan(FontAtlas& atlas, std::string_view spanText, float& cursor
     for (size_t i{0}; i < glyphInfos.size(); ++i) {
         const uint32_t primaryGlyph{glyphInfos[i].codepoint};
         bool usedFallback{false};
-        const uint32_t scalar{(primaryGlyph == 0 && hasFallbacks) ? DecodeUtf8At(spanText, glyphInfos[i].cluster) : 0u};
+        const uint32_t cluster{glyphInfos[i].cluster};
+        const uint32_t scalar{(primaryGlyph == 0 && hasFallbacks) ? DecodeUtf8At(spanText, cluster) : 0u};
         const GlyphInfo& info{atlas.GetGlyphOrFallback(primaryGlyph, scalar, usedFallback)};
 
         const float xOffset{(static_cast<float>(glyphPositions[i].x_offset) / 64.0f) * scale};
@@ -213,8 +225,13 @@ float ShapeSingleSpan(FontAtlas& atlas, std::string_view spanText, float& cursor
                                           : ((static_cast<float>(glyphPositions[i].x_advance) / 64.0f) * scale)};
         const float yAdvance{usedFallback ? 0.0f : ((static_cast<float>(glyphPositions[i].y_advance) / 64.0f) * scale)};
 
+        const bool isAsciiDigit{tabularDigits && maxDigitAdv > 0.0f && cluster < spanText.size() &&
+                                spanText[cluster] >= '0' && spanText[cluster] <= '9'};
+        const float cellAdvance{isAsciiDigit ? (maxDigitAdv * scale) : xAdvance};
+        const float tabularCenterOffset{isAsciiDigit ? ((cellAdvance - xAdvance) * 0.5f) : 0.0f};
+
         if (info.size.x > 0.0f && info.size.y > 0.0f) {
-            const float qx0{cursorX + xOffset + info.bearing.x * scale};
+            const float qx0{cursorX + tabularCenterOffset + xOffset + info.bearing.x * scale};
             const float qy0{baselineY - yOffset - info.bearing.y * scale};
             outQuads.push_back(TextQuad{
                 .posMin = glm::vec2{qx0, qy0},
@@ -225,7 +242,7 @@ float ShapeSingleSpan(FontAtlas& atlas, std::string_view spanText, float& cursor
                 .fontVariant = fontVariant,
             });
         }
-        cursorX += xAdvance + letterSpacing;
+        cursorX += cellAdvance + letterSpacing;
         baselineY += yAdvance;
     }
     return cursorX - startX;
@@ -321,10 +338,10 @@ TextLayout TextShaper::ShapeStyled(FontAtlas& primaryAtlas, std::string_view tex
         return layout;
     }
 
-    // Fast path when no special styling/alignment/wrapping/rich-text is requested
+    // Fast path when no special styling/alignment/wrapping/rich-text/tabular-digits is requested
     if (!options.wordWrap && options.maxLines == 0 && options.align == TextAlign::Left &&
         std::abs(options.lineHeightScale - 1.0f) < 1e-4f && std::abs(options.letterSpacing) < 1e-4f &&
-        !options.richText) {
+        !options.richText && !options.tabularDigits) {
         return Shape(primaryAtlas, text, startX, startY, color, scale);
     }
 
@@ -394,11 +411,11 @@ TextLayout TextShaper::ShapeStyled(FontAtlas& primaryAtlas, std::string_view tex
                     variant = 2;
                 }
                 ShapeSingleSpan(*targetAtlas, sp.text, cursorX, baselineY, sp.color, scale, options.letterSpacing,
-                                variant, hbBuf.handle, layout.quads);
+                                options.tabularDigits, variant, hbBuf.handle, layout.quads);
             }
         } else {
-            ShapeSingleSpan(primaryAtlas, line, cursorX, baselineY, color, scale, options.letterSpacing, 0,
-                            hbBuf.handle, layout.quads);
+            ShapeSingleSpan(primaryAtlas, line, cursorX, baselineY, color, scale, options.letterSpacing,
+                            options.tabularDigits, 0, hbBuf.handle, layout.quads);
         }
 
         const float lineW{std::max(0.0f, cursorX - startX)};

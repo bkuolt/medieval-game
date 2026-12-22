@@ -1,0 +1,64 @@
+{
+  "id": "coral_coast",
+  "name": "Coral Coast Loop",
+  "biome": "beach",
+  "theme": {
+    "skyZenith": [0.10, 0.40, 0.88],
+    "skyHorizon": [0.58, 0.83, 0.96],
+    "cloudCoverage": 0.48,
+    "fogColor": [0.72, 0.87, 0.95],
+    "fogStartM": 140.0,
+    "fogDensity": 0.0011,
+    "fogMaxBlend": 0.88,
+    "sunAzimuthDeg": 38.0,
+    "sunElevationDeg": 42.0,
+    "hasOcean": true,
+    "oceanLevelY": 0.0
+  },
+  "controlPoints": [
+    { "pos": [0.0, 2.2, 0.0], "width": 15.0, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [0.0, 2.2, -170.0], "width": 15.0, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [0.0, 2.2, -340.0], "width": 14.5, "bankDeg": 2.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [45.0, 2.5, -460.0], "width": 14.0, "bankDeg": 6.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [150.0, 3.0, -540.0], "width": 14.0, "bankDeg": 6.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [270.0, 3.5, -520.0], "width": 14.0, "bankDeg": 5.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [355.0, 4.0, -420.0], "width": 14.0, "bankDeg": 3.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [390.0, 5.5, -290.0], "width": 13.5, "bankDeg": -4.0, "curbLeft": true, "curbRight": false, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "MetalGuardrail", "isElevatedBridge": false },
+    { "pos": [455.0, 8.5, -170.0], "width": 13.0, "bankDeg": -5.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "MetalGuardrail", "isElevatedBridge": false },
+    { "pos": [470.0, 13.5, -40.0], "width": 12.5, "bankDeg": 4.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteWithRail", "isElevatedBridge": false },
+    { "pos": [400.0, 18.0, 70.0], "width": 12.5, "bankDeg": 5.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteWithRail", "isElevatedBridge": false },
+    { "pos": [290.0, 20.0, 115.0], "width": 12.5, "bankDeg": -4.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteWithRail", "isElevatedBridge": false },
+    { "pos": [195.0, 19.0, 55.0], "width": 12.5, "bankDeg": -4.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteWithRail", "isElevatedBridge": false },
+    { "pos": [115.0, 15.0, 130.0], "width": 13.0, "bankDeg": 4.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [25.0, 10.5, 205.0], "width": 14.0, "bankDeg": 4.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [-85.0, 6.5, 220.0], "width": 14.5, "bankDeg": 4.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [-135.0, 3.8, 145.0], "width": 14.5, "bankDeg": 5.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [-75.0, 2.5, 90.0], "width": 14.5, "bankDeg": -3.0, "curbLeft": true, "curbRight": false, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [-15.0, 2.2, 65.0], "width": 15.0, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false }
+  ],
+  "boostPads": [
+    { "sStart": 1672.0, "sEnd": 1684.0, "dCenter": 0.0, "halfWidth": 1.6 }
+  ],
+  "sectors": [0.33, 0.66],
+  "landmarks": [
+    { "prefab": "lighthouse.glb", "pos": [280.0, 14.0, -420.0], "yawDeg": 25.0, "scale": 1.15 },
+    { "prefab": "start_arch.glb", "s": 12.0, "d": 0.0, "alignToTrack": true },
+    { "prefab": "coastal_house_a.glb", "pos": [110.0, 3.5, -455.0], "yawDeg": 15.0, "scale": 1.1 },
+    { "prefab": "coastal_house_b.glb", "pos": [138.0, 4.0, -470.0], "yawDeg": -10.0, "scale": 1.0 },
+    { "prefab": "coastal_house_a.glb", "pos": [168.0, 3.8, -462.0], "yawDeg": 22.0, "scale": 0.95 },
+    { "prefab": "rock_islet.glb", "pos": [345.0, -0.4, -465.0], "yawDeg": 40.0, "scale": 1.4 },
+    { "prefab": "rock_islet.glb", "pos": [210.0, -0.5, -620.0], "yawDeg": 120.0, "scale": 1.8 }
+  ],
+  "propZones": [
+    { "sMin": 120.0, "sMax": 920.0, "side": "right", "dOffsetMin": 11.0, "dOffsetMax": 38.0, "prefabs": ["umbrella_a.glb", "umbrella_b.glb", "lounger.glb", "pavilion.glb"], "spacingM": 22.0 },
+    { "sMin": 0.0, "sMax": 2250.0, "side": "both", "dOffsetMin": 4.2, "dOffsetMax": 15.0, "prefabs": ["palm_a.glb", "palm_b.glb"], "spacingM": 26.0 },
+    { "sMin": 160.0, "sMax": 1750.0, "side": "outerCurve", "curvatureThreshold": 0.008, "dOffsetMin": 1.4, "dOffsetMax": 1.6, "prefabs": ["chevron_sign.glb"], "spacingM": 16.0 },
+    { "sMin": 0.0, "sMax": 950.0, "side": "left", "dOffsetMin": 2.0, "dOffsetMax": 2.4, "prefabs": ["streetlamp.glb"], "spacingM": 48.0 },
+    { "sMin": 80.0, "sMax": 1600.0, "side": "left", "dOffsetMin": 9.5, "dOffsetMax": 24.0, "prefabs": ["cliff_a.glb", "cliff_b.glb"], "spacingM": 38.0 },
+    { "sMin": 0.0, "sMax": 2250.0, "side": "left", "dOffsetMin": 2.5, "dOffsetMax": 8.0, "prefabs": ["shrub_flower.glb"], "spacingM": 14.0 }
+  ],
+  "minimapContextRoads": [
+    [[-120.0, -180.0], [-40.0, -210.0], [60.0, -240.0], [160.0, -215.0]],
+    [[260.0, -490.0], [340.0, -455.0], [410.0, -370.0]]
+  ]
+}

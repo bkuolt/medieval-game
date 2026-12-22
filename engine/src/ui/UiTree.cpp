@@ -40,6 +40,7 @@ void UiContext::ClearActiveRefsFor(UiId id) noexcept {
         focusedWidgetId_ = {};
         focusRingVisible_ = false;
     }
+    std::erase(focusScopeStack_, id);
     if (activeDragWindowId_ == id) {
         activeDragWindowId_ = {};
     }
@@ -59,6 +60,18 @@ void UiContext::ClearActiveRefsFor(UiId id) noexcept {
     if (activeScrollbarId_ == id) {
         activeScrollbarId_ = {};
     }
+    if (activeVirtualListScrollId_ == id) {
+        activeVirtualListScrollId_ = {};
+    }
+    if (activeSplitViewId_ == id) {
+        activeSplitViewId_ = {};
+    }
+    if (activeKeybindId_ == id) {
+        activeKeybindId_ = {};
+    }
+    if (dragDrop_.sourceId == id) {
+        dragDrop_ = {};
+    }
     if (activeDropdownScrollId_ == id) {
         activeDropdownScrollId_ = {};
     }
@@ -74,6 +87,7 @@ void UiContext::ClearActiveRefsFor(UiId id) noexcept {
     if (openColorId_ == id) {
         openColorId_ = {};
     }
+    animator_.CancelForNode(id);
 }
 
 UiId UiContext::AllocateNode(UiNodeKind kind, NodePayload payload, UiId parentId) {
@@ -247,6 +261,7 @@ void UiContext::Clear() noexcept {
     tooltipCandidateId_ = {};
     hoverDurationSec_ = 0.0f;
     focusedWidgetId_ = {};
+    focusScopeStack_.clear();
     focusRingVisible_ = false;
     activeDragWindowId_ = {};
     activeResizePanelId_ = {};
@@ -255,12 +270,17 @@ void UiContext::Clear() noexcept {
     activeVec3Id_ = {};
     activeVec3Axis_ = -1;
     activeScrollbarId_ = {};
+    activeVirtualListScrollId_ = {};
+    activeSplitViewId_ = {};
+    activeKeybindId_ = {};
+    dragDrop_ = {};
     activeDropdownScrollId_ = {};
     activeColorSvId_ = {};
     activeColorHueId_ = {};
     openDropdownId_ = {};
     openColorId_ = {};
     CloseContextMenu();
+    animator_.Clear();
 
     layoutDirty_ = true;
     geometryDirty_ = true;

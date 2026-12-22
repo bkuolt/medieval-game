@@ -17,7 +17,12 @@ struct SceneLightingUniforms {
     weatherParams : vec4<f32>, // x = weatherMode (0=None, 1=Rain, 2=Snow), y = intensity, z = wind, w = timeSec
     cameraPos : vec4<f32>,
     lightDir : vec4<f32>,
-    renderParams : vec4<f32>, // x = envMipCount, y = shadowBias, z = aoIntensity, w = reserved
+    renderParams : vec4<f32>, // x = envMipCount, y = shadowBias, z = aoIntensity, w = opaqueMipMax
+    horizonFogColor : vec4<f32>, // xyz = linear haze color, w = startDistanceM
+    horizonFogParams : vec4<f32>, // x = density, y = maxBlend, z = heightFadeTopM, w = heightFadeEnabled
+    styleParams : vec4<f32>, // x = dayEmissiveScale, y = rimLightStrength, z = foliageWindScale, w = shadowFillBoost
+    cascadeViewProj : array<mat4x4<f32>, 3>,
+    cascadeSplits : vec4<f32>, // xyz = splits (m), w = cascadeCount (0/1 or 3)
 };
 
 @group(0) @binding(0) var<uniform> sceneLighting : SceneLightingUniforms;
@@ -144,7 +149,8 @@ fn vs_main(in : VertexInput) -> VertexOutput {
     let modelMat = resolveWorldModel(in, drawUbo.model);
     var world = modelMat * vec4<f32>(localPos, 1.0);
     if ((matUbo.materialFlags & 67108864u) != 0u) {
-        world = applyFoliageWind(world, localPos, sceneLighting.weatherParams.w, sceneLighting.weatherParams.z,
+        world = applyFoliageWind(world, localPos, sceneLighting.weatherParams.w,
+                                 sceneLighting.weatherParams.z * sceneLighting.styleParams.z,
                                  extractInstancePhase(in));
     }
     out.worldPos = world.xyz;
@@ -225,16 +231,36 @@ fn computePCFShadow(worldPos : vec3<f32>, N : vec3<f32>, L : vec3<f32>, fragCoor
     let shadowBias = sceneLighting.renderParams.y;
     let NdotL = max(dot(N, L), 0.0);
     let normalOffset = N * clamp(shadowBias * 4.0, 0.002, 0.015) * (1.0 - NdotL);
-    let lightClip = drawUbo.lightViewProj * vec4<f32>(worldPos + normalOffset, 1.0);
+    let offsetPos = worldPos + normalOffset;
+    var lightClip = drawUbo.lightViewProj * vec4<f32>(offsetPos, 1.0);
+    var atlasOffset = vec2<f32>(0.0, 0.0);
+    var atlasScale = 1.0;
+
+    if (sceneLighting.cascadeSplits.w > 1.5) {
+        let camDist = length(worldPos - sceneLighting.cameraPos.xyz);
+        if (camDist < sceneLighting.cascadeSplits.x) {
+            lightClip = sceneLighting.cascadeViewProj[0] * vec4<f32>(offsetPos, 1.0);
+            atlasOffset = vec2<f32>(0.0, 0.0);
+        } else if (camDist < sceneLighting.cascadeSplits.y) {
+            lightClip = sceneLighting.cascadeViewProj[1] * vec4<f32>(offsetPos, 1.0);
+            atlasOffset = vec2<f32>(0.5, 0.0);
+        } else {
+            lightClip = sceneLighting.cascadeViewProj[2] * vec4<f32>(offsetPos, 1.0);
+            atlasOffset = vec2<f32>(0.0, 0.5);
+        }
+        atlasScale = 0.5;
+    }
+
     if (abs(lightClip.w) < 1e-6) {
         return 1.0;
     }
     let projCoords = lightClip.xyz / lightClip.w;
 
-    let uv = vec2<f32>(projCoords.x * 0.5 + 0.5, 0.5 - projCoords.y * 0.5);
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || projCoords.z < 0.0 || projCoords.z > 1.0) {
+    let rawUv = vec2<f32>(projCoords.x * 0.5 + 0.5, 0.5 - projCoords.y * 0.5);
+    if (rawUv.x < 0.0 || rawUv.x > 1.0 || rawUv.y < 0.0 || rawUv.y > 1.0 || projCoords.z < 0.0 || projCoords.z > 1.0) {
         return 1.0;
     }
+    let uv = atlasOffset + rawUv * atlasScale;
 
     let slopeBias = max(shadowBias * (1.0 - NdotL), shadowBias * 0.35);
     let compareDepth = projCoords.z - slopeBias;
@@ -268,7 +294,7 @@ fn computePCFShadow(worldPos : vec3<f32>, N : vec3<f32>, L : vec3<f32>, fragCoor
         shadow *= (1.0 / 12.0);
     }
 
-    let edgeDist = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+    let edgeDist = min(min(rawUv.x, 1.0 - rawUv.x), min(rawUv.y, 1.0 - rawUv.y));
     let borderFade = smoothstep(0.0, 0.04, edgeDist);
     return mix(1.0, shadow, borderFade);
 }
@@ -632,18 +658,9 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     let uvOcc = transformUv(uv, matUbo.occlusionUvTransform, matUbo.uvRotations0.w);
     let uvEm = transformUv(uv, matUbo.emissiveUvTransform, matUbo.uvRotations1.x);
 
-    let baseTexSample = textureSampleGrad(baseColorTexture, defaultSampler, uvBase, duvBase1, duvBase2);
-    let mrTexSample = textureSampleGrad(metallicRoughnessTexture, defaultSampler, uvMr, duvMr1, duvMr2);
-    let normTexSample = textureSampleGrad(normalTexture, defaultSampler, uvNorm, duvNorm1, duvNorm2);
-    let emTexSample = textureSampleGrad(emissiveTexture, defaultSampler, uvEm, duvEm1, duvEm2);
-    let occTexSample = textureSampleGrad(occlusionTexture, defaultSampler, uvOcc, duvOcc1, duvOcc2);
-    let ccTexSample = textureSampleGrad(clearcoatTexture, defaultSampler, uvBase, duvBase1, duvBase2);
-    let transTexSample = textureSampleGrad(transmissionTexture, defaultSampler, uvBase, duvBase1, duvBase2);
-    let sheenTexSample = textureSampleGrad(sheenTexture, defaultSampler, uvBase, duvBase1, duvBase2);
-
     var baseColor = matUbo.baseColorFactor;
     if ((flags & 1u) != 0u) {
-        baseColor = baseColor * baseTexSample;
+        baseColor = baseColor * textureSampleGrad(baseColorTexture, defaultSampler, uvBase, duvBase1, duvBase2);
     }
     baseColor = vec4<f32>(baseColor.rgb * in.instanceTint, baseColor.a);
 
@@ -657,7 +674,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
 
     var N = geomN;
     if ((flags & 4u) != 0u) {
-        let normTex = normTexSample.xyz * 2.0 - 1.0;
+        let normTex = textureSampleGrad(normalTexture, defaultSampler, uvNorm, duvNorm1, duvNorm2).xyz * 2.0 - 1.0;
         let scaledNorm = safeNormalize(vec3<f32>(normTex.xy * matUbo.normalScale, normTex.z), vec3<f32>(0.0, 0.0, 1.0));
         N = safeNormalize(tbn * scaledNorm, geomN);
     } else if ((flags & 1024u) != 0u && ((flags & 1u) != 0u || (flags & 16u) != 0u)) {
@@ -706,6 +723,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     var roughness = matUbo.roughnessFactor;
     var metallic = matUbo.metallicFactor;
     if ((flags & 2u) != 0u) {
+        let mrTexSample = textureSampleGrad(metallicRoughnessTexture, defaultSampler, uvMr, duvMr1, duvMr2);
         roughness = roughness * mrTexSample.g;
         metallic = metallic * mrTexSample.b;
     }
@@ -769,6 +787,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     var ccFactor = matUbo.clearcoatFactor;
     var ccRoughness = matUbo.clearcoatRoughness;
     if ((flags & 32u) != 0u) {
+        let ccTexSample = textureSampleGrad(clearcoatTexture, defaultSampler, uvBase, duvBase1, duvBase2);
         ccFactor = ccFactor * ccTexSample.r;
         ccRoughness = ccRoughness * ccTexSample.g;
     }
@@ -777,12 +796,12 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     var sheenColor = matUbo.sheenColorFactor.rgb;
     let sheenRoughness = clamp(matUbo.sheenColorFactor.w, 0.04, 1.0);
     if ((flags & 128u) != 0u) {
-        sheenColor = sheenColor * sheenTexSample.rgb;
+        sheenColor = sheenColor * textureSampleGrad(sheenTexture, defaultSampler, uvBase, duvBase1, duvBase2).rgb;
     }
 
     var transmission = matUbo.transmissionFactor;
     if ((flags & 64u) != 0u) {
-        transmission = transmission * transTexSample.r;
+        transmission = transmission * textureSampleGrad(transmissionTexture, defaultSampler, uvBase, duvBase1, duvBase2).r;
     }
     let transFactor = clamp(transmission, 0.0, 1.0);
 
@@ -790,7 +809,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     var ao = 1.0;
     if ((flags & 16384u) != 0u) { // Bit 14 = EnableAmbientOcclusion
         if ((flags & 16u) != 0u) {
-            let occSample = occTexSample.r;
+            let occSample = textureSampleGrad(occlusionTexture, defaultSampler, uvOcc, duvOcc1, duvOcc2).r;
             ao = clamp(1.0 + (matUbo.occlusionStrength * sceneLighting.renderParams.z) * (occSample - 1.0), 0.0, 1.0);
         }
         ao = mix(ao, ao * (diffuseColor.r * (1.0 - ao) + 1.0), 0.2);
@@ -798,9 +817,9 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
 
     let solarElev = sceneLighting.lightDir.w;
     let eveningFactor = 1.0 - smoothstep(-0.10, 0.35, solarElev);
-    var emissive = matUbo.emissiveFactor.xyz * matUbo.emissiveFactor.w * mix(0.42, 2.05, eveningFactor);
+    var emissive = matUbo.emissiveFactor.xyz * matUbo.emissiveFactor.w * mix(sceneLighting.styleParams.x, 2.05, eveningFactor);
     if ((flags & 8u) != 0u) {
-        emissive = emissive * emTexSample.rgb;
+        emissive = emissive * textureSampleGrad(emissiveTexture, defaultSampler, uvEm, duvEm1, duvEm2).rgb;
     }
 
     let V = viewDir;
@@ -953,6 +972,15 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     }
 
     var finalColor = directLighting + ambientDiffuse + ambientSpecular + emissive;
+    if (sceneLighting.styleParams.w > 0.001) {
+        let skyFill = vec3<f32>(0.55, 0.72, 0.95) * sceneLighting.styleParams.w * max(0.35 + 0.65 * N.y, 0.25);
+        finalColor = finalColor + baseColor.rgb * skyFill * (1.0 - metallic) * ao;
+    }
+    if (sceneLighting.styleParams.y > 0.001) {
+        let rimTerm = pow(clamp(1.0 - NdotV, 0.0, 1.0), 3.2);
+        let rimLight = rimTerm * sceneLighting.styleParams.y * (0.4 + 0.6 * max(dot(N, sunL) * 0.5 + 0.5, 0.0));
+        finalColor = finalColor + mix(baseColor.rgb, vec3<f32>(0.82, 0.92, 1.0), 0.55) * rimLight;
+    }
 
     // Hoist screen-space derivatives into uniform control flow before branches.
     let screenDim = max(sceneLighting.gridParams.xy, vec2<f32>(1.0, 1.0));
@@ -995,10 +1023,15 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     }
 
     let camPosW = sceneLighting.cameraPos.xyz;
-    // Soft valley horizon haze (>54m) matching stylized diorama render depth
+    // Configurable horizon haze matching biome/diorama render depth
     let horizonDist = length(in.worldPos - camPosW);
-    let horizonFog = clamp((1.0 - exp(-max(horizonDist - 54.0, 0.0) * 0.0085)) * smoothstep(28.0, -2.0, in.worldPos.y), 0.0, 0.56);
-    let hazeBase = select(vec3<f32>(0.76, 0.81, 0.74), vec3<f32>(0.48, 0.54, 0.62), weatherMode == 1.0);
+    let fogStart = sceneLighting.horizonFogColor.w;
+    let fogDensity = sceneLighting.horizonFogParams.x;
+    let fogMax = sceneLighting.horizonFogParams.y;
+    let fogHeightTop = sceneLighting.horizonFogParams.z;
+    let heightWeight = select(1.0, smoothstep(fogHeightTop, -2.0, in.worldPos.y), sceneLighting.horizonFogParams.w > 0.5);
+    let horizonFog = clamp((1.0 - exp(-max(horizonDist - fogStart, 0.0) * fogDensity)) * heightWeight, 0.0, fogMax);
+    let hazeBase = select(sceneLighting.horizonFogColor.rgb, vec3<f32>(0.48, 0.54, 0.62), weatherMode == 1.0);
     finalColor = mix(finalColor, hazeBase * max(diurnalAmbientScale, vec3<f32>(0.35)), horizonFog);
 
     if (weatherMode == 1.0 && weatherIntensity > 0.001) {

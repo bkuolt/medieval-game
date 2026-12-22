@@ -16,6 +16,21 @@ typedef struct _SDL_GameController SDL_GameController;
 
 namespace bgl::core {
 
+enum class GamepadButton : uint8_t {
+    South = 0,
+    East,
+    West,
+    North,
+    LeftShoulder,
+    RightShoulder,
+    Start,
+    Back,
+    DpadUp,
+    DpadDown,
+    DpadLeft,
+    DpadRight
+};
+
 /**
  * @struct GamepadState
  * @brief Normalized state of dual-analog gamepad axes, smoothed inputs, and action buttons.
@@ -35,6 +50,7 @@ struct GamepadState {
     bool leftShoulder{false};     // L1
     bool rightShoulder{false};    // R1
     bool buttonStart{false};      // Options / Pause
+    bool buttonBack{false};       // Share / View / Back
     bool leftStickBtn{false};     // L3
     bool rightStickBtn{false};    // R3
     bool dpadUp{false};
@@ -69,11 +85,26 @@ public:
     void Update(float deltaTime = 0.016f) noexcept;
 
     [[nodiscard]] const GamepadState& GetState() const noexcept { return state_; }
+    [[nodiscard]] bool IsButtonDown(GamepadButton btn) const noexcept;
+    [[nodiscard]] bool IsButtonPressed(GamepadButton btn) const noexcept;
+    [[nodiscard]] bool IsButtonReleased(GamepadButton btn) const noexcept;
+    [[nodiscard]] bool JustConnected() const noexcept { return state_.connected && !prevState_.connected; }
+    [[nodiscard]] bool JustDisconnected() const noexcept { return !state_.connected && prevState_.connected; }
 
     /**
      * @brief Apply radial deadzone filtering to raw 2D analog stick inputs.
      */
     [[nodiscard]] static glm::vec2 ApplyDeadzone(glm::vec2 rawAxis) noexcept;
+
+    /**
+     * @brief Apply 1D deadzone filtering to an analog axis (e.g. trigger or steering axis).
+     */
+    [[nodiscard]] static float ApplyAxisDeadzone(float val, float dz) noexcept;
+
+    /**
+     * @brief Apply 1D deadzone and exponential curve for steering inputs.
+     */
+    [[nodiscard]] static float ApplySteeringCurve(float axis, float deadzone, float expo) noexcept;
 
     /**
      * @brief Applies modern console (PS5) exponential response curve with stabilized pitch.
@@ -92,7 +123,10 @@ public:
     void SetRawState(const GamepadState& raw, float deltaTime = 0.016f) noexcept;
 
 private:
+    [[nodiscard]] static bool ReadButton(const GamepadState& s, GamepadButton btn) noexcept;
+
     GamepadState state_{};
+    GamepadState prevState_{};
 #if defined(BGL_PLATFORM_NATIVE)
     SDL_GameController* activeController_{nullptr};
 #endif

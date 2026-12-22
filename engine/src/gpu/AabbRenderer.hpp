@@ -26,8 +26,8 @@ static_assert(sizeof(AabbUniforms) == 64, "AabbUniforms must be 64 bytes");
 
 /** @brief Interleaved wireframe line vertex carrying world position and linear RGBA color (32 bytes). */
 struct alignas(16) AabbVertex {
-    glm::vec3 pos{0.0f};  ///< World-space endpoint position.
-    float _pad{0.0f};     ///< 16-byte alignment padding.
+    glm::vec3 pos{0.0f};   ///< World-space endpoint position.
+    float _pad{0.0f};      ///< 16-byte alignment padding.
     glm::vec4 color{1.0f}; ///< Linear RGBA vertex color.
 };
 

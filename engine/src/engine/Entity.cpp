@@ -36,8 +36,8 @@ void WithNodeAndScene(const std::shared_ptr<Entity::Impl>& impl, Fn&& fn) {
 }
 
 void CommitTransform(scene::SceneNode& node, scene::Scene& scene) {
-    node.UpdateLocalTransform();
-    scene.Update();
+    node.MarkDirty(static_cast<uint8_t>(scene::NodeDirtyFlags::All), &scene);
+    scene.UpdateDirty();
 }
 
 std::shared_ptr<Entity::Impl> MakeEntityImpl(const std::shared_ptr<scene::SceneNode>& node,
@@ -167,6 +167,174 @@ void Entity::AddLight(const LightDesc& desc) {
                                    ? std::clamp(desc.outerConeAngle, light.innerConeAngle, 1.5707f)
                                    : 0.7854f;
         engine::AttachLight(scene, node, light);
+    });
+}
+
+void Entity::SetVisible(bool visible) {
+    WithNodeAndScene(impl_, [&](scene::SceneNode& node, scene::Scene&) { node.visible = visible; });
+}
+
+bool Entity::IsVisible() const noexcept {
+    if (impl_ && !impl_->scene.expired()) {
+        if (auto n = impl_->node.lock()) {
+            return n->visible;
+        }
+    }
+    return false;
+}
+
+void Entity::SetLayerMask(uint32_t mask) {
+    WithNodeAndScene(impl_, [&](scene::SceneNode& node, scene::Scene&) { node.layerMask = mask; });
+}
+
+uint32_t Entity::LayerMask() const noexcept {
+    if (impl_ && !impl_->scene.expired()) {
+        if (auto n = impl_->node.lock()) {
+            return n->layerMask;
+        }
+    }
+    return 0u;
+}
+
+glm::vec3 Entity::WorldPosition() const {
+    if (impl_ && !impl_->scene.expired()) {
+        if (auto n = impl_->node.lock()) {
+            return glm::vec3{n->worldTransform[3]};
+        }
+    }
+    return glm::vec3{0.0f};
+}
+
+void Entity::SetWorldPosition(const glm::vec3& worldPos) {
+    if (!IsFiniteVec3(worldPos)) {
+        return;
+    }
+    WithNodeAndScene(impl_, [&](scene::SceneNode& node, scene::Scene& scene) {
+        if (auto p = node.parent.lock()) {
+            const float det{glm::determinant(p->worldTransform)};
+            if (std::isfinite(det) && std::abs(det) > 1e-10f) {
+                node.translation = glm::vec3{glm::inverse(p->worldTransform) * glm::vec4{worldPos, 1.0f}};
+            } else {
+                node.translation = worldPos;
+            }
+        } else {
+            node.translation = worldPos;
+        }
+        CommitTransform(node, scene);
+    });
+}
+
+glm::vec3 Entity::Forward() const {
+    if (impl_ && !impl_->scene.expired()) {
+        if (auto n = impl_->node.lock()) {
+            const glm::vec3 d{-glm::vec3{n->worldTransform[2]}};
+            const float len{glm::length(d)};
+            return (len > 1e-6f) ? (d / len) : glm::vec3{0.0f, 0.0f, -1.0f};
+        }
+    }
+    return glm::vec3{0.0f, 0.0f, -1.0f};
+}
+
+glm::vec3 Entity::Right() const {
+    if (impl_ && !impl_->scene.expired()) {
+        if (auto n = impl_->node.lock()) {
+            const glm::vec3 d{glm::vec3{n->worldTransform[0]}};
+            const float len{glm::length(d)};
+            return (len > 1e-6f) ? (d / len) : glm::vec3{1.0f, 0.0f, 0.0f};
+        }
+    }
+    return glm::vec3{1.0f, 0.0f, 0.0f};
+}
+
+glm::vec3 Entity::Up() const {
+    if (impl_ && !impl_->scene.expired()) {
+        if (auto n = impl_->node.lock()) {
+            const glm::vec3 d{glm::vec3{n->worldTransform[1]}};
+            const float len{glm::length(d)};
+            return (len > 1e-6f) ? (d / len) : glm::vec3{0.0f, 1.0f, 0.0f};
+        }
+    }
+    return glm::vec3{0.0f, 1.0f, 0.0f};
+}
+
+void Entity::LookAt(const glm::vec3& worldTarget, const glm::vec3& up) {
+    if (!IsFiniteVec3(worldTarget) || !IsFiniteVec3(up)) {
+        return;
+    }
+    WithNodeAndScene(impl_, [&](scene::SceneNode& node, scene::Scene& scene) {
+        const glm::vec3 pos{glm::vec3{node.worldTransform[3]}};
+        const glm::vec3 delta{worldTarget - pos};
+        if (glm::dot(delta, delta) <= 1e-10f) {
+            return;
+        }
+        const glm::vec3 fwd{glm::normalize(delta)};
+        const glm::vec3 safeUp{(glm::dot(up, up) > 1e-8f) ? glm::normalize(up) : glm::vec3{0.0f, 1.0f, 0.0f}};
+        glm::vec3 right{glm::cross(fwd, safeUp)};
+        if (glm::dot(right, right) <= 1e-8f) {
+            right = glm::cross(fwd, glm::vec3{0.0f, 0.0f, -1.0f});
+        }
+        right = glm::normalize(right);
+        const glm::vec3 orthoUp{glm::cross(right, fwd)};
+        const glm::mat3 worldRotMat{right, orthoUp, -fwd};
+        glm::quat worldQ{glm::quat_cast(worldRotMat)};
+        if (auto p = node.parent.lock()) {
+            glm::vec3 parentCols[3]{glm::vec3{p->worldTransform[0]}, glm::vec3{p->worldTransform[1]},
+                                    glm::vec3{p->worldTransform[2]}};
+            for (int i{0}; i < 3; ++i) {
+                const float l{glm::length(parentCols[i])};
+                if (l > 1e-6f) parentCols[i] /= l;
+            }
+            const glm::quat parentQ{glm::quat_cast(glm::mat3{parentCols[0], parentCols[1], parentCols[2]})};
+            node.rotation = glm::normalize(glm::inverse(parentQ) * worldQ);
+        } else {
+            node.rotation = glm::normalize(worldQ);
+        }
+        CommitTransform(node, scene);
+    });
+}
+
+Entity Entity::FindChild(std::string_view name, bool recursive) const {
+    if (!impl_) {
+        return {};
+    }
+    auto node = impl_->node.lock();
+    auto scene = impl_->scene.lock();
+    if (!node || !scene) {
+        return {};
+    }
+    std::vector<std::shared_ptr<scene::SceneNode>> stack;
+    for (auto it = node->children.rbegin(); it != node->children.rend(); ++it) {
+        if (*it) stack.push_back(*it);
+    }
+    while (!stack.empty()) {
+        auto cur = std::move(stack.back());
+        stack.pop_back();
+        if (cur->name == name) {
+            Entity e;
+            e.impl_ = MakeEntityImpl(cur, scene);
+            return e;
+        }
+        if (recursive) {
+            for (auto it = cur->children.rbegin(); it != cur->children.rend(); ++it) {
+                if (*it) stack.push_back(*it);
+            }
+        }
+    }
+    return {};
+}
+
+void Entity::AddAudioEmitter(std::string_view soundId, std::string_view filePath, bool loop, float volume,
+                             bool autoPlay) {
+    WithNodeAndScene(impl_, [&](scene::SceneNode& node, scene::Scene& scene) {
+        scene.audioEmitters.EmplaceOrReplace(node.nodeIndex, scene::AudioEmitterComponent{
+                                                                 .soundId = std::string{soundId},
+                                                                 .filePath = std::string{filePath},
+                                                                 .loop = loop,
+                                                                 .volume = volume,
+                                                                 .pitch = 1.0f,
+                                                                 .autoPlay = autoPlay,
+                                                                 .started = false,
+                                                             });
     });
 }
 

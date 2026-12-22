@@ -150,3 +150,41 @@ TEST(EntityOps, AttachLightPreservesDirectionalAndSpotAttributes) {
     EXPECT_EQ(scene.lights[0].type, bgl::scene::LightType::Directional);
     EXPECT_FLOAT_EQ(scene.lights[0].intensity, 3.5f);
 }
+
+TEST(EntityOps, IncrementalDirtyUpdateAndZeroCopyPrefabInstantiation) {
+    bgl::scene::Scene prefab;
+    auto pRoot = AddNode(prefab, "Car");
+    auto pWheel = AddNode(prefab, "Wheel_FL");
+    pWheel->translation = glm::vec3{-1.0f, 0.35f, -1.3f};
+    pWheel->UpdateLocalTransform();
+    Reparent(prefab, *pWheel, pRoot.get());
+
+    bgl::scene::Scene scene;
+    auto carA = bgl::engine::InstantiateSubtree(scene, *pRoot);
+    auto carB = bgl::engine::InstantiateSubtree(scene, *pRoot);
+    ASSERT_TRUE(carA && carB);
+    EXPECT_EQ(scene.rootNodes.size(), 2u);
+    EXPECT_EQ(scene.allNodes.size(), 4u);
+    EXPECT_EQ(carA->hierarchyDepth, 0u);
+    ASSERT_EQ(carA->children.size(), 1u);
+    EXPECT_EQ(carA->children[0]->hierarchyDepth, 1u);
+    EXPECT_EQ(carA->children[0]->parent.lock().get(), carA.get());
+
+    const uint64_t verBefore = scene.transformVersion_;
+    carA->SetTranslation(glm::vec3{25.0f, 0.0f, 0.0f}, &scene);
+    scene.UpdateDirty();
+    EXPECT_GT(scene.transformVersion_, verBefore);
+    EXPECT_FLOAT_EQ(carA->children[0]->worldTransform[3][0], 24.0f);
+    EXPECT_FLOAT_EQ(carB->children[0]->worldTransform[3][0], -1.0f);
+
+    // Bone/joint socket attachment with selective inheritance
+    carB->attachedJointNodeIndex = carA->children[0]->nodeIndex;
+    carB->inheritFlags.rotation = false;
+    carB->MarkDirty(static_cast<uint8_t>(bgl::scene::NodeDirtyFlags::All), &scene);
+    scene.UpdateDirty();
+    EXPECT_FLOAT_EQ(carB->worldTransform[3][0], 24.0f);
+
+    bgl::engine::UnloadSubtree(scene, *carA);
+    EXPECT_EQ(scene.rootNodes.size(), 1u);
+    EXPECT_EQ(scene.allNodes.size(), 2u);
+}

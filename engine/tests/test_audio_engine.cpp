@@ -104,7 +104,33 @@ TEST(SoundEngineTest, NonFiniteSpatialVectorsAndPostShutdownCallsAreSafe) {
     engine.Shutdown();
     EXPECT_FALSE(engine.IsInitialized());
 
-    // After Shutdown(), PlaySound3D must fail cleanly with initialization error
+    // After Shutdown(), PlaySound3D and PlaySound2D must fail cleanly with initialization error
     const auto res = engine.PlaySound3D("post_shutdown", "assets/sound.wav", glm::vec3(0.0f));
     EXPECT_FALSE(res.has_value());
+    const auto res2d = engine.PlaySound2D("post_shutdown_2d", "assets/sound.wav", true, 0.8f, 1.2f);
+    EXPECT_FALSE(res2d.has_value());
+    EXPECT_FALSE(engine.IsPlaying("post_shutdown_2d"));
+    EXPECT_NO_THROW({
+        engine.SetPitch("post_shutdown_2d", 1.5f);
+        engine.SetVolume("post_shutdown_2d", 0.5f);
+    });
+}
+
+TEST(SoundEngineTest, PlaySound2DValidationAndEdgeSafety) {
+    SoundEngine engine;
+    if (!engine.Initialize().has_value()) {
+        GTEST_SKIP() << "Audio playback device unavailable in headless environment";
+    }
+    const auto resMissing = engine.PlaySound2D("missing_2d", "does_not_exist_999.wav", false, 0.7f, 1.1f);
+    EXPECT_FALSE(resMissing.has_value());
+    EXPECT_FALSE(engine.IsPlaying("missing_2d"));
+
+    EXPECT_NO_THROW({
+        engine.SetPitch("missing_2d", 2.0f);
+        engine.SetVolume("missing_2d", 0.5f);
+        engine.SetPitch("missing_2d", std::numeric_limits<float>::quiet_NaN());
+        engine.SetVolume("missing_2d", std::numeric_limits<float>::infinity());
+        engine.StopSound("missing_2d");
+    });
+    engine.Shutdown();
 }

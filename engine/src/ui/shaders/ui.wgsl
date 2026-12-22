@@ -22,6 +22,7 @@ struct VertexInput {
     @location(3) isSdf : f32,
     @location(4) sdfRect : vec4<f32>,
     @location(5) auxColor : vec4<f32>,
+    @location(6) extra : f32,
 };
 
 struct VertexOutput {
@@ -32,6 +33,7 @@ struct VertexOutput {
     @location(3) sdfRect : vec4<f32>,
     @location(4) auxColor : vec4<f32>,
     @location(5) screenUv : vec2<f32>,
+    @location(6) extra : f32,
 };
 
 fn sdRoundedBox(p : vec2<f32>, halfSize : vec2<f32>, radius : f32) -> f32 {
@@ -50,7 +52,12 @@ fn hsv2rgb(c : vec3<f32>) -> vec3<f32> {
 @vertex
 fn vs_main(in : VertexInput) -> VertexOutput {
     var out : VertexOutput;
-    let clip = ubo.proj * vec4<f32>(in.pos, 0.0, 1.0);
+    var p = in.pos;
+    let vMode = i32(floor(in.isSdf + 0.5));
+    if ((vMode == 2 || (vMode == 0 && in.extra <= 1.5)) && abs(in.extra) > 0.0001) {
+        p.x = p.x - in.uv.y * in.extra;
+    }
+    let clip = ubo.proj * vec4<f32>(p, 0.0, 1.0);
     out.clipPos = clip;
     out.uv = in.uv;
     out.color = in.color;
@@ -58,6 +65,7 @@ fn vs_main(in : VertexInput) -> VertexOutput {
     out.sdfRect = in.sdfRect;
     out.auxColor = in.auxColor;
     out.screenUv = vec2<f32>(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5);
+    out.extra = in.extra;
     return out;
 }
 
@@ -70,6 +78,8 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
 
     let boxDist = sdRoundedBox(in.uv, in.sdfRect.xy, in.sdfRect.z);
     let aaBox = max(fwidth(boxDist), 0.75);
+    let circleR = length(in.uv - vec2<f32>(0.5)) * 2.0;
+    let aaCircle = max(fwidth(circleR), 0.01);
 
     let backdropSample = textureSampleLevel(
         backdropTexture, backdropSampler, clamp(in.screenUv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
@@ -140,7 +150,21 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
         return iconSample * in.color;
     }
 
-    // Mode 0: Solid / Vertical Gradient Quad
+    // Mode 7: Circular Clipped Quad (with 1 px AA edge)
+    if (mode == 7) {
+        if (circleR > 1.0) {
+            discard;
+        }
+        let edgeAlpha = 1.0 - smoothstep(1.0 - aaCircle, 1.0, circleR);
+        return vec4<f32>(iconSample.rgb * in.color.rgb, iconSample.a * in.color.a * edgeAlpha);
+    }
+
+    // Mode 0: Solid / Vertical Gradient Quad (optional shimmer when extra > 1.5)
     let hasGrad = step(0.001, in.auxColor.a);
-    return mix(in.color, mix(in.color, in.auxColor, clamp(in.uv.y, 0.0, 1.0)), hasGrad);
+    var outCol = mix(in.color, mix(in.color, in.auxColor, clamp(in.uv.y, 0.0, 1.0)), hasGrad);
+    if (in.extra > 1.5) {
+        let shimmer = exp(-pow(fract(in.uv.x * 0.5 - ubo.sdfParams.w * 0.9) - 0.5, 2.0) * 48.0) * 0.22;
+        outCol = vec4<f32>(clamp(outCol.rgb + vec3<f32>(shimmer), vec3<f32>(0.0), vec3<f32>(1.0)), outCol.a);
+    }
+    return outCol;
 }

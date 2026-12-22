@@ -35,6 +35,7 @@ struct TextShapeOptions {
     float lineHeightScale{1.0f};      ///< Multiplier applied to the font's line height.
     float letterSpacing{0.0f};        ///< Extra horizontal advance added between glyphs in pixels.
     bool richText{false};             ///< Enables `<b>`, `<i>`, and `<#RRGGBB>` inline markup.
+    bool tabularDigits{false};        ///< Aligns ASCII digits `'0'..'9'` to a uniform tabular cell width.
 };
 
 /**

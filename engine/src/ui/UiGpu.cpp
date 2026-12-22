@@ -94,14 +94,15 @@ bool UiContext::IsSdfFontReady() const noexcept {
 }
 
 float UiContext::EffectiveTextScale(uint32_t fontSlot, float relativeScale) const noexcept {
+    const float uiScale{std::clamp(style_.uiScale, 0.5f, 2.5f)};
     if (fontSlots_.empty()) {
-        return relativeScale;
+        return relativeScale * uiScale;
     }
     const auto& slot{FontSlotAt(fontSlot)};
     const float atlasSize{(slot.atlas && slot.atlas->GetPixelSize() > 0)
                               ? static_cast<float>(slot.atlas->GetPixelSize())
                               : slot.basePixelSize};
-    return relativeScale * (24.0f / std::max(8.0f, atlasSize));
+    return relativeScale * uiScale * (24.0f / std::max(8.0f, atlasSize));
 }
 
 uint32_t UiContext::FindFontSlot(std::string_view slotName) const noexcept {
@@ -361,13 +362,14 @@ core::Result<void> UiContext::Initialize(rhi::Device* device, rhi::Format surfac
         return std::unexpected(plRes.error());
     }
 
-    const std::array<rhi::VertexAttribute, 6> vertAttrs{{
+    const std::array<rhi::VertexAttribute, 7> vertAttrs{{
         {.format = rhi::VertexFormat::Float32x2, .offset = offsetof(UiVertex, pos), .shaderLocation = 0},
         {.format = rhi::VertexFormat::Float32x2, .offset = offsetof(UiVertex, uv), .shaderLocation = 1},
         {.format = rhi::VertexFormat::Float32x4, .offset = offsetof(UiVertex, color), .shaderLocation = 2},
         {.format = rhi::VertexFormat::Float32, .offset = offsetof(UiVertex, isSdf), .shaderLocation = 3},
         {.format = rhi::VertexFormat::Float32x4, .offset = offsetof(UiVertex, sdfRect), .shaderLocation = 4},
         {.format = rhi::VertexFormat::Float32x4, .offset = offsetof(UiVertex, auxColor), .shaderLocation = 5},
+        {.format = rhi::VertexFormat::Float32, .offset = offsetof(UiVertex, extra), .shaderLocation = 6},
     }};
     const std::array<rhi::VertexBufferLayout, 1> vbLayouts{{
         {.arrayStride = sizeof(UiVertex), .stepMode = rhi::VertexStepMode::Vertex, .attributes = vertAttrs},
@@ -594,6 +596,8 @@ void UiContext::Shutdown() noexcept {
         }
         slot.ready = false;
     }
+    customViewBindGroups_.clear();
+    batchCustomTextureView_ = {};
     currentBackdropView_ = nullptr;
     iconView_.Reset();
     iconTexture_.Reset();
@@ -669,7 +673,37 @@ void UiContext::Render(rhi::RenderPassEncoder& pass, uint32_t framebufferWidth, 
         }
         const uint32_t slotIdx{(cmd.fontSlot < fontSlots_.size() && fontSlots_[cmd.fontSlot].bindGroup) ? cmd.fontSlot
                                                                                                         : 0u};
-        const rhi::BindGroupHandle desiredBg{fontSlots_[slotIdx].bindGroup.Get()};
+        rhi::BindGroupHandle desiredBg{fontSlots_[slotIdx].bindGroup.Get()};
+        if (cmd.customTextureView) {
+            auto it{std::find_if(customViewBindGroups_.begin(), customViewBindGroups_.end(),
+                                 [&](const CustomViewBindGroup& c) { return c.view == cmd.customTextureView; })};
+            if (it == customViewBindGroups_.end() && fontSlots_[slotIdx].atlas &&
+                fontSlots_[slotIdx].atlas->GetGPUSampler() && fontSlots_[slotIdx].atlas->GetGPUTextureView()) {
+                const rhi::TextureViewHandle activeBackdrop{currentBackdropView_ ? currentBackdropView_
+                                                                                 : fallbackBackdropView_.Get()};
+                const std::array<rhi::BindGroupEntry, 7> bgEntries{
+                    rhi::BindGroupEntry::Buffer(0, uniformBuffer_.Get(), 0, sizeof(UiUniformData)),
+                    rhi::BindGroupEntry::Sampler(1, fontSlots_[slotIdx].atlas->GetGPUSampler()),
+                    rhi::BindGroupEntry::TextureView(2, fontSlots_[slotIdx].atlas->GetGPUTextureView()),
+                    rhi::BindGroupEntry::Sampler(3, backdropSampler_.Get()),
+                    rhi::BindGroupEntry::TextureView(4, activeBackdrop),
+                    rhi::BindGroupEntry::Sampler(5, iconSampler_.Get()),
+                    rhi::BindGroupEntry::TextureView(6, cmd.customTextureView),
+                };
+                if (auto bgRes{device_->CreateBindGroup({
+                        .label = "RetainedUI_CustomViewportBindGroup",
+                        .layout = bindGroupLayout_.Get(),
+                        .entries = bgEntries,
+                    })};
+                    bgRes) {
+                    customViewBindGroups_.push_back(CustomViewBindGroup{cmd.customTextureView, std::move(*bgRes)});
+                    it = std::prev(customViewBindGroups_.end());
+                }
+            }
+            if (it != customViewBindGroups_.end() && it->bindGroup) {
+                desiredBg = it->bindGroup.Get();
+            }
+        }
         if (desiredBg != boundBg) {
             pass.SetBindGroup(0, desiredBg);
             boundBg = desiredBg;

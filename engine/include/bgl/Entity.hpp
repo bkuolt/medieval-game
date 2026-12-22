@@ -121,6 +121,21 @@ public:
      */
     void AddLight(const LightDesc& desc);
 
+    void SetVisible(bool visible);
+    [[nodiscard]] bool IsVisible() const noexcept;
+    void SetLayerMask(uint32_t mask);
+    [[nodiscard]] uint32_t LayerMask() const noexcept;
+
+    [[nodiscard]] glm::vec3 WorldPosition() const;
+    void SetWorldPosition(const glm::vec3& worldPos);
+    [[nodiscard]] glm::vec3 Forward() const;
+    [[nodiscard]] glm::vec3 Right() const;
+    [[nodiscard]] glm::vec3 Up() const;
+    void LookAt(const glm::vec3& worldTarget, const glm::vec3& up = {0.0f, 1.0f, 0.0f});
+    [[nodiscard]] Entity FindChild(std::string_view name, bool recursive = true) const;
+    void AddAudioEmitter(std::string_view soundId, std::string_view filePath, bool loop = true, float volume = 1.0f,
+                         bool autoPlay = true);
+
     struct Impl;
 
 private:

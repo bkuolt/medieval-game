@@ -222,6 +222,28 @@ async function main() {
         outPath: path.join(repoRoot, "src/ui/shaders/ui.spv"),
     });
 
+    const racerShaderRoot = path.resolve(repoRoot, "../games/3d-racer/src/render/shaders");
+    if (fs.existsSync(racerShaderRoot)) {
+        const racerSpirvDir = path.join(racerShaderRoot, "spirv");
+        if (!checkOnly) {
+            fs.mkdirSync(racerSpirvDir, { recursive: true });
+        }
+        const racerEntries = fs
+            .readdirSync(racerShaderRoot, { withFileTypes: true })
+            .filter((d) => d.isFile() && d.name.endsWith(".wgsl"))
+            .map((d) => d.name)
+            .sort();
+        for (const fileName of racerEntries) {
+            const stem = fileName.replace(/\.wgsl$/, "");
+            jobs.push({
+                label: `3d-racer/${fileName}`,
+                entryRelPath: fileName,
+                shaderRoot: racerShaderRoot,
+                outPath: path.join(racerSpirvDir, `${stem}.spv`),
+            });
+        }
+    }
+
     const hasSpirvVal = fs.existsSync("/usr/bin/spirv-val");
     let compiledCount = 0;
 

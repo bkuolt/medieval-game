@@ -51,6 +51,26 @@ namespace {
         return SDL_SCANCODE_LEFT;
     case Key::Right:
         return SDL_SCANCODE_RIGHT;
+    case Key::RightShift:
+        return SDL_SCANCODE_RSHIFT;
+    case Key::RightCtrl:
+        return SDL_SCANCODE_RCTRL;
+    case Key::RightAlt:
+        return SDL_SCANCODE_RALT;
+    case Key::Comma:
+        return SDL_SCANCODE_COMMA;
+    case Key::Period:
+        return SDL_SCANCODE_PERIOD;
+    case Key::Slash:
+        return SDL_SCANCODE_SLASH;
+    case Key::Minus:
+        return SDL_SCANCODE_MINUS;
+    case Key::Equal:
+        return SDL_SCANCODE_EQUALS;
+    case Key::Grave:
+        return SDL_SCANCODE_GRAVE;
+    case Key::KpEnter:
+        return SDL_SCANCODE_KP_ENTER;
     default:
         return SDL_SCANCODE_UNKNOWN;
     }

@@ -24,8 +24,8 @@ INPUT                  = ../README.md \
                          src \
                          tools/asset_inspector \
                          samples \
-                         ../game/src \
-                         ../game/tests
+                         ../games/medieval/src \
+                         ../games/medieval/tests
 FILE_PATTERNS          = *.hpp *.cpp *.dox *.md
 RECURSIVE              = YES
 EXCLUDE                = src/ui/font/UiEmbeddedFont.cpp \
@@ -35,7 +35,7 @@ EXCLUDE                = src/ui/font/UiEmbeddedFont.cpp \
                          build \
                          build-native
 IMAGE_PATH             = assets \
-                         ../game/pics
+                         ../games/medieval/pics
 
 USE_MDFILE_AS_MAINPAGE = ../README.md
 MARKDOWN_SUPPORT       = YES
@@ -70,7 +70,7 @@ SHOW_NAMESPACES        = YES
 
 STRIP_FROM_PATH        = ..
 STRIP_FROM_INC_PATH    = src \
-                         ../game/src
+                         ../games/medieval/src
 FULL_PATH_NAMES        = YES
 
 FILTER_PATTERNS        = *.md="python3 scripts/doxygen_md_filter.py"

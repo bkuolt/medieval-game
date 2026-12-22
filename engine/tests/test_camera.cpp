@@ -347,3 +347,18 @@ TEST(CameraTest, glTFCameraTransformIngestion) {
     EXPECT_FLOAT_EQ(camera.GetFieldOfView(), glm::radians(60.0f));
     EXPECT_EQ(camera.GetMode(), CameraMode::Fly);
 }
+
+TEST(CameraTest, RollTiltsViewMatrixAndClipPlanesRespectMinDynamicNear) {
+    Camera camera{glm::vec3{0.0f}, 5.8f};
+    camera.SetClipPlanes(0.25f, 2500.0f, 0.25f);
+    camera.SetRoll(glm::radians(15.0f));
+    camera.Update(16.0f / 9.0f);
+
+    EXPECT_FLOAT_EQ(camera.GetRoll(), glm::radians(15.0f));
+    EXPECT_NE(camera.GetViewMatrix()[1][0], 0.0f);
+    EXPECT_FLOAT_EQ(camera.GetNearPlane(), 0.25f);
+    EXPECT_GE(camera.GetFarPlane(), 2500.0f);
+    EXPECT_NEAR(glm::length(camera.GetForward()), 1.0f, 1e-4f);
+    EXPECT_NEAR(glm::length(camera.GetRight()), 1.0f, 1e-4f);
+    EXPECT_NEAR(glm::length(camera.GetUp()), 1.0f, 1e-4f);
+}

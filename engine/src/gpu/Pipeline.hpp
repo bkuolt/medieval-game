@@ -137,7 +137,8 @@ public:
      * @brief Executes the directional shadow map depth pre-pass.
      */
     void RenderShadowPass(rhi::CommandEncoder& encoder, scene::Scene& scene, const glm::vec3& lightDir,
-                          const scene::Quadtree* spatialIndex = nullptr);
+                          const scene::Quadtree* spatialIndex = nullptr,
+                          const std::function<void(rhi::RenderPassEncoder&, const glm::mat4&)>& extraCasters = {});
 
     /**
      * @brief Executes the primary HDR forward+ clustered scene render pass.
@@ -500,6 +501,25 @@ public:
     void SetWeatherTime(float timeSec) noexcept { weatherTimeSec_ = std::max(0.0f, timeSec); }
     [[nodiscard]] float GetWeatherTime() const noexcept { return weatherTimeSec_; }
 
+    struct HorizonFogConfig {
+        glm::vec3 color{0.76f, 0.81f, 0.74f};
+        float startDistance{54.0f};
+        float density{0.0085f};
+        float maxBlend{0.56f};
+        float heightFadeTop{28.0f};
+        bool heightFadeEnabled{true};
+    };
+    struct StyleConfig {
+        float daytimeEmissiveScale{0.42f};
+        float rimLightStrength{0.0f};
+        float foliageWindScale{1.0f};
+        float shadowFillBoost{0.0f};
+    };
+    void SetHorizonFog(const HorizonFogConfig& cfg) noexcept { horizonFog_ = cfg; }
+    [[nodiscard]] const HorizonFogConfig& GetHorizonFog() const noexcept { return horizonFog_; }
+    void SetStyleConfig(const StyleConfig& cfg) noexcept { styleConfig_ = cfg; }
+    [[nodiscard]] const StyleConfig& GetStyleConfig() const noexcept { return styleConfig_; }
+
     void SetTimeOfDay(float hour) noexcept;
     [[nodiscard]] float GetTimeOfDay() const noexcept { return timeOfDay_; }
     [[nodiscard]] float GetSolarElevationFactor() const noexcept { return solarElevation_; }
@@ -520,6 +540,7 @@ public:
     [[nodiscard]] bool HasTransparentItems() const noexcept {
         return transparentStartIndex_ < renderItemsScratch_.size();
     }
+    [[nodiscard]] bool HasTransmissiveItems() const noexcept { return hasTransmissiveItems_; }
 
     [[nodiscard]] static bool IsMaterialTransparentOrTransmissive(const scene::Material& mat) noexcept;
     [[nodiscard]] static rhi::BlendState GetTransparentBlendState() noexcept;
@@ -770,6 +791,8 @@ private:
     DynamicInstanceBuffer outlineInstanceBuffer_{};
 
     EnvironmentPreset currentEnvPreset_{EnvironmentPreset::MediterraneanCourtyard};
+    HorizonFogConfig horizonFog_{};
+    StyleConfig styleConfig_{};
     float envRotation_{0.0f};
     uint32_t activePunctualLightCount_{0};
 
@@ -800,6 +823,7 @@ private:
     DynamicUniformRing<PerDrawUniforms> transparentPerDrawRing_{};
     DynamicInstanceBuffer instanceBuffer_{};
     size_t transparentStartIndex_{0};
+    bool hasTransmissiveItems_{false};
     BufferHandle dummyMorphDeltaBuffer_{};
     BufferHandle dummySkinBuffer_{};
     BindGroupHandle dummySkinBindGroup_{};

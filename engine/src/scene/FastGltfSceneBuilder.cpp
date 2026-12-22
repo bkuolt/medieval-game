@@ -649,6 +649,7 @@ void BuildSceneHierarchy(const fastgltf::Asset& asset, Scene& scene) {
             }
             ufParent[rootChild] = rootParent;
             loadedNodes[i]->children.push_back(loadedNodes[childIdx]);
+            loadedNodes[childIdx]->parent = loadedNodes[i];
             isChild[childIdx] = true;
         }
     }
@@ -666,6 +667,25 @@ void BuildSceneHierarchy(const fastgltf::Asset& asset, Scene& scene) {
         for (size_t i{0}; i < loadedNodes.size(); ++i) {
             if (!isChild[i] && loadedNodes[i]) {
                 scene.rootNodes.push_back(loadedNodes[i]);
+            }
+        }
+    }
+
+    // Assign hierarchyDepth iteratively from roots
+    std::vector<std::pair<SceneNode*, uint16_t>> depthStack;
+    depthStack.reserve(loadedNodes.size());
+    for (const auto& r : scene.rootNodes) {
+        if (r) {
+            depthStack.emplace_back(r.get(), 0u);
+        }
+    }
+    while (!depthStack.empty()) {
+        auto [n, d] = depthStack.back();
+        depthStack.pop_back();
+        n->hierarchyDepth = d;
+        for (const auto& c : n->children) {
+            if (c) {
+                depthStack.emplace_back(c.get(), static_cast<uint16_t>(d + 1u));
             }
         }
     }

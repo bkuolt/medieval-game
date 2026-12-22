@@ -154,6 +154,32 @@ public:
     }
     void SetPositionAndTarget(const glm::vec3& position, const glm::vec3& target) noexcept;
 
+    void SetRoll(float rollRad) noexcept { roll_ = std::isfinite(rollRad) ? rollRad : 0.0f; }
+    [[nodiscard]] float GetRoll() const noexcept { return roll_; }
+    [[nodiscard]] glm::vec3 GetForward() const noexcept {
+        const glm::vec3 d{target_ - position_};
+        const float len{glm::length(d)};
+        return (len > 1e-6f) ? (d / len) : glm::vec3{0.0f, 0.0f, -1.0f};
+    }
+    [[nodiscard]] glm::vec3 GetRight() const noexcept {
+        const glm::vec3 f{GetForward()};
+        const glm::vec3 r{glm::cross(f, glm::vec3{0.0f, 1.0f, 0.0f})};
+        const float len{glm::length(r)};
+        return (len > 1e-6f) ? (r / len) : glm::vec3{1.0f, 0.0f, 0.0f};
+    }
+    [[nodiscard]] glm::vec3 GetUp() const noexcept { return glm::cross(GetRight(), GetForward()); }
+    void SetClipPlanes(float nearPlane, float farPlane, float minDynamicNear = 0.0005f) noexcept {
+        if (std::isfinite(nearPlane) && nearPlane > 0.0f) {
+            nearPlane_ = nearPlane;
+        }
+        if (std::isfinite(farPlane) && farPlane > nearPlane_) {
+            farPlane_ = farPlane;
+        }
+        if (std::isfinite(minDynamicNear) && minDynamicNear > 0.0f) {
+            minDynamicNear_ = minDynamicNear;
+        }
+    }
+
     [[nodiscard]] Frustum GetFrustum() const noexcept { return Frustum::FromViewProjection(GetViewProjectionMatrix()); }
 
     /**
@@ -168,6 +194,8 @@ private:
     float distance_{5.0f};
     float yaw_{0.0f};
     float pitch_{0.3f};
+    float roll_{0.0f};
+    float minDynamicNear_{0.0005f};
     float fovY_{glm::radians(45.0f)};
     float nearPlane_{0.1f};
     float farPlane_{1000.0f};

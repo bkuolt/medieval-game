@@ -32,7 +32,9 @@ medieval-game/
 │   ├── game/                  # Game architecture, Blender asset pipeline & prototype history
 │   └── engine/                # bgl-engine handbook, API cheatsheet, WGSL contracts, ADRs & Web build
 ├── engine/                    # Self-contained bgl Engine (core, rhi, scene, gpu, ui, audio, web, tests)
-├── game/                      # Game source (src/sim, src/render), assets, Blender tools & concept art
+├── games/                     # Game projects powered by bgl Engine
+│   ├── medieval/              # Medieval settlement game (src/sim, src/render, assets, tools)
+│   └── 3d-racer/              # 3D Arcade Racer prototype & specifications
 ├── CMakeLists.txt             # Root CMake project (engine + game)
 ├── CMakePresets.json          # Native presets (default, debug, asan, sanitizers, clang)
 ├── conanfile.py / conan.lock  # Pinned Conan 2.x dependencies
@@ -69,7 +71,7 @@ cmake --build build/Release -j$(nproc)
 ctest --test-dir build/Release --output-on-failure -E BrowserE2ETest
 
 # Validate all generated .glb assets
-node game/tools/validate_glb.mjs game/assets/models/*/*.glb
+node games/medieval/tools/validate_glb.mjs games/medieval/assets/models/*/*.glb
 
 # Generate unified Doxygen + Graphviz HTML docs (build/docs/html/index.html)
 task docs

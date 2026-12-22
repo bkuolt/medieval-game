@@ -316,38 +316,11 @@ void WebGpuBackend::WriteTexture(const TextureWriteInfo& dst, std::span<const st
     const uint32_t srcRowsPerImage{(layout.rowsPerImage > 0u) ? layout.rowsPerImage : rowBlocks};
 
     const WGPUExtent3D extent{writeSize.width, writeSize.height, writeSize.depthOrArrayLayers};
-    if ((srcRowBytes % 256u) == 0u) {
-        WGPUTexelCopyBufferLayout bufLayout{WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT};
-        bufLayout.offset = layout.offset;
-        bufLayout.bytesPerRow = srcRowBytes;
-        bufLayout.rowsPerImage = srcRowsPerImage;
-        wgpuQueueWriteTexture(queue_.Get(), &dstInfo, data.data(), data.size(), &bufLayout, &extent);
-        return;
-    }
-
-    const uint32_t dstRowBytes{(srcRowBytes + 255u) & ~uint32_t{255}};
-    const uint32_t slices{writeSize.depthOrArrayLayers};
-    const size_t totalDstBytes{static_cast<size_t>(dstRowBytes) * srcRowsPerImage * slices};
-    std::vector<std::byte> staged(totalDstBytes, std::byte{0});
-
-    const std::byte* srcBase{data.data() + layout.offset};
-    const size_t availBytes{data.size() - static_cast<size_t>(layout.offset)};
-    for (uint32_t z{0}; z < slices; ++z) {
-        for (uint32_t y{0}; y < rowBlocks; ++y) {
-            const size_t srcOff{(static_cast<size_t>(z) * srcRowsPerImage + y) * srcRowBytes};
-            if (srcOff + minRowBytes > availBytes) {
-                break;
-            }
-            const size_t dstOff{(static_cast<size_t>(z) * srcRowsPerImage + y) * dstRowBytes};
-            std::memcpy(staged.data() + dstOff, srcBase + srcOff, minRowBytes);
-        }
-    }
-
     WGPUTexelCopyBufferLayout bufLayout{WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT};
-    bufLayout.offset = 0;
-    bufLayout.bytesPerRow = dstRowBytes;
+    bufLayout.offset = layout.offset;
+    bufLayout.bytesPerRow = srcRowBytes;
     bufLayout.rowsPerImage = srcRowsPerImage;
-    wgpuQueueWriteTexture(queue_.Get(), &dstInfo, staged.data(), staged.size(), &bufLayout, &extent);
+    wgpuQueueWriteTexture(queue_.Get(), &dstInfo, data.data(), data.size(), &bufLayout, &extent);
 }
 
 void WebGpuBackend::MapReadAsync(BufferHandle buffer, uint64_t offset, uint64_t size, ReadbackCallback callback) {

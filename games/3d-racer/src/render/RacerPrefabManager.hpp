@@ -1,0 +1,100 @@
+/**
+ * @file RacerPrefabManager.hpp
+ * @brief Loads hero vehicle and trackside .glb prefabs into a master Scene with dynamic node handles and instancing.
+ */
+#ifndef RACER_RENDER_RACERPREFABMANAGER_HPP
+#define RACER_RENDER_RACERPREFABMANAGER_HPP
+
+#include "core/Types.hpp"
+#include "scene/AssetManager.hpp"
+#include "scene/FastGltfLoader.hpp"
+#include "scene/Scene.hpp"
+#include "sim/RacerTypes.hpp"
+#include "sim/TrackSpline.hpp"
+#include <array>
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace racer::render {
+
+struct PropInstance {
+    glm::vec3 position{0.0f};
+    float yawRad{0.0f};
+    float scale{1.0f};
+    glm::vec3 tint{1.0f};
+    float windPhase{0.0f};
+};
+
+struct CarVisualRig {
+    std::shared_ptr<bgl::scene::SceneNode> wrapperRoot{};
+    std::shared_ptr<bgl::scene::SceneNode> wheelFL{};
+    std::shared_ptr<bgl::scene::SceneNode> wheelFR{};
+    std::shared_ptr<bgl::scene::SceneNode> wheelRL{};
+    std::shared_ptr<bgl::scene::SceneNode> wheelRR{};
+    std::shared_ptr<bgl::scene::SceneNode> exhaustL{};
+    std::shared_ptr<bgl::scene::SceneNode> exhaustR{};
+    std::shared_ptr<bgl::scene::SceneNode> smokeRL{};
+    std::shared_ptr<bgl::scene::SceneNode> smokeRR{};
+
+    std::array<glm::quat, 4> wheelBaseRot{
+        glm::quat{1.0f, 0.0f, 0.0f, 0.0f},
+        glm::quat{1.0f, 0.0f, 0.0f, 0.0f},
+        glm::quat{1.0f, 0.0f, 0.0f, 0.0f},
+        glm::quat{1.0f, 0.0f, 0.0f, 0.0f},
+    };
+};
+
+class RacerPrefabManager {
+public:
+    explicit RacerPrefabManager(bgl::scene::AssetManager& assetManager);
+
+    bgl::core::Result<void> LoadPrefab(std::string_view id, std::string_view relativePath);
+    [[nodiscard]] bool HasPrefab(std::string_view id) const noexcept;
+
+    bgl::core::Result<CarVisualRig> SpawnPlayerCar(std::string_view prefabId, bgl::scene::Scene& targetScene);
+
+    bgl::core::Result<void> SpawnStaticLandmark(std::string_view prefabId, bgl::scene::Scene& targetScene,
+                                                const glm::vec3& worldPos, float yawRad, float scale = 1.0f,
+                                                float maxRenderDistance = 0.0f);
+
+    bgl::core::Result<void> SpawnInstancedProps(std::string_view prefabId, bgl::scene::Scene& targetScene,
+                                                std::span<const PropInstance> instances, float maxRenderDistance = 0.0f,
+                                                bool castsShadow = true);
+
+    void PopulateTrackScenery(const sim::TrackDef& trackDef, const sim::TrackSpline& track,
+                              bgl::scene::Scene& targetScene);
+
+    void SyncCarPose(bgl::scene::Scene& targetScene, CarVisualRig& rig, const glm::vec3& pos, const glm::quat& rot,
+                     const std::array<float, 4>& wheelSpinRad, float frontSteerRad) noexcept;
+
+    void ResetSceneRegistrations() noexcept;
+    void Clear() noexcept;
+
+private:
+    struct PrefabData {
+        std::string resolvedPath{};
+        std::shared_ptr<bgl::scene::Scene> sourceScene{};
+        bool registered{false};
+        std::unordered_map<const bgl::scene::Mesh*, std::shared_ptr<bgl::scene::Mesh>> meshMap{};
+    };
+
+    bgl::core::Result<void> RegisterInScene(std::string_view id, bgl::scene::Scene& targetScene);
+    std::shared_ptr<bgl::scene::SceneNode> CloneSubtree(const PrefabData& data,
+                                                        const std::shared_ptr<bgl::scene::SceneNode>& srcNode,
+                                                        bgl::scene::Scene& targetScene, bool markDynamic);
+    static std::shared_ptr<bgl::scene::SceneNode> FindNode(const std::shared_ptr<bgl::scene::SceneNode>& root,
+                                                           std::string_view name);
+
+    bgl::scene::FastGltfLoader loader_;
+    std::unordered_map<std::string, PrefabData> prefabs_{};
+};
+
+} // namespace racer::render
+
+#endif // RACER_RENDER_RACERPREFABMANAGER_HPP

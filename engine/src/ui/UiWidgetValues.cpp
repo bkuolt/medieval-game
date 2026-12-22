@@ -280,6 +280,13 @@ void UiWidget::SetSelectedIndex(size_t index) {
             }
             ctx_->MarkDirty(id_, UiDirtyFlags::Layout | UiDirtyFlags::Geometry);
         }
+    } else if (auto* vl = std::get_if<VirtualListData>(&node->payload)) {
+        const size_t clamped{(vl->itemCount == 0u) ? std::numeric_limits<size_t>::max()
+                                                 : std::min(index, vl->itemCount - 1u)};
+        if (vl->selectedIndex != clamped) {
+            vl->selectedIndex = clamped;
+            ctx_->MarkDirty(id_, UiDirtyFlags::Geometry);
+        }
     }
 }
 
@@ -299,6 +306,9 @@ size_t UiWidget::GetSelectedIndex() const noexcept {
     }
     if (const auto* tb = std::get_if<TabBarData>(&node->payload)) {
         return tb->activeTab;
+    }
+    if (const auto* vl = std::get_if<VirtualListData>(&node->payload)) {
+        return vl->selectedIndex;
     }
     return 0u;
 }

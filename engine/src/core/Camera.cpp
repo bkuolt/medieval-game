@@ -213,8 +213,15 @@ void Camera::Update(float aspectRatio) noexcept {
         target_ = position_ + forward * distance_;
     }
 
-    viewMatrix_ = glm::lookAt(position_, target_, glm::vec3{0.0f, 1.0f, 0.0f});
-    dynamicNear_ = std::max(0.0005f, std::min(nearPlane_, distance_ * 0.01f));
+    const glm::vec3 forwardDir{SafeNormalize(target_ - position_, glm::vec3{0.0f, 0.0f, -1.0f})};
+    glm::vec3 upVec{0.0f, 1.0f, 0.0f};
+    if (std::abs(roll_) > 1e-6f) {
+        const glm::vec3 right{SafeRightFromForward(forwardDir)};
+        const glm::vec3 orthoUp{SafeNormalize(glm::cross(right, forwardDir), upVec)};
+        upVec = orthoUp * std::cos(roll_) + right * std::sin(roll_);
+    }
+    viewMatrix_ = glm::lookAt(position_, target_, upVec);
+    dynamicNear_ = std::max(minDynamicNear_, std::min(nearPlane_, distance_ * 0.01f));
     dynamicFar_ = std::max(farPlane_, distance_ * 10.0f);
     // Use WebGPU 0..1 depth clip space
     projMatrix_ = glm::perspectiveRH_ZO(fovY_, safeAspect, dynamicNear_, dynamicFar_);

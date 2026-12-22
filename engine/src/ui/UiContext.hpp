@@ -9,6 +9,8 @@
 #include "rhi/CommandList.hpp"
 #include "rhi/Handles.hpp"
 #include "rhi/Types.hpp"
+#include "ui/UiAnimator.hpp"
+#include "ui/UiThemeSheet.hpp"
 #include "ui/UiTypes.hpp"
 #include "ui/font/UiFontAtlas.hpp"
 #include "ui/font/UiFontLibrary.hpp"
@@ -81,6 +83,25 @@ public:
     [[nodiscard]] UiWidget FindByTag(std::string_view tag) const;
     void Focus();
     [[nodiscard]] bool IsFocused() const noexcept;
+    void PulseScale(float peakScale = 1.18f, float durationSec = 0.25f);
+    void Shake(float amplitudePx = 6.0f, float durationSec = 0.30f);
+    void SetTransform2D(const UiTransform2D& transform);
+    [[nodiscard]] UiTransform2D GetTransform2D() const noexcept;
+    void SetSizeSpec(UiSizeSpec width, UiSizeSpec height = UiSizeSpec::Auto());
+    void SetMargin(const UiEdges& margin);
+    void SetZIndex(int32_t zIndex);
+    void SetFlexGrow(float grow);
+    void SetStyleClass(std::string_view cls);
+    void SetDraggable(bool draggable, std::string_view dragType = {}, std::function<std::string()> onDragBegin = {});
+    void SetOnDrop(std::function<bool(std::string_view dragType, std::string_view payload)> onDrop);
+    void SetItemCount(size_t count);
+    void Animate(AnimProp prop, float to, float durationSec = 0.25f, EaseType ease = EaseType::EaseOutCubic,
+                 std::function<void()> onComplete = {});
+    void SpringTo(AnimProp prop, float targetValue, float stiffness = 180.0f, float damping = 18.0f);
+    void StopAnimations();
+    void SetViewportTextureView(rhi::TextureViewHandle view);
+    void CanvasClear();
+    void CanvasAddCommand(const CanvasCommand& cmd);
     void SetSyncCallback(std::function<void()> callback);
 
     void SetBool(bool value);
@@ -137,6 +158,12 @@ public:
                           std::function<void(std::string_view)> onChange = {});
     UiWidget AddVec3Edit(const Vec3EditDesc& desc);
     UiWidget AddTreeNode(const TreeNodeDesc& desc);
+    UiWidget AddCanvas(const CanvasDesc& desc = {});
+    UiWidget AddNineSlice(const NineSliceDesc& desc);
+    UiWidget AddViewport(const ViewportDesc& desc);
+    UiWidget AddVirtualList(const VirtualListDesc& desc);
+    UiWidget AddKeybind(const KeybindDesc& desc);
+    UiWidget AddSplitView(const SplitViewDesc& desc = {});
 
 private:
     friend class UiContext;
@@ -233,12 +260,28 @@ public:
     // Theme & diagnostics
     [[nodiscard]] UiStyle& Style() noexcept { return style_; }
     [[nodiscard]] const UiStyle& Style() const noexcept { return style_; }
+    [[nodiscard]] UiAnimator& Animator() noexcept { return animator_; }
+    [[nodiscard]] UiThemeSheet& ThemeSheet() noexcept { return themeSheet_; }
+    core::Result<void> ApplyThemeSheet(std::string_view jsonText);
+    void SetInspectorEnabled(bool enabled) noexcept;
+    [[nodiscard]] bool IsInspectorEnabled() const noexcept { return inspectorEnabled_; }
     void SetHoverEffects(bool enabled) noexcept;
     [[nodiscard]] bool AreHoverEffectsEnabled() const noexcept { return style_.enableHoverEffects; }
     void SetAccentColor(const glm::vec3& rgb) noexcept;
+    void SetUiScale(float scale) noexcept;
+    [[nodiscard]] float GetUiScale() const noexcept { return style_.uiScale; }
+    void SetSafeAreaInsets(const UiEdges& insets) noexcept;
+    [[nodiscard]] UiEdges GetSafeAreaInsets() const noexcept { return style_.safeAreaInsets; }
+    bool MoveFocus(int delta = 1) noexcept;
+    bool MoveFocusSpatial(FocusDirection dir) noexcept;
+    void PushFocusScope(UiId scopeRootId);
+    void PopFocusScope();
+    [[nodiscard]] UiId ActiveFocusScope() const noexcept;
+    bool ActivateFocused();
 
     [[nodiscard]] bool WantsMouse() const noexcept { return wantsMouse_; }
     [[nodiscard]] bool WantsKeyboard() const noexcept;
+    [[nodiscard]] bool IsDragging() const noexcept { return dragDrop_.active && dragDrop_.thresholdCrossed; }
     [[nodiscard]] bool HasFocusedTextInput() const noexcept;
     void SetClipboardCallbacks(std::function<std::string()> getClipboard,
                                std::function<void(std::string_view)> setClipboard);
@@ -270,6 +313,7 @@ public:
 
 private:
     friend class UiWidget;
+    friend class UiAnimator;
 
     struct NodeSlot {
         UiNode node{};
@@ -352,6 +396,9 @@ private:
         bool isError{false};
         bool autoFadeOnComplete{false};
         bool fadingOut{false};
+        bool hideRequested{false};
+        float delayShowSec{0.12f};
+        float minVisibleSec{0.45f};
         float alpha{1.0f};
         float elapsedSec{0.0f};
         UiRect cardRect{};
@@ -366,6 +413,22 @@ private:
         uint32_t fontSlot{0};
         bool hasScissor{false};
         UiRect scissorRect{};
+        rhi::TextureViewHandle customTextureView{};
+    };
+
+    struct CustomViewBindGroup {
+        rhi::TextureViewHandle view{};
+        rhi::UniqueBindGroup bindGroup{};
+    };
+
+    struct DragDropState {
+        bool active{false};
+        UiId sourceId{};
+        std::string dragType{};
+        std::string payload{};
+        glm::vec2 startPos{0.0f};
+        glm::vec2 currentPos{0.0f};
+        bool thresholdCrossed{false};
     };
 
     struct ModalLayout {
@@ -379,6 +442,7 @@ private:
         std::vector<UiRect> buttonRects{};
     };
 
+public:
     template <typename Self>
     [[nodiscard]] auto GetNode(this Self&& self, UiId id) noexcept
         -> std::conditional_t<std::is_const_v<std::remove_reference_t<Self>>, const UiNode*, UiNode*> {
@@ -392,6 +456,8 @@ private:
         }
         return &slot.node;
     }
+
+private:
 
     // Tree management (UiTree.cpp)
     UiId AllocateNode(UiNodeKind kind, NodePayload payload, UiId parentId);
@@ -471,6 +537,14 @@ private:
     void EmitTextInputNode(const UiNode& node, float glow, bool dimmed);
     void EmitVec3EditNode(const UiNode& node, bool dimmed);
     void EmitTreeNode(const UiNode& node, bool dimmed);
+    void EmitCanvasNode(const UiNode& node);
+    void EmitNineSliceNode(const UiNode& node, bool dimmed);
+    void EmitViewportNode(const UiNode& node, bool dimmed);
+    void EmitVirtualListNode(const UiNode& node, bool dimmed);
+    void EmitKeybindNode(const UiNode& node, float glow, bool dimmed);
+    void EmitSplitViewNode(const UiNode& node, float glow);
+    void EmitDragDropOverlay();
+    void EmitInspectorOverlay();
     void EmitToastOverlays();
     void EmitTooltipOverlay();
     [[nodiscard]] static float ComputeToastAlpha(const QueuedToast& toast) noexcept;
@@ -481,12 +555,13 @@ private:
 
     void EmitQuad(std::vector<UiVertex>& verts, std::vector<uint32_t>& idxs, float x, float y, float w, float h,
                   const glm::vec2& uvMin, const glm::vec2& uvMax, const glm::vec4& color, float isSdf,
-                  const glm::vec4& sdfRect = glm::vec4{0.0f}, const glm::vec4& auxColor = glm::vec4{0.0f}) const;
+                  const glm::vec4& sdfRect = glm::vec4{0.0f}, const glm::vec4& auxColor = glm::vec4{0.0f},
+                  float extra = 0.0f) const;
     void EmitRect(std::vector<UiVertex>& verts, std::vector<uint32_t>& idxs, float x, float y, float w, float h,
                   const glm::vec4& color) const;
     void EmitRoundedBox(std::vector<UiVertex>& verts, std::vector<uint32_t>& idxs, float x, float y, float w, float h,
                         float radius, const glm::vec4& fill, const glm::vec4& border, float borderWidth = 1.0f,
-                        bool frostedGlass = false) const;
+                        bool frostedGlass = false, float skewX = 0.0f) const;
     void EmitShadowBox(std::vector<UiVertex>& verts, std::vector<uint32_t>& idxs, float x, float y, float w, float h,
                        float radius, float blurRadius, const glm::vec4& shadowColor) const;
     void EmitPanelCard(std::vector<UiVertex>& verts, std::vector<uint32_t>& idxs, const UiRect& rect, float radius,
@@ -495,8 +570,8 @@ private:
     void EmitHoverHighlight(std::vector<UiVertex>& verts, std::vector<uint32_t>& idxs, const UiRect& rect,
                             float hoverMix, float radius) const;
     void EmitProgressTrack(std::vector<UiVertex>& verts, std::vector<uint32_t>& idxs, const UiRect& trackRect,
-                           float fraction, const glm::vec4& accentColor, float alpha = 1.0f,
-                           float hoverMix = 0.0f) const;
+                           float fraction, const glm::vec4& accentColor, float alpha = 1.0f, float hoverMix = 0.0f,
+                           float skewX = 0.0f, bool shimmer = true) const;
     void EmitLineSegment(std::vector<UiVertex>& verts, std::vector<uint32_t>& idxs, const glm::vec2& a,
                          const glm::vec2& b, float thickness, const glm::vec4& color) const;
     void EmitCachedText(std::vector<UiVertex>& verts, std::vector<uint32_t>& idxs, const CachedText& cache, float x,
@@ -535,6 +610,8 @@ private:
     rhi::UniqueBindGroupLayout bindGroupLayout_{};
     rhi::UniqueRenderPipeline pipeline_{};
     rhi::UniqueBuffer uniformBuffer_{};
+    std::vector<CustomViewBindGroup> customViewBindGroups_{};
+    rhi::TextureViewHandle batchCustomTextureView_{};
     rhi::UniqueSampler backdropSampler_{};
     rhi::UniqueTexture fallbackBackdropTexture_{};
     rhi::UniqueTextureView fallbackBackdropView_{};
@@ -590,6 +667,7 @@ private:
     UiId tooltipCandidateId_{};
     float hoverDurationSec_{0.0f};
     UiId focusedWidgetId_{};
+    std::vector<UiId> focusScopeStack_{};
     bool focusRingVisible_{false};
     float caretBlinkTimer_{0.0f};
     bool caretVisible_{true};
@@ -606,6 +684,10 @@ private:
     UiId activeVec3Id_{};
     int activeVec3Axis_{-1};
     UiId activeScrollbarId_{};
+    UiId activeVirtualListScrollId_{};
+    UiId activeSplitViewId_{};
+    UiId activeKeybindId_{};
+    DragDropState dragDrop_{};
     UiId activeDropdownScrollId_{};
     UiId activeColorSvId_{};
     UiId activeColorHueId_{};
@@ -617,6 +699,9 @@ private:
     std::vector<QueuedToast> toasts_{};
     PersistentLoadingState loadingState_{};
     ContextMenuState contextMenu_{};
+    UiAnimator animator_{};
+    UiThemeSheet themeSheet_{};
+    bool inspectorEnabled_{false};
 };
 
 } // namespace bgl::ui

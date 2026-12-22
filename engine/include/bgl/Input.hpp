@@ -73,6 +73,16 @@ enum class Key : uint16_t {
     F10,
     F11,
     F12,
+    RightShift,
+    RightCtrl,
+    RightAlt,
+    Comma,
+    Period,
+    Slash,
+    Minus,
+    Equal,
+    Grave,
+    KpEnter,
     Count ///< Total enumerator sentinel (not a valid key).
 };
 

@@ -7,6 +7,7 @@
 #endif
 #include "audio/SoundEngine.hpp"
 #include "core/Log.hpp"
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <system_error>
@@ -63,8 +64,8 @@ void SoundEngine::UpdateListener(const glm::vec3& position, const glm::vec3& for
     ma_engine_listener_set_direction(&engine_, 0, safeFwd.x, safeFwd.y, safeFwd.z);
 }
 
-core::Result<void> SoundEngine::PlaySound3D(std::string_view soundId, std::string_view filePath,
-                                            const glm::vec3& position, bool loop) {
+core::Result<void> SoundEngine::PlaySoundInternal(std::string_view soundId, std::string_view filePath,
+                                                  const glm::vec3* position3D, bool loop, float volume, float pitch) {
     if (!initialized_)
         return std::unexpected("SoundEngine not initialized");
 
@@ -78,7 +79,7 @@ core::Result<void> SoundEngine::PlaySound3D(std::string_view soundId, std::strin
         return std::unexpected("Failed to load sound file: " + path);
     }
 
-    if (activeSounds_.size() >= 16) {
+    if (activeSounds_.size() >= 32) {
         for (auto it = activeSounds_.begin(); it != activeSounds_.end();) {
             if (it->second && !ma_sound_is_looping(it->second.get()) && !ma_sound_is_playing(it->second.get())) {
                 ma_sound_uninit(it->second.get());
@@ -103,11 +104,19 @@ core::Result<void> SoundEngine::PlaySound3D(std::string_view soundId, std::strin
         return std::unexpected("Failed to load sound file: " + std::string{filePath});
     }
 
-    auto sanitizePos = [](const glm::vec3& p) noexcept {
-        return (std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z)) ? p : glm::vec3{0.0f};
-    };
-    const glm::vec3 safePos = sanitizePos(position);
-    ma_sound_set_position(sound.get(), safePos.x, safePos.y, safePos.z);
+    if (position3D != nullptr) {
+        const auto& p{*position3D};
+        const glm::vec3 safePos =
+            (std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z)) ? p : glm::vec3{0.0f};
+        ma_sound_set_spatialization_enabled(sound.get(), MA_TRUE);
+        ma_sound_set_position(sound.get(), safePos.x, safePos.y, safePos.z);
+    } else {
+        ma_sound_set_spatialization_enabled(sound.get(), MA_FALSE);
+    }
+    const float safeVol{std::isfinite(volume) ? std::clamp(volume, 0.0f, 4.0f) : 1.0f};
+    const float safePitch{std::isfinite(pitch) ? std::clamp(pitch, 0.1f, 4.0f) : 1.0f};
+    ma_sound_set_volume(sound.get(), safeVol);
+    ma_sound_set_pitch(sound.get(), safePitch);
     ma_sound_set_looping(sound.get(), loop ? MA_TRUE : MA_FALSE);
     if (ma_sound_start(sound.get()) != MA_SUCCESS) {
         ma_sound_uninit(sound.get());
@@ -115,9 +124,47 @@ core::Result<void> SoundEngine::PlaySound3D(std::string_view soundId, std::strin
     }
 
     activeSounds_[id] = std::move(sound);
-    BGL_LOG_INFO("Playing 3D sound [{}] from '{}' (loop: {})", core::SanitizeForLog(id), core::SanitizeForLog(filePath),
-                 loop);
+    BGL_LOG_INFO("Playing {} sound [{}] from '{}' (loop: {})", position3D != nullptr ? "3D" : "2D",
+                 core::SanitizeForLog(id), core::SanitizeForLog(filePath), loop);
     return {};
+}
+
+core::Result<void> SoundEngine::PlaySound3D(std::string_view soundId, std::string_view filePath,
+                                            const glm::vec3& position, bool loop) {
+    return PlaySoundInternal(soundId, filePath, &position, loop, 1.0f, 1.0f);
+}
+
+core::Result<void> SoundEngine::PlaySound2D(std::string_view soundId, std::string_view filePath, bool loop,
+                                            float volume, float pitch) {
+    return PlaySoundInternal(soundId, filePath, nullptr, loop, volume, pitch);
+}
+
+void SoundEngine::SetPitch(std::string_view soundId, float pitch) {
+    if (!initialized_ || !std::isfinite(pitch))
+        return;
+    auto it = activeSounds_.find(soundId);
+    if (it != activeSounds_.end() && it->second) {
+        ma_sound_set_pitch(it->second.get(), std::clamp(pitch, 0.1f, 4.0f));
+    }
+}
+
+void SoundEngine::SetVolume(std::string_view soundId, float volume) {
+    if (!initialized_ || !std::isfinite(volume))
+        return;
+    auto it = activeSounds_.find(soundId);
+    if (it != activeSounds_.end() && it->second) {
+        ma_sound_set_volume(it->second.get(), std::clamp(volume, 0.0f, 4.0f));
+    }
+}
+
+bool SoundEngine::IsPlaying(std::string_view soundId) const {
+    if (!initialized_)
+        return false;
+    auto it = activeSounds_.find(soundId);
+    if (it != activeSounds_.end() && it->second) {
+        return ma_sound_is_playing(it->second.get()) == MA_TRUE;
+    }
+    return false;
 }
 
 void SoundEngine::SetEmitterPosition(std::string_view soundId, const glm::vec3& position) {
@@ -147,8 +194,20 @@ core::Result<void> SoundEngine::Initialize() {
 }
 void SoundEngine::Shutdown() {}
 void SoundEngine::UpdateListener(const glm::vec3&, const glm::vec3&) {}
+core::Result<void> SoundEngine::PlaySoundInternal(std::string_view, std::string_view, const glm::vec3*, bool, float,
+                                                  float) {
+    return std::unexpected("Audio backend is disabled in this build");
+}
 core::Result<void> SoundEngine::PlaySound3D(std::string_view, std::string_view, const glm::vec3&, bool) {
     return std::unexpected("Audio backend is disabled in this build");
+}
+core::Result<void> SoundEngine::PlaySound2D(std::string_view, std::string_view, bool, float, float) {
+    return std::unexpected("Audio backend is disabled in this build");
+}
+void SoundEngine::SetPitch(std::string_view, float) {}
+void SoundEngine::SetVolume(std::string_view, float) {}
+bool SoundEngine::IsPlaying(std::string_view) const {
+    return false;
 }
 void SoundEngine::SetEmitterPosition(std::string_view, const glm::vec3&) {}
 void SoundEngine::StopSound(std::string_view) {}

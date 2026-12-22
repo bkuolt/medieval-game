@@ -9,6 +9,7 @@
 #include "rhi/Handles.hpp"
 #include "rhi/Types.hpp"
 #include "scene/Animation.hpp"
+#include "scene/NodeComponents.hpp"
 #include "scene/TextureDecoder.hpp"
 #include <array>
 #include <glm/glm.hpp>
@@ -245,16 +246,48 @@ struct Mesh {
 };
 
 /**
+ * @enum NodeDirtyFlags
+ * @brief Granular transform/bounds invalidation flags for incremental scene updates.
+ */
+enum class NodeDirtyFlags : uint8_t {
+    None = 0,
+    Local = 1u << 0u,
+    World = 1u << 1u,
+    Bounds = 1u << 2u,
+    Spatial = 1u << 3u,
+    All = 0x0Fu,
+};
+
+struct Scene;
+
+/**
  * @class SceneNode
  * @brief Hierarchical node in the scene graph.
  */
 class SceneNode {
 public:
+    struct TransformInheritFlags {
+        bool position{true};
+        bool rotation{true};
+        bool scale{true};
+    };
+
     std::string name{};
     int nodeIndex{-1};
     int cameraIndex{-1};
-    int lightIndex{-1}; ///< Optional index into Scene::lights (KHR_lights_punctual)
-    int skinIndex{-1};  ///< Optional index into Scene::skins (Skeletal skinning)
+    int lightIndex{-1};             ///< Optional index into Scene::lights (KHR_lights_punctual)
+    int skinIndex{-1};              ///< Optional index into Scene::skins (Skeletal skinning)
+    int attachedJointNodeIndex{-1}; ///< Optional joint node index driving world attachment
+
+    std::weak_ptr<SceneNode> parent{};
+    uint16_t hierarchyDepth{0};
+    uint8_t dirtyFlags{static_cast<uint8_t>(NodeDirtyFlags::All)};
+    bool queuedDirty{false};
+    bool active{true};
+    bool visible{true};
+    uint32_t layerMask{0xFFFFFFFFu};
+    uint64_t tagMask{0};
+    TransformInheritFlags inheritFlags{};
 
     // Decoupled TRS local transform
     glm::vec3 translation{0.0f};
@@ -283,6 +316,7 @@ public:
     /// Spatial & Shadow hints for static vs dynamic partitioning and distance culling
     bool isDynamic{false};
     bool castsShadow{true};
+    bool canOcclude{true};
     float maxRenderDistance{0.0f};
 
     /// Fallback primitives for standalone / procedural geometry
@@ -305,6 +339,19 @@ public:
     void UpdateLocalTransform() noexcept;
     void ApplyMorphWeights();
     void UpdateTransforms(const glm::mat4& parentTransform = glm::mat4{1.0f});
+    void MarkDirty(uint8_t flags, Scene* ownerScene = nullptr) noexcept;
+    void SetTranslation(const glm::vec3& t, Scene* ownerScene = nullptr) noexcept {
+        translation = t;
+        MarkDirty(static_cast<uint8_t>(NodeDirtyFlags::All), ownerScene);
+    }
+    void SetRotation(const glm::quat& r, Scene* ownerScene = nullptr) noexcept {
+        rotation = r;
+        MarkDirty(static_cast<uint8_t>(NodeDirtyFlags::All), ownerScene);
+    }
+    void SetScale(const glm::vec3& s, Scene* ownerScene = nullptr) noexcept {
+        scale = s;
+        MarkDirty(static_cast<uint8_t>(NodeDirtyFlags::All), ownerScene);
+    }
 };
 
 /**
@@ -322,6 +369,10 @@ struct Scene {
     std::vector<TextureGpuResource> gpuTextures{};
     std::vector<Animation> animations{};
     std::vector<Skin> skins{};
+    std::vector<AnimatorState> animators{};
+    NodeComponentPool<AudioEmitterComponent> audioEmitters{};
+    NodeComponentPool<ColliderComponent> colliders{};
+    std::vector<SceneNode*> dirtyNodesScratch_{};
     int activeAnimationIndex{-1};
     float animationTime{0.0f};
     bool animationPlaying{true};
@@ -330,9 +381,13 @@ struct Scene {
 
     ~Scene();
     void Update();
+    void UpdateDirty();
     void UpdateAnimation(float deltaTime);
     void EvaluateAnimation(size_t animIndex, float time);
+    void EvaluateAnimationBlend(size_t animA, float timeA, size_t animB, float timeB, float alpha);
     void SetAnimation(int index) noexcept;
+    size_t AddAnimator(int initialAnim = -1, bool loop = true);
+    void CrossfadeAnimator(size_t animatorIdx, int targetAnimIndex, float durationSec);
 };
 
 } // namespace bgl::scene

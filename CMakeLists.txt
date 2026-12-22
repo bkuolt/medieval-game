@@ -14,5 +14,10 @@ endif()
 # 1. Core bgl-Engine (C++23 RHI, GPU, Scene, UI, Audio, Public SDK & Tools)
 add_subdirectory(engine)
 
-# 2. Medieval Settlement Game (Simulation + Native/WASM Application)
-add_subdirectory(game)
+# 2. Games (Simulation + Native/WASM Applications)
+add_subdirectory(games/medieval)
+
+option(BUILD_RACER "Build 3D Arcade Racer prototype" ON)
+if(BUILD_RACER)
+    add_subdirectory(games/3d-racer)
+endif()

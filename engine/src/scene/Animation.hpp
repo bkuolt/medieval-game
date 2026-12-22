@@ -9,6 +9,7 @@
 #include "rhi/Handles.hpp"
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <memory>
@@ -174,6 +175,33 @@ struct MorphTarget {
     std::vector<glm::vec3> positionDeltas{};
     std::vector<glm::vec3> normalDeltas{};
     std::vector<glm::vec3> tangentDeltas{};
+};
+
+/**
+ * @struct AnimNotify
+ * @brief Time-stamped event trigger fired when an AnimatorState crosses `timeSec`.
+ */
+struct AnimNotify {
+    float timeSec{0.0f};
+    std::string eventName{};
+};
+
+/**
+ * @struct AnimatorState
+ * @brief Per-rig animation playback and crossfade state supporting event notifies.
+ */
+struct AnimatorState {
+    int currentAnim{-1};
+    int nextAnim{-1};
+    float time{0.0f};
+    float nextTime{0.0f};
+    float blendElapsed{0.0f};
+    float blendDuration{0.0f};
+    float speed{1.0f};
+    bool loop{true};
+    bool playing{true};
+    std::vector<AnimNotify> notifies{};
+    std::function<void(std::string_view)> onNotify{};
 };
 
 } // namespace bgl::scene

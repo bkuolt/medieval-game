@@ -1,4 +1,5 @@
 #include "bgl/Input.hpp"
+#include "core/Gamepad.hpp"
 #include "engine/InputState.hpp"
 #include <gtest/gtest.h>
 
@@ -112,4 +113,36 @@ TEST(InputState, PublicInputForwardsToGlobalState) {
     EXPECT_TRUE(Input::IsKeyReleased(Key::F1));
     EXPECT_TRUE(Input::IsMouseReleased(MouseButton::Middle));
     state.BeginFrame();
+}
+
+TEST(InputState, ExtendedKeysAndGamepadEdges) {
+    InputState in;
+    in.BeginFrame();
+    in.SetKey(Key::RightShift, true);
+    in.SetKey(Key::Grave, true);
+    EXPECT_TRUE(in.IsKeyDown(Key::RightShift));
+    EXPECT_TRUE(in.IsKeyPressed(Key::Grave));
+
+    bgl::core::Gamepad pad;
+    bgl::core::GamepadState s1{};
+    s1.connected = true;
+    s1.buttonA = true;
+    pad.SetRawState(s1, 0.016f);
+    EXPECT_TRUE(pad.JustConnected());
+    EXPECT_FALSE(pad.JustDisconnected());
+    EXPECT_TRUE(pad.IsButtonDown(bgl::core::GamepadButton::South));
+    EXPECT_TRUE(pad.IsButtonPressed(bgl::core::GamepadButton::South));
+    EXPECT_FALSE(pad.IsButtonReleased(bgl::core::GamepadButton::South));
+
+    bgl::core::GamepadState s2{};
+    s2.connected = false;
+    s2.buttonA = false;
+    pad.SetRawState(s2, 0.016f);
+    EXPECT_FALSE(pad.JustConnected());
+    EXPECT_TRUE(pad.JustDisconnected());
+    EXPECT_TRUE(pad.IsButtonReleased(bgl::core::GamepadButton::South));
+
+    EXPECT_FLOAT_EQ(bgl::core::Gamepad::ApplyAxisDeadzone(0.05f, 0.12f), 0.0f);
+    EXPECT_GT(bgl::core::Gamepad::ApplySteeringCurve(0.5f, 0.12f, 1.4f), 0.0f);
+    EXPECT_LT(bgl::core::Gamepad::ApplySteeringCurve(-0.5f, 0.12f, 1.4f), 0.0f);
 }

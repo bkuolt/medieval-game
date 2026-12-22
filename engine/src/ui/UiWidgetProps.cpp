@@ -640,6 +640,208 @@ bool UiWidget::IsFocused() const noexcept {
     return IsValid() && ctx_->focusedWidgetId_ == id_;
 }
 
+void UiWidget::PulseScale(float peakScale, float durationSec) {
+    if (!IsValid() || !std::isfinite(peakScale) || !std::isfinite(durationSec) || durationSec <= 0.0f) {
+        return;
+    }
+    if (UiNode * node{ctx_->GetNode(id_)}) {
+        node->pulsePeak = std::clamp(peakScale, 0.5f, 2.5f);
+        node->pulseDuration = durationSec;
+        node->pulseTimer = durationSec;
+        ctx_->geometryDirty_ = true;
+    }
+}
+
+void UiWidget::Shake(float amplitudePx, float durationSec) {
+    if (!IsValid() || !std::isfinite(amplitudePx) || !std::isfinite(durationSec) || durationSec <= 0.0f) {
+        return;
+    }
+    if (UiNode * node{ctx_->GetNode(id_)}) {
+        node->shakeAmplitude = std::clamp(amplitudePx, 0.0f, 64.0f);
+        node->shakeDuration = durationSec;
+        node->shakeTimer = durationSec;
+        ctx_->geometryDirty_ = true;
+    }
+}
+
+void UiWidget::SetTransform2D(const UiTransform2D& transform) {
+    if (!IsValid()) {
+        return;
+    }
+    if (UiNode * node{ctx_->GetNode(id_)}) {
+        node->transform = transform;
+        ctx_->MarkDirty(id_, UiDirtyFlags::Geometry);
+    }
+}
+
+UiTransform2D UiWidget::GetTransform2D() const noexcept {
+    if (!IsValid()) {
+        return {};
+    }
+    const UiNode* node{ctx_->GetNode(id_)};
+    return node ? node->transform : UiTransform2D{};
+}
+
+void UiWidget::SetSizeSpec(UiSizeSpec width, UiSizeSpec height) {
+    if (!IsValid()) {
+        return;
+    }
+    if (UiNode * node{ctx_->GetNode(id_)}) {
+        node->widthSpec = width;
+        node->heightSpec = height;
+        ctx_->MarkDirty(id_, UiDirtyFlags::Layout | UiDirtyFlags::Geometry);
+    }
+}
+
+void UiWidget::SetMargin(const UiEdges& margin) {
+    if (!IsValid()) {
+        return;
+    }
+    if (UiNode * node{ctx_->GetNode(id_)}) {
+        node->margin = margin;
+        ctx_->MarkDirty(id_, UiDirtyFlags::Layout | UiDirtyFlags::Geometry);
+    }
+}
+
+void UiWidget::SetZIndex(int32_t zIndex) {
+    if (!IsValid()) {
+        return;
+    }
+    if (UiNode* node{ctx_->GetNode(id_)}; node && node->zIndex != zIndex) {
+        node->zIndex = zIndex;
+        ctx_->geometryDirty_ = true;
+    }
+}
+
+void UiWidget::SetFlexGrow(float grow) {
+    if (!IsValid()) {
+        return;
+    }
+    if (UiNode* node{ctx_->GetNode(id_)}; node && std::abs(node->flexGrow - grow) > 1e-5f) {
+        node->flexGrow = std::max(0.0f, grow);
+        ctx_->MarkDirty(id_, UiDirtyFlags::Layout | UiDirtyFlags::Geometry);
+    }
+}
+
+void UiWidget::SetStyleClass(std::string_view cls) {
+    if (!IsValid()) {
+        return;
+    }
+    if (UiNode* node{ctx_->GetNode(id_)}; node && node->styleClass != cls) {
+        node->styleClass.assign(cls);
+        ctx_->MarkDirty(id_, UiDirtyFlags::Geometry);
+    }
+}
+
+void UiWidget::Animate(AnimProp prop, float to, float durationSec, EaseType ease, std::function<void()> onComplete) {
+    if (!IsValid()) {
+        return;
+    }
+    const UiNode* node{ctx_->GetNode(id_)};
+    if (!node) {
+        return;
+    }
+    UiTween tw{};
+    tw.target = id_;
+    tw.prop = prop;
+    tw.from = UiAnimator::ReadProp(*node, prop);
+    tw.to = to;
+    tw.durationSec = durationSec;
+    tw.ease = ease;
+    tw.onComplete = std::move(onComplete);
+    ctx_->Animator().AddTween(*ctx_, std::move(tw));
+}
+
+void UiWidget::SpringTo(AnimProp prop, float targetValue, float stiffness, float damping) {
+    if (!IsValid()) {
+        return;
+    }
+    UiSpring sp{};
+    sp.target = id_;
+    sp.prop = prop;
+    sp.targetValue = targetValue;
+    sp.stiffness = stiffness;
+    sp.damping = damping;
+    ctx_->Animator().AddSpring(*ctx_, sp);
+}
+
+void UiWidget::StopAnimations() {
+    if (IsValid()) {
+        ctx_->Animator().CancelForNode(id_);
+    }
+}
+
+void UiWidget::SetViewportTextureView(rhi::TextureViewHandle view) {
+    if (!IsValid()) {
+        return;
+    }
+    UiNode* node{ctx_->GetNode(id_)};
+    if (auto* vp = node ? std::get_if<ViewportData>(&node->payload) : nullptr) {
+        if (vp->textureView != view) {
+            vp->textureView = view;
+            ctx_->MarkDirty(id_, UiDirtyFlags::Geometry);
+        }
+    }
+}
+
+void UiWidget::CanvasClear() {
+    if (!IsValid()) {
+        return;
+    }
+    UiNode* node{ctx_->GetNode(id_)};
+    if (auto* cv = node ? std::get_if<CanvasData>(&node->payload) : nullptr; cv && !cv->commands.empty()) {
+        cv->commands.clear();
+        ctx_->MarkDirty(id_, UiDirtyFlags::Geometry);
+    }
+}
+
+void UiWidget::CanvasAddCommand(const CanvasCommand& cmd) {
+    if (!IsValid()) {
+        return;
+    }
+    UiNode* node{ctx_->GetNode(id_)};
+    if (auto* cv = node ? std::get_if<CanvasData>(&node->payload) : nullptr) {
+        cv->commands.push_back(cmd);
+        ctx_->MarkDirty(id_, UiDirtyFlags::Geometry);
+    }
+}
+
+void UiWidget::SetDraggable(bool draggable, std::string_view dragType, std::function<std::string()> onDragBegin) {
+    if (!IsValid()) {
+        return;
+    }
+    if (UiNode * node{ctx_->GetNode(id_)}) {
+        node->draggable = draggable;
+        node->dragType.assign(dragType);
+        node->onDragBegin = std::move(onDragBegin);
+    }
+}
+
+void UiWidget::SetOnDrop(std::function<bool(std::string_view dragType, std::string_view payload)> onDrop) {
+    if (!IsValid()) {
+        return;
+    }
+    if (UiNode * node{ctx_->GetNode(id_)}) {
+        node->onDrop = std::move(onDrop);
+    }
+}
+
+void UiWidget::SetItemCount(size_t count) {
+    if (!IsValid()) {
+        return;
+    }
+    UiNode* node{ctx_->GetNode(id_)};
+    if (auto* vl = node ? std::get_if<VirtualListData>(&node->payload) : nullptr) {
+        if (vl->itemCount != count) {
+            vl->itemCount = count;
+            for (auto& c : vl->visibleRowCaches) {
+                c.Invalidate();
+            }
+            ctx_->MarkDirty(id_, UiDirtyFlags::Layout | UiDirtyFlags::Geometry);
+        }
+    }
+}
+
 void UiWidget::SetSyncCallback(std::function<void()> callback) {
     if (!IsValid()) {
         return;

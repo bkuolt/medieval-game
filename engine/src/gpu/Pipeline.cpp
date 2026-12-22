@@ -120,6 +120,7 @@ void PipelineManager::Shutdown() noexcept {
     frameInstanceTransformsScratch_.clear();
     nodeInstanceStartScratch_.clear();
     transparentStartIndex_ = 0;
+    hasTransmissiveItems_ = false;
     skinFrameId_ = 1;
     skinFrameAdvanced_ = false;
 

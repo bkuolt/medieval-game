@@ -252,8 +252,11 @@ void Skybox::Render(rhi::RenderPassEncoder& pass, const glm::mat4& viewProj, con
                                                                                                  : glm::vec3{0.0f},
         static_cast<float>(weatherMode)};
     const float blurLod{(mode_ == SkyboxMode::Blurred) ? (blurRoughness_ * 5.0f) : 0.0f};
-    uniforms.params = glm::vec4{rotation_, blurLod, hasCustomCubemap_ ? 1.0f : 0.0f,
+    const bool useCubemap{!forceProcedural_ && hasCustomCubemap_};
+    uniforms.params = glm::vec4{rotation_, blurLod, useCubemap ? 1.0f : 0.0f,
                                 std::isfinite(weatherIntensity) ? weatherIntensity : 0.0f};
+    uniforms.zenithColor = glm::vec4{zenithColor_, cloudCoverageBias_};
+    uniforms.horizonColor = glm::vec4{horizonColor_, cloudTimeSec_};
 
     device_->WriteBufferValue(uniformBuffer_.Get(), uniforms, 0);
 

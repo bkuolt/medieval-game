@@ -7,7 +7,8 @@
         "${workspaceFolder}/engine/src",
         "${workspaceFolder}/engine/tools",
         "${workspaceFolder}/engine/third_party/wgpu-native/include",
-        "${workspaceFolder}/game/src"
+        "${workspaceFolder}/games/medieval/src",
+        "${workspaceFolder}/games/3d-racer/src"
       ],
       "defines": [],
       "compilerPath": "/usr/bin/g++",

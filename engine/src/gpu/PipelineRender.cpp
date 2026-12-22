@@ -291,12 +291,21 @@ void PipelineManager::UpdateSceneLightingUniforms(scene::Scene& scene, const Fra
 
     sl.envParams = glm::vec4{envRotation_, static_cast<float>(lightCount), 1.0f, hasExplicitDirectional ? 0.0f : 1.0f};
     sl.weatherParams = glm::vec4{static_cast<float>(weatherMode_), weatherIntensity_, windStrength_, weatherTimeSec_};
+    sl.horizonFogColor = glm::vec4{horizonFog_.color, horizonFog_.startDistance};
+    sl.horizonFogParams = glm::vec4{horizonFog_.density, horizonFog_.maxBlend, horizonFog_.heightFadeTop,
+                                    horizonFog_.heightFadeEnabled ? 1.0f : 0.0f};
+    sl.styleParams = glm::vec4{styleConfig_.daytimeEmissiveScale, styleConfig_.rimLightStrength,
+                               styleConfig_.foliageWindScale, styleConfig_.shadowFillBoost};
+    sl.cascadeViewProj = shadowPass_.GetCascadeViewProjMatrices();
+    const auto& cSplits{shadowPass_.GetCascadeSplits()};
+    sl.cascadeSplits = glm::vec4{cSplits[0], cSplits[1], cSplits[2], shadowPass_.IsCascadedMode() ? 3.0f : 0.0f};
 
     device_->WriteBufferValue(sceneLightingBuffer_.Get(), sl, 0);
 }
 
-void PipelineManager::RenderShadowPass(rhi::CommandEncoder& encoder, scene::Scene& scene, const glm::vec3& lightDir,
-                                       const scene::Quadtree* spatialIndex) {
+void PipelineManager::RenderShadowPass(
+    rhi::CommandEncoder& encoder, scene::Scene& scene, const glm::vec3& lightDir, const scene::Quadtree* spatialIndex,
+    const std::function<void(rhi::RenderPassEncoder&, const glm::mat4&)>& extraCasters) {
     ++skinFrameId_;
     skinFrameAdvanced_ = true;
 
@@ -310,7 +319,8 @@ void PipelineManager::RenderShadowPass(rhi::CommandEncoder& encoder, scene::Scen
         shadowPass_.Clear(encoder);
         return;
     }
-    shadowPass_.Render(encoder, scene, currentLightDir_, spatialIndex, skinFrameId_, windStrength_, weatherTimeSec_);
+    shadowPass_.Render(encoder, scene, currentLightDir_, spatialIndex, skinFrameId_,
+                       windStrength_ * styleConfig_.foliageWindScale, weatherTimeSec_, extraCasters);
     currentLightViewProj_ = shadowPass_.GetLightViewProjMatrix();
 }
 
@@ -367,6 +377,9 @@ void PipelineManager::AppendRenderItem(const scene::Scene& scene, const scene::S
     const bool hasMat = (prim.materialIndex >= 0 && prim.materialIndex < static_cast<int>(scene.materials.size()));
     const bool isTransparent = hasMat && IsMaterialTransparentOrTransmissive(scene.materials[prim.materialIndex]);
     const bool isDoubleSided = hasMat && scene.materials[prim.materialIndex].doubleSided;
+    if (hasMat && scene.materials[prim.materialIndex].transmissionFactor > 0.001f) {
+        hasTransmissiveItems_ = true;
+    }
     renderItemsScratch_.push_back(RenderItem{
         .node = &node,
         .primitiveIndex = primitiveIndex,
@@ -489,6 +502,7 @@ void PipelineManager::PrepareFrameScene(scene::Scene& scene, const FrameView& vi
     lastLodCounts_ = {0, 0, 0, 0};
 
     renderItemsScratch_.clear();
+    hasTransmissiveItems_ = false;
 
     if (spatialIndex) {
         spatialIndex->QueryVisible(frustum, view.cameraPos, view.viewProj, visibleItemsScratch_,
@@ -541,10 +555,13 @@ void PipelineManager::PrepareFrameScene(scene::Scene& scene, const FrameView& vi
             return !a.isTransparent;
         }
         if (!a.isTransparent) {
-            const int32_t bucketA{static_cast<int32_t>(std::floor(a.distance * 5.0f))};
-            const int32_t bucketB{static_cast<int32_t>(std::floor(b.distance * 5.0f))};
+            const int32_t bucketA{static_cast<int32_t>(std::floor(a.distance * 0.25f))};
+            const int32_t bucketB{static_cast<int32_t>(std::floor(b.distance * 0.25f))};
             if (bucketA != bucketB) {
                 return bucketA < bucketB;
+            }
+            if (a.isDoubleSided != b.isDoubleSided) {
+                return !a.isDoubleSided;
             }
             if (a.materialIndex != b.materialIndex) {
                 return a.materialIndex < b.materialIndex;
@@ -598,7 +615,7 @@ void PipelineManager::EncodeDrawRange(rhi::RenderPassEncoder& pass, scene::Scene
 
     for (size_t idx = startIdx; idx < endIdx; ++idx) {
         const auto& item = renderItemsScratch_[idx];
-        if (!item.node || item.node->IsZeroScale() ||
+        if (!item.node || !item.node->visible || item.node->IsZeroScale() ||
             (!item.node->instanceTransforms.empty() && item.instanceCount == 0u)) {
             continue;
         }

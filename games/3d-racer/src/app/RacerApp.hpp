@@ -1,0 +1,121 @@
+/**
+ * @file RacerApp.hpp
+ * @brief Native SDL2 runtime shell for the 3D Arcade Racer (bgl::engine::EngineCore).
+ */
+#ifndef RACER_APP_RACERAPP_HPP
+#define RACER_APP_RACERAPP_HPP
+
+#include "app/ChaseCamController.hpp"
+#include "app/ConfigHotReload.hpp"
+#include "app/HapticMixer.hpp"
+#include "app/InputRouter.hpp"
+#include "app/SaveManager.hpp"
+#include "core/Types.hpp"
+#include "engine/EngineCore.hpp"
+#include "render/BeachTerrainPass.hpp"
+#include "render/MinimapPass.hpp"
+#include "render/OceanPass.hpp"
+#include "render/RacerAudio.hpp"
+#include "render/RacerHud.hpp"
+#include "render/RacerPrefabManager.hpp"
+#include "render/RacerVfx.hpp"
+#include "render/SkidmarkPass.hpp"
+#include "render/TrackPass.hpp"
+#include "sim/RaceWorld.hpp"
+#include "ui/UiTypes.hpp"
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+
+namespace racer::app {
+
+struct RacerAppConfig {
+    uint32_t width{1280};
+    uint32_t height{720};
+    bgl::core::BackendType backend{bgl::core::BackendType::Auto};
+    bool headless{false};
+    bool enableValidation{false};
+    bool pauseOnFocusLost{true};
+    uint64_t maxFrames{0};
+    std::string screenshotPath{};
+    std::string trackPath{"data/tracks/coral_coast.json"};
+    std::string carPath{"data/cars/coupe.json"};
+};
+
+class RacerApp final : public bgl::engine::EngineCore {
+public:
+    RacerApp();
+    ~RacerApp() override;
+
+    bgl::core::Result<void> Initialize(const RacerAppConfig& config);
+    int Run();
+    void Shutdown() override;
+
+protected:
+    void OnRenderShadow(bgl::rhi::RenderPassEncoder& shadowPass, const glm::mat4& lightViewProj) override;
+    void OnRenderOpaque(bgl::rhi::RenderPassEncoder& hdrPass, const bgl::gpu::FrameView& frameView) override;
+    void OnRenderTransparent(bgl::rhi::RenderPassEncoder& transparentPass,
+                             const bgl::gpu::FrameView& frameView) override;
+    void OnPrepareOverlay() override;
+    void OnRenderOverlay(bgl::rhi::RenderPassEncoder& swapchainPass) override;
+
+private:
+    enum class LoadStage : uint8_t {
+        TrackMesh = 0,
+        TerrainAndOcean,
+        SceneryProps,
+        AudioAndVfx,
+        ActivateWorld,
+        Done,
+    };
+
+    bgl::core::Result<void> StepLoadingStage();
+    void PumpEventsAndInput(float rawDt);
+    void ApplyTrackLightingPreset(const sim::TrackThemeDef& theme);
+    void SyncVisualCar(float alpha);
+    void ResetRaceSession();
+    void ReloadTrackAssets();
+    bool SaveCarConfigToDisk(const sim::CarConfig& cfg);
+    void SaveScreenshotPng(std::string_view outPath);
+
+    RacerAppConfig appConfig_{};
+    sim::RaceWorld world_{};
+    InputRouter inputRouter_{};
+    HapticMixer hapticMixer_{};
+    ChaseCamController chaseCam_{};
+    SaveManager saveManager_{};
+    ConfigHotReload hotReload_{};
+
+    std::shared_ptr<bgl::scene::Scene> masterScene_{};
+    std::unique_ptr<render::RacerPrefabManager> prefabs_{};
+    render::CarVisualRig carRig_{};
+
+    render::TrackPass trackPass_{};
+    render::BeachTerrainPass terrainPass_{};
+    render::OceanPass oceanPass_{};
+    render::SkidmarkPass skidmarkPass_{};
+    render::RacerVfx vfx_{};
+    render::MinimapPass minimapPass_{};
+    render::RacerHud hud_{};
+    render::RacerAudio audio_{};
+
+    bgl::ui::UiInputState uiInput_{};
+    LoadStage loadStage_{LoadStage::TrackMesh};
+
+    bool paused_{false};
+    bool showTelemetry_{false};
+    bool showTuning_{false};
+    bool recordSubmittedForFinish_{false};
+    bool newRecordAchieved_{false};
+    float lastThrottleInput_{0.0f};
+    double simAccumulator_{0.0};
+    float smoothedFps_{60.0f};
+    uint64_t frameCount_{0};
+    std::string resolvedCarPath_{};
+    std::string resolvedTrackPath_{};
+};
+
+} // namespace racer::app
+
+#endif // RACER_APP_RACERAPP_HPP

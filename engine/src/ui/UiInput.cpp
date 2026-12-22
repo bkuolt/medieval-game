@@ -453,6 +453,97 @@ void UiContext::ProcessInput(const UiInputState& input) {
         activeScrollbarId_ = {};
     }
 
+    if (activeVirtualListScrollId_.IsValid()) {
+        if (UiNode* vlNode{GetNode(activeVirtualListScrollId_)}; vlNode && vlNode->kind == UiNodeKind::VirtualList) {
+            auto& vl{std::get<VirtualListData>(vlNode->payload)};
+            const float totalH{static_cast<float>(vl.itemCount) * vl.rowHeight};
+            const float maxScroll{std::max(0.0f, totalH - vlNode->rect.h)};
+            if ((input.mouseDown || input.mouseReleased) && maxScroll > 1.0f) {
+                const float frac{
+                    std::clamp((input.mouseY - vl.trackRect.y) / std::max(1.0f, vl.trackRect.h), 0.0f, 1.0f)};
+                const float nextOff{frac * maxScroll};
+                if (std::abs(nextOff - vl.scrollOffset) > 0.1f) {
+                    vl.scrollOffset = nextOff;
+                    MarkDirty(activeVirtualListScrollId_, UiDirtyFlags::Layout | UiDirtyFlags::Geometry);
+                }
+            }
+            if (!input.mouseDown || input.mouseReleased) {
+                activeVirtualListScrollId_ = {};
+            }
+            wantsMouse_ = true;
+            return;
+        }
+        activeVirtualListScrollId_ = {};
+    }
+
+    if (activeSplitViewId_.IsValid()) {
+        if (UiNode* svNode{GetNode(activeSplitViewId_)}; svNode && svNode->kind == UiNodeKind::SplitView) {
+            auto& sv{std::get<SplitViewData>(svNode->payload)};
+            if (input.mouseDown) {
+                const float span{sv.horizontal ? std::max(4.0f, svNode->rect.w - sv.splitterThickness)
+                                               : std::max(4.0f, svNode->rect.h - sv.splitterThickness)};
+                const float coord{sv.horizontal ? (input.mouseX - svNode->rect.x) : (input.mouseY - svNode->rect.y)};
+                const float minR{std::min(0.45f, sv.minPaneSize / span)};
+                const float nextRatio{std::clamp(coord / span, minR, 1.0f - minR)};
+                if (std::abs(nextRatio - sv.ratio) > 0.002f) {
+                    sv.ratio = nextRatio;
+                    MarkDirty(activeSplitViewId_, UiDirtyFlags::Layout | UiDirtyFlags::Geometry);
+                }
+            } else {
+                activeSplitViewId_ = {};
+            }
+            desiredCursor_ = UiCursor::Hand;
+            wantsMouse_ = true;
+            return;
+        }
+        activeSplitViewId_ = {};
+    }
+
+    if (dragDrop_.active) {
+        dragDrop_.currentPos = {input.mouseX, input.mouseY};
+        if (input.mouseDown) {
+            if (!dragDrop_.thresholdCrossed && glm::length(dragDrop_.currentPos - dragDrop_.startPos) >= 6.0f) {
+                dragDrop_.thresholdCrossed = true;
+                if (const UiNode* src{GetNode(dragDrop_.sourceId)}) {
+                    dragDrop_.payload = src->onDragBegin ? src->onDragBegin() : src->tag;
+                }
+            }
+            if (dragDrop_.thresholdCrossed) {
+                desiredCursor_ = UiCursor::Hand;
+                geometryDirty_ = true;
+            }
+            wantsMouse_ = true;
+            return;
+        }
+
+        if (dragDrop_.thresholdCrossed) {
+            const UiRect fullVpDrag{0.0f, 0.0f, static_cast<float>(viewportWidth_),
+                                    static_cast<float>(viewportHeight_)};
+            for (auto it{topLevelRoots_.rbegin()}; it != topLevelRoots_.rend(); ++it) {
+                const UiId dropHit{HitTestNode(*it, input.mouseX, input.mouseY, fullVpDrag, false)};
+                UiId cur{dropHit};
+                while (cur.IsValid()) {
+                    const UiNode* dn{GetNode(cur)};
+                    if (!dn) {
+                        break;
+                    }
+                    if (dn->onDrop) {
+                        if (dn->onDrop(dragDrop_.dragType, dragDrop_.payload)) {
+                            geometryDirty_ = true;
+                        }
+                        break;
+                    }
+                    cur = dn->parent;
+                }
+                if (dropHit.IsValid()) {
+                    break;
+                }
+            }
+            geometryDirty_ = true;
+        }
+        dragDrop_ = {};
+    }
+
     if (ProcessToastInput(input)) {
         wantsMouse_ = true;
         return;
@@ -461,7 +552,27 @@ void UiContext::ProcessInput(const UiInputState& input) {
     // Normal reverse-Z tree hit test
     const UiRect fullVp{0.0f, 0.0f, static_cast<float>(viewportWidth_), static_cast<float>(viewportHeight_)};
     UiId topModalDialogId{};
-    for (auto it{topLevelRoots_.rbegin()}; it != topLevelRoots_.rend(); ++it) {
+    std::vector<UiId> sortedRoots;
+    sortedRoots.reserve(topLevelRoots_.size());
+    bool anyRootZ{false};
+    for (const UiId rootId : topLevelRoots_) {
+        const UiNode* root{GetNode(rootId)};
+        if (root && root->visible) {
+            if (root->zIndex != 0) {
+                anyRootZ = true;
+            }
+            sortedRoots.push_back(rootId);
+        }
+    }
+    if (anyRootZ) {
+        std::stable_sort(sortedRoots.begin(), sortedRoots.end(), [&](UiId a, UiId b) {
+            const UiNode* na{GetNode(a)};
+            const UiNode* nb{GetNode(b)};
+            return (na ? na->zIndex : 0) < (nb ? nb->zIndex : 0);
+        });
+    }
+
+    for (auto it{sortedRoots.rbegin()}; it != sortedRoots.rend(); ++it) {
         const UiNode* root{GetNode(*it)};
         if (root && root->visible && root->kind == UiNodeKind::Dialog && std::get<DialogData>(root->payload).modal) {
             topModalDialogId = *it;
@@ -498,7 +609,7 @@ void UiContext::ProcessInput(const UiInputState& input) {
         return;
     }
 
-    for (auto it{topLevelRoots_.rbegin()}; it != topLevelRoots_.rend(); ++it) {
+    for (auto it{sortedRoots.rbegin()}; it != sortedRoots.rend(); ++it) {
         const UiNode* root{GetNode(*it)};
         if (!root || !root->visible) {
             continue;
@@ -547,6 +658,20 @@ void UiContext::ProcessInput(const UiInputState& input) {
             if (!n) {
                 break;
             }
+            if (n->kind == UiNodeKind::VirtualList) {
+                auto& vl{std::get<VirtualListData>(n->payload)};
+                const float totalH{static_cast<float>(vl.itemCount) * vl.rowHeight};
+                const float maxScroll{std::max(0.0f, totalH - n->rect.h)};
+                if (maxScroll > 1.0f && n->rect.Contains(input.mouseX, input.mouseY)) {
+                    const float nextOff{std::clamp(vl.scrollOffset - input.wheelDelta * (vl.rowHeight * 2.0f), 0.0f,
+                                                   maxScroll)};
+                    if (std::abs(nextOff - vl.scrollOffset) > 0.1f) {
+                        vl.scrollOffset = nextOff;
+                        MarkDirty(cur, UiDirtyFlags::Layout | UiDirtyFlags::Geometry);
+                    }
+                    break;
+                }
+            }
             if (n->kind == UiNodeKind::ScrollArea) {
                 auto& sc{std::get<ScrollData>(n->payload)};
                 const float maxScroll{std::max(0.0f, sc.contentHeight - n->rect.h)};
@@ -587,6 +712,14 @@ void UiContext::TickAnimations(float deltaTime) {
             continue;
         }
         UiNode& node{slot.node};
+        if (node.pulseTimer > 0.0f) {
+            node.pulseTimer = std::max(0.0f, node.pulseTimer - deltaTime);
+            geometryDirty_ = true;
+        }
+        if (node.shakeTimer > 0.0f) {
+            node.shakeTimer = std::max(0.0f, node.shakeTimer - deltaTime);
+            geometryDirty_ = true;
+        }
         const bool wantHover{hoverAllowed && node.hoverEffects && node.effectiveEnabled && node.hovered};
         if (AnimateScalar(node.hoverMix, wantHover ? 1.0f : 0.0f, style_.hoverTransitionSpeed, deltaTime)) {
             geometryDirty_ = true;
@@ -659,6 +792,10 @@ void UiContext::TickAnimations(float deltaTime) {
         }
     }
 
+    if (animator_.Tick(*this, deltaTime)) {
+        geometryDirty_ = true;
+    }
+
     if (HasFocusedTextInput()) {
         caretBlinkTimer_ += deltaTime;
         if (caretBlinkTimer_ >= 0.5f) {
@@ -690,7 +827,16 @@ void UiContext::TickAnimations(float deltaTime) {
 
     if (loadingState_.active) {
         if (!loadingState_.isError && !loadingState_.fadingOut) {
+            const float prevElapsed{loadingState_.elapsedSec};
             loadingState_.elapsedSec += deltaTime;
+            if (prevElapsed < loadingState_.delayShowSec && loadingState_.elapsedSec >= loadingState_.delayShowSec) {
+                geometryDirty_ = true;
+            }
+            if (loadingState_.hideRequested &&
+                loadingState_.elapsedSec >= loadingState_.delayShowSec + loadingState_.minVisibleSec) {
+                loadingState_.fadingOut = true;
+                loadingState_.hideRequested = false;
+            }
         }
         if (loadingState_.fraction < 0.0f) {
             geometryDirty_ = true;
@@ -813,7 +959,7 @@ bool UiContext::HasFocusedTextInput() const noexcept {
 }
 
 bool UiContext::WantsKeyboard() const noexcept {
-    return HasOpenModal() || HasFocusedTextInput();
+    return HasOpenModal() || HasFocusedTextInput() || activeKeybindId_.IsValid();
 }
 
 void UiContext::ApplySliderValue(UiId id, SliderData& sl, float nextVal) {

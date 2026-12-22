@@ -5,12 +5,14 @@
 #ifndef BGL_UI_UITYPES_HPP
 #define BGL_UI_UITYPES_HPP
 
+#include "rhi/Handles.hpp"
 #include "ui/font/UiTextShaper.hpp"
 #include <algorithm>
 #include <compare>
 #include <cstdint>
 #include <functional>
 #include <glm/glm.hpp>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -32,6 +34,7 @@ struct TextStyle {
     float lineHeightScale{1.0f};
     float letterSpacing{0.0f};
     bool richText{false};
+    bool tabularDigits{false};
     glm::vec4 outlineColor{0.0f};
     float outlineWidth{0.0f};
 };
@@ -66,7 +69,8 @@ struct UiVertex {
     glm::vec4 color{1.0f};
     glm::vec4 sdfRect{0.0f};  ///< (halfW, halfH, cornerRadius, borderOrBlur) or HSV params
     glm::vec4 auxColor{0.0f}; ///< Border RGBA, glass tint, or gradient endpoint RGBA
-    float isSdf{0.0f};        ///< 0=solid/grad, 1=SDF glyph, 2=SDF box, 3=shadow, 4=frosted glass, 5=HSV
+    float isSdf{0.0f}; ///< 0=solid/grad, 1=SDF glyph, 2=SDF box, 3=shadow, 4=frosted glass, 5=HSV, 6=icon, 7=circle
+    float extra{0.0f}; ///< Optional per-vertex parameter (e.g. horizontal skewX tan(angle) for Mode 0/2)
 };
 
 /**
@@ -106,6 +110,72 @@ enum class Align : uint8_t {
     Stretch = 3,
 };
 
+enum class FocusDirection : uint8_t {
+    Up = 0,
+    Down = 1,
+    Left = 2,
+    Right = 3,
+};
+
+enum class JustifyContent : uint8_t {
+    Start = 0,
+    Center = 1,
+    End = 2,
+    SpaceBetween = 3,
+    SpaceAround = 4,
+};
+
+enum class UiSizeUnit : uint8_t {
+    Auto = 0,
+    Px = 1,
+    Percent = 2,
+    Flex = 3,
+};
+
+/**
+ * @struct UiSizeSpec
+ * @brief Declarative size specification supporting Auto, fixed pixels, percentage, and flex weight.
+ */
+struct UiSizeSpec {
+    UiSizeUnit unit{UiSizeUnit::Auto};
+    float value{0.0f};
+
+    [[nodiscard]] static constexpr UiSizeSpec Auto() noexcept { return {}; }
+    [[nodiscard]] static constexpr UiSizeSpec Px(float px) noexcept { return {UiSizeUnit::Px, px}; }
+    [[nodiscard]] static constexpr UiSizeSpec Percent(float pct) noexcept { return {UiSizeUnit::Percent, pct}; }
+    [[nodiscard]] static constexpr UiSizeSpec Flex(float weight = 1.0f) noexcept { return {UiSizeUnit::Flex, weight}; }
+};
+
+/**
+ * @struct UiEdges
+ * @brief Margin, padding, or safe-area insets in logical pixels.
+ */
+struct UiEdges {
+    float left{0.0f};
+    float top{0.0f};
+    float right{0.0f};
+    float bottom{0.0f};
+
+    [[nodiscard]] static constexpr UiEdges Uniform(float v) noexcept { return {v, v, v, v}; }
+    [[nodiscard]] static constexpr UiEdges HV(float h, float v) noexcept { return {h, v, h, v}; }
+};
+
+/**
+ * @struct UiTransform2D
+ * @brief Per-node post-layout 2D transform around normalized widget pivot.
+ */
+struct UiTransform2D {
+    glm::vec2 translate{0.0f};
+    glm::vec2 scale{1.0f};
+    float rotationRad{0.0f};
+    glm::vec2 pivot{0.5f, 0.5f};
+
+    [[nodiscard]] bool IsIdentity() const noexcept {
+        return translate.x == 0.0f && translate.y == 0.0f && scale.x == 1.0f && scale.y == 1.0f &&
+               rotationRad == 0.0f;
+    }
+};
+
 enum class ToggleStyle : uint8_t {
     PillSwitch = 0,
     CheckBox = 1,
@@ -136,6 +206,7 @@ struct WidgetStyle {
     std::optional<bool> hoverEffects{};
     std::optional<float> minWidth{};
     std::optional<float> minHeight{};
+    std::optional<float> skewX{};
 };
 
 /**
@@ -165,6 +236,7 @@ struct WidgetStyle {
     apply(dst.hoverEffects, patch.hoverEffects);
     apply(dst.minWidth, patch.minWidth);
     apply(dst.minHeight, patch.minHeight);
+    apply(dst.skewX, patch.skewX);
     return changed;
 }
 
@@ -191,6 +263,12 @@ struct UiInputState {
     bool deletePressed{false};
     bool leftPressed{false};
     bool rightPressed{false};
+    bool navUpPressed{false};
+    bool navDownPressed{false};
+    bool navLeftPressed{false};
+    bool navRightPressed{false};
+    bool navConfirmPressed{false};
+    bool navCancelPressed{false};
     bool homePressed{false};
     bool endPressed{false};
     bool copyPressed{false};
@@ -198,6 +276,7 @@ struct UiInputState {
     bool selectAllPressed{false};
     std::string textInputUtf8{};
     std::string pasteTextUtf8{};
+    std::string capturedKeyName{};
 
     /** @brief Resets all transient per-frame edge flags and text buffers at the start of a frame. */
     void BeginFrame() noexcept {
@@ -215,6 +294,12 @@ struct UiInputState {
         deletePressed = false;
         leftPressed = false;
         rightPressed = false;
+        navUpPressed = false;
+        navDownPressed = false;
+        navLeftPressed = false;
+        navRightPressed = false;
+        navConfirmPressed = false;
+        navCancelPressed = false;
         homePressed = false;
         endPressed = false;
         copyPressed = false;
@@ -222,6 +307,7 @@ struct UiInputState {
         selectAllPressed = false;
         textInputUtf8.clear();
         pasteTextUtf8.clear();
+        capturedKeyName.clear();
     }
 };
 
@@ -278,6 +364,7 @@ struct UiStyle {
     float rowHeight{24.0f};
     float headerHeight{28.0f};
     float textScale{0.625f};
+    float uiScale{1.0f};
     float cornerRadius{6.0f};
     float widgetRadius{4.0f};
     float shadowBlur{14.0f};
@@ -288,6 +375,7 @@ struct UiStyle {
     float hoverBorderGlow{0.35f};
     float hoverLiftPx{0.0f};
     float tooltipDelaySec{0.35f};
+    UiEdges safeAreaInsets{};
 };
 
 /**
@@ -372,6 +460,9 @@ struct ContainerDesc {
     float itemWidth{0.0f};
     Align align{Align::Start};
     bool wrap{false};
+    bool flex{false};
+    JustifyContent justify{JustifyContent::Start};
+    Align alignItems{Align::Stretch};
     bool showBackground{false};
     bool showBorder{false};
     bool hoverable{false};
@@ -418,6 +509,93 @@ struct ImageDesc {
     glm::vec2 size{24.0f, 24.0f};
     glm::vec4 tint{1.0f, 1.0f, 1.0f, 1.0f};
     std::string tooltip{};
+    bool visible{true};
+};
+
+enum class CanvasCmdKind : uint8_t {
+    Line = 0,
+    Rect = 1,
+    RoundedRect = 2,
+    Circle = 3,
+};
+
+/**
+ * @struct CanvasCommand
+ * @brief Retained or dynamic 2D vector draw primitive relative to the Canvas widget's top-left origin.
+ */
+struct CanvasCommand {
+    CanvasCmdKind kind{CanvasCmdKind::Line};
+    glm::vec2 p0{0.0f};
+    glm::vec2 p1{0.0f};
+    float radius{4.0f};
+    float thickness{1.5f};
+    glm::vec4 color{1.0f};
+    glm::vec4 auxColor{0.0f};
+    bool filled{true};
+};
+
+struct CanvasDesc {
+    float width{0.0f};
+    float height{120.0f};
+    bool showBackground{true};
+    glm::vec4 backgroundColor{0.0f};
+    glm::vec4 borderColor{0.0f};
+    std::function<void(std::vector<CanvasCommand>&, const UiRect&)> onPaint{};
+    std::string tooltip{};
+    bool visible{true};
+};
+
+struct NineSliceDesc {
+    glm::vec2 size{120.0f, 48.0f};
+    glm::vec4 uvRect{0.0f, 0.0f, 1.0f, 1.0f};
+    UiEdges borderPx{8.0f, 8.0f, 8.0f, 8.0f};
+    UiEdges uvBorder{0.25f, 0.25f, 0.25f, 0.25f};
+    glm::vec4 tint{1.0f, 1.0f, 1.0f, 1.0f};
+    std::string tooltip{};
+    bool visible{true};
+};
+
+struct ViewportDesc {
+    float width{0.0f};
+    float height{180.0f};
+    rhi::TextureViewHandle textureView{};
+    glm::vec4 tint{1.0f, 1.0f, 1.0f, 1.0f};
+    glm::vec4 borderColor{0.0f};
+    float cornerRadius{4.0f};
+    bool flipY{false};
+    std::function<void(const UiRect&)> onClick{};
+    std::string tooltip{};
+    bool visible{true};
+};
+
+struct VirtualListDesc {
+    size_t itemCount{0};
+    float rowHeight{24.0f};
+    float maxHeight{200.0f};
+    size_t selectedIndex{std::numeric_limits<size_t>::max()};
+    std::function<std::string(size_t index)> getLabel{};
+    std::function<void(size_t index)> onSelect{};
+    std::string tooltip{};
+    bool visible{true};
+};
+
+struct KeybindDesc {
+    std::string label{};
+    std::string bindingText{"None"};
+    std::string* bind{nullptr};
+    std::function<void(std::string_view)> onChange{};
+    std::string tooltip{};
+    bool enabled{true};
+    bool visible{true};
+};
+
+struct SplitViewDesc {
+    bool horizontal{true};
+    float ratio{0.5f};
+    float minPaneSize{48.0f};
+    float splitterThickness{6.0f};
+    float width{0.0f};
+    float height{240.0f};
     bool visible{true};
 };
 
@@ -686,6 +864,12 @@ enum class UiNodeKind : uint8_t {
     Vec3Edit,
     TreeNode,
     Image,
+    Canvas,
+    NineSlice,
+    Viewport,
+    VirtualList,
+    Keybind,
+    SplitView,
 };
 
 /**
@@ -766,6 +950,9 @@ struct ContainerData {
     float itemWidth{0.0f};
     Align align{Align::Start};
     bool wrap{false};
+    bool flex{false};
+    JustifyContent justify{JustifyContent::Start};
+    Align alignItems{Align::Stretch};
     bool showBackground{false};
     bool showBorder{false};
     bool hoverable{false};
@@ -1034,6 +1221,72 @@ struct TreeNodeData {
     UiRect chevronRect{};
 };
 
+struct CanvasData {
+    float width{0.0f};
+    float height{120.0f};
+    bool showBackground{true};
+    glm::vec4 backgroundColor{0.0f};
+    glm::vec4 borderColor{0.0f};
+    std::vector<CanvasCommand> commands{};
+    std::function<void(std::vector<CanvasCommand>&, const UiRect&)> onPaint{};
+};
+
+struct NineSliceData {
+    glm::vec2 size{120.0f, 48.0f};
+    glm::vec4 uvRect{0.0f, 0.0f, 1.0f, 1.0f};
+    UiEdges borderPx{8.0f, 8.0f, 8.0f, 8.0f};
+    UiEdges uvBorder{0.25f, 0.25f, 0.25f, 0.25f};
+    glm::vec4 tint{1.0f, 1.0f, 1.0f, 1.0f};
+};
+
+struct ViewportData {
+    float width{0.0f};
+    float height{180.0f};
+    rhi::TextureViewHandle textureView{};
+    glm::vec4 tint{1.0f, 1.0f, 1.0f, 1.0f};
+    glm::vec4 borderColor{0.0f};
+    float cornerRadius{4.0f};
+    bool flipY{false};
+    std::function<void(const UiRect&)> onClick{};
+};
+
+struct VirtualListData {
+    size_t itemCount{0};
+    float rowHeight{24.0f};
+    float maxHeight{200.0f};
+    float scrollOffset{0.0f};
+    size_t selectedIndex{std::numeric_limits<size_t>::max()};
+    int hoveredRow{-1};
+    std::function<std::string(size_t index)> getLabel{};
+    std::function<void(size_t index)> onSelect{};
+    std::vector<CachedText> visibleRowCaches{};
+    size_t firstVisibleRow{0};
+    UiRect trackRect{};
+    UiRect thumbRect{};
+};
+
+struct KeybindData {
+    std::string label{};
+    CachedText labelCache{};
+    std::string bindingText{"None"};
+    CachedText valueCache{};
+    std::string* bind{nullptr};
+    std::function<void(std::string_view)> onChange{};
+    bool capturing{false};
+    UiRect buttonRect{};
+};
+
+struct SplitViewData {
+    bool horizontal{true};
+    float ratio{0.5f};
+    float minPaneSize{48.0f};
+    float splitterThickness{6.0f};
+    float width{0.0f};
+    float height{240.0f};
+    UiRect dividerRect{};
+    bool dividerHovered{false};
+};
+
 struct ContextMenuState {
     bool open{false};
     float x{0.0f};
@@ -1049,7 +1302,8 @@ using NodePayload =
     std::variant<WindowData, PanelData, SectionData, ContainerData, GroupData, ScrollData, LabelData, SeparatorData,
                  ButtonData, CheckboxData, ToggleData, OptionData, OptionGroupData, SliderData, DropdownData,
                  ColorPickerData, ProgressData, SparklineData, BadgeData, LoadingBannerData, DialogData, TabBarData,
-                 TabPageData, TextInputData, Vec3EditData, TreeNodeData, ImageData>;
+                 TabPageData, TextInputData, Vec3EditData, TreeNodeData, ImageData, CanvasData, NineSliceData,
+                 ViewportData, VirtualListData, KeybindData, SplitViewData>;
 
 /**
  * @struct UiNode
@@ -1074,11 +1328,28 @@ struct UiNode {
     uint32_t effectiveFontSlot{0};
     std::string tooltip{};
     std::string tag{};
+    std::string styleClass{};
+    UiSizeSpec widthSpec{UiSizeSpec::Auto()};
+    UiSizeSpec heightSpec{UiSizeSpec::Auto()};
+    UiEdges margin{};
+    UiTransform2D transform{};
+    int32_t zIndex{0};
+    float flexGrow{0.0f};
+    bool draggable{false};
+    std::string dragType{};
+    std::function<std::string()> onDragBegin{};
+    std::function<bool(std::string_view dragType, std::string_view payload)> onDrop{};
     WidgetStyle styleOverride{};
     bool hasStyleOverride{false};
     std::function<void()> syncCallback{};
     float hoverMix{0.0f};
     bool hovered{false};
+    float pulseTimer{0.0f};
+    float pulseDuration{0.0f};
+    float pulsePeak{1.0f};
+    float shakeTimer{0.0f};
+    float shakeDuration{0.0f};
+    float shakeAmplitude{0.0f};
     UiDirtyFlags dirty{UiDirtyFlags::All};
     NodePayload payload{LabelData{}};
 };

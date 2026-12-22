@@ -60,6 +60,27 @@ public:
                                    bool loop = false);
 
     /**
+     * @brief Plays a non-spatial 2D sound (e.g. UI, engine loop, music) with configurable volume and pitch.
+     */
+    core::Result<void> PlaySound2D(std::string_view soundId, std::string_view filePath, bool loop = false,
+                                   float volume = 1.0f, float pitch = 1.0f);
+
+    /**
+     * @brief Updates the playback pitch of an active sound emitter (clamped to [0.1, 4.0]).
+     */
+    void SetPitch(std::string_view soundId, float pitch);
+
+    /**
+     * @brief Updates the linear volume of an active sound emitter (clamped to [0.0, 4.0]).
+     */
+    void SetVolume(std::string_view soundId, float volume);
+
+    /**
+     * @brief Returns true if the identified sound is currently active and playing.
+     */
+    [[nodiscard]] bool IsPlaying(std::string_view soundId) const;
+
+    /**
      * @brief Updates the world-space position of an active 3D sound emitter.
      * @param soundId Identifier string of the active sound emitter.
      * @param position New 3D coordinates of the sound emitter.
@@ -81,6 +102,9 @@ private:
             return std::hash<std::string_view>{}(sv);
         }
     };
+
+    core::Result<void> PlaySoundInternal(std::string_view soundId, std::string_view filePath,
+                                         const glm::vec3* position3D, bool loop, float volume, float pitch);
 
     bool initialized_{false};
 #if defined(BGL_ENABLE_AUDIO) && !defined(BGL_PLATFORM_WASM)

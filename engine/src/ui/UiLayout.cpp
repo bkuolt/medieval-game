@@ -57,6 +57,9 @@ void ShiftRect(UiRect& r, float dx, float dy) noexcept {
     if (s.richText) {
         flags |= (1u << 3u);
     }
+    if (s.tabularDigits) {
+        flags ^= (1u << 11u);
+    }
     flags ^= (s.maxLines & 0xFFu) << 4u;
     flags ^= (std::bit_cast<uint32_t>(s.letterSpacing) & 0xFFu) << 12u;
     flags ^= (std::bit_cast<uint32_t>(s.lineHeightScale) & 0xFFFu) << 20u;
@@ -164,7 +167,7 @@ void UiContext::EnsureShapedText(CachedText& cache, std::string_view text, uint3
     ++shaperCacheMisses_;
     const bool useStyled{style.wordWrap || style.maxLines > 0 || style.align != TextAlign::Left ||
                          std::abs(style.lineHeightScale - 1.0f) > 1e-4f || std::abs(style.letterSpacing) > 1e-4f ||
-                         style.richText};
+                         style.richText || style.tabularDigits};
     cache.ellipsized =
         (!style.wordWrap && maxWidth > 0.0f) ? EllipsizeText(text, maxWidth, fontSlot, scale) : std::string{text};
 
@@ -190,6 +193,7 @@ void UiContext::EnsureShapedText(CachedText& cache, std::string_view text, uint3
                                                   .lineHeightScale = style.lineHeightScale,
                                                   .letterSpacing = style.letterSpacing,
                                                   .richText = style.richText,
+                                                  .tabularDigits = style.tabularDigits,
                                               },
                                               boldAtlas, italicAtlas);
         } else {
@@ -227,34 +231,38 @@ UiRect UiContext::ComputeAnchorRect(Anchor anchor, float x, float y, float w, fl
     const float vpW{static_cast<float>(viewportWidth_)};
     const float vpH{static_cast<float>(viewportHeight_)};
     constexpr float kMargin{16.0f};
+    const float minL{kMargin + style_.safeAreaInsets.left};
+    const float minT{kMargin + style_.safeAreaInsets.top};
+    const float minR{kMargin + style_.safeAreaInsets.right};
+    const float minB{kMargin + style_.safeAreaInsets.bottom};
 
     float rx{x};
     float ry{y};
     switch (anchor) {
     case Anchor::TopLeft:
-        rx = kMargin;
-        ry = kMargin;
+        rx = minL;
+        ry = minT;
         break;
     case Anchor::TopRight:
-        rx = std::max(kMargin, vpW - w - kMargin);
-        ry = kMargin;
+        rx = std::max(minL, vpW - w - minR);
+        ry = minT;
         break;
     case Anchor::BottomLeft:
-        rx = kMargin;
-        ry = std::max(kMargin, vpH - h - kMargin);
+        rx = minL;
+        ry = std::max(minT, vpH - h - minB);
         break;
     case Anchor::BottomRight:
-        rx = std::max(kMargin, vpW - w - kMargin);
-        ry = std::max(kMargin, vpH - h - kMargin);
+        rx = std::max(minL, vpW - w - minR);
+        ry = std::max(minT, vpH - h - minB);
         break;
     case Anchor::Center:
-        rx = std::max(0.0f, (vpW - w) * 0.5f);
-        ry = std::max(0.0f, (vpH - h) * 0.5f);
+        rx = std::max(minL, (vpW + style_.safeAreaInsets.left - style_.safeAreaInsets.right - w) * 0.5f);
+        ry = std::max(minT, (vpH + style_.safeAreaInsets.top - style_.safeAreaInsets.bottom - h) * 0.5f);
         break;
     case Anchor::Custom:
     default:
         if (x < 0.0f) {
-            rx = std::max(kMargin, vpW - w - kMargin);
+            rx = std::max(minL, vpW - w - minR);
         }
         break;
     }
@@ -328,6 +336,13 @@ void UiContext::ShiftSubtree(UiId subId, float dx, float dy) noexcept {
         ShiftRect(sc->effectiveClip, dx, dy);
         sc->effectiveClip = UiRect::Intersect(sc->effectiveClip, UiRect{0.0f, 0.0f, static_cast<float>(viewportWidth_),
                                                                         static_cast<float>(viewportHeight_)});
+    } else if (auto* vl = std::get_if<VirtualListData>(&n->payload)) {
+        ShiftRect(vl->trackRect, dx, dy);
+        ShiftRect(vl->thumbRect, dx, dy);
+    } else if (auto* kb = std::get_if<KeybindData>(&n->payload)) {
+        ShiftRect(kb->buttonRect, dx, dy);
+    } else if (auto* sv = std::get_if<SplitViewData>(&n->payload)) {
+        ShiftRect(sv->dividerRect, dx, dy);
     }
     UiId ch{n->firstChild};
     while (ch.IsValid()) {
@@ -500,13 +515,32 @@ float UiContext::LayoutVerticalChildren(UiId parentId, float startX, float start
     while (childId.IsValid()) {
         UiId nextId{};
         bool isVisible{false};
+        UiEdges margin{};
+        UiSizeSpec wSpec{};
+        UiSizeSpec hSpec{};
         if (const UiNode* c{GetNode(childId)}) {
             nextId = c->nextSibling;
             isVisible = c->visible;
+            margin = c->margin;
+            wSpec = c->widthSpec;
+            hSpec = c->heightSpec;
         }
         if (isVisible) {
-            const float h{MeasureAndPlaceChild(childId, startX, curY, availWidth, parentFontSlot, parentEnabled)};
-            curY += h + spacing;
+            curY += margin.top;
+            float childAvailW{std::max(8.0f, availWidth - margin.left - margin.right)};
+            if (wSpec.unit == UiSizeUnit::Px && wSpec.value > 0.0f) {
+                childAvailW = std::min(childAvailW, wSpec.value);
+            } else if (wSpec.unit == UiSizeUnit::Percent && wSpec.value > 0.0f) {
+                childAvailW = std::max(8.0f, availWidth * (wSpec.value * 0.01f) - margin.left - margin.right);
+            }
+            float h{MeasureAndPlaceChild(childId, startX + margin.left, curY, childAvailW, parentFontSlot, parentEnabled)};
+            if (hSpec.unit == UiSizeUnit::Px && hSpec.value > 0.0f) {
+                if (UiNode * placed{GetNode(childId)}) {
+                    placed->rect.h = hSpec.value;
+                }
+                h = hSpec.value;
+            }
+            curY += h + margin.bottom + spacing;
             anyVisible = true;
         }
         childId = nextId;
@@ -515,7 +549,208 @@ float UiContext::LayoutVerticalChildren(UiId parentId, float startX, float start
 }
 
 float UiContext::LayoutContainerChildren(UiNode& container, float innerX, float innerY, float innerW) {
-    const auto& c{std::get<ContainerData>(container.payload)};
+    const auto c{std::get<ContainerData>(container.payload)};
+    if (c.flex) {
+        std::vector<UiId> items;
+        for (UiId ch{container.firstChild}; ch.IsValid();) {
+            const UiNode* cn{GetNode(ch)};
+            if (cn && cn->visible) {
+                items.push_back(ch);
+            }
+            ch = cn ? cn->nextSibling : UiId{};
+        }
+        if (items.empty()) {
+            return 0.0f;
+        }
+
+        if (c.horizontal) {
+            const float totalGap{c.spacing * static_cast<float>(items.size() - 1u)};
+            std::vector<float> itemW(items.size(), 0.0f);
+            std::vector<float> weights(items.size(), 0.0f);
+            float fixedSum{0.0f};
+            float weightSum{0.0f};
+            size_t autoCount{0u};
+
+            for (size_t i{0}; i < items.size(); ++i) {
+                const UiNode* cn{GetNode(items[i])};
+                const UiEdges m{cn->margin};
+                float wWeight{cn->flexGrow};
+                if (cn->widthSpec.unit == UiSizeUnit::Flex) {
+                    wWeight = (cn->widthSpec.value > 0.0f) ? cn->widthSpec.value : 1.0f;
+                }
+                if (wWeight > 0.0f) {
+                    weights[i] = wWeight;
+                    weightSum += wWeight;
+                    fixedSum += m.left + m.right;
+                } else if (cn->widthSpec.unit == UiSizeUnit::Px && cn->widthSpec.value > 0.0f) {
+                    itemW[i] = cn->widthSpec.value;
+                    fixedSum += itemW[i] + m.left + m.right;
+                } else if (cn->widthSpec.unit == UiSizeUnit::Percent && cn->widthSpec.value > 0.0f) {
+                    itemW[i] = innerW * (cn->widthSpec.value * 0.01f);
+                    fixedSum += itemW[i] + m.left + m.right;
+                } else if (c.itemWidth > 0.0f) {
+                    itemW[i] = c.itemWidth;
+                    fixedSum += itemW[i] + m.left + m.right;
+                } else {
+                    ++autoCount;
+                    fixedSum += m.left + m.right;
+                }
+            }
+
+            const float remaining{std::max(0.0f, innerW - totalGap - fixedSum)};
+            if (autoCount > 0u) {
+                const float share{(weightSum > 0.0f) ? std::max(40.0f, remaining / static_cast<float>(autoCount + 1u))
+                                                     : (remaining / static_cast<float>(autoCount))};
+                float autoUsed{0.0f};
+                for (size_t i{0}; i < items.size(); ++i) {
+                    const UiNode* cn{GetNode(items[i])};
+                    if (weights[i] <= 0.0f && itemW[i] <= 0.0f) {
+                        if (cn->kind == UiNodeKind::Label) {
+                            const auto& l{std::get<LabelData>(cn->payload)};
+                            itemW[i] = std::min(share, MeasureTextWidth(SplitDisplayLabel(l.text),
+                                                                        cn->hasExplicitFont ? cn->fontSlot
+                                                                                            : container.effectiveFontSlot,
+                                                                        style_.textScale) +
+                                                           6.0f);
+                        } else if (cn->kind == UiNodeKind::Button) {
+                            const auto& b{std::get<ButtonData>(cn->payload)};
+                            itemW[i] = std::min(share, MeasureTextWidth(SplitDisplayLabel(b.label),
+                                                                        cn->hasExplicitFont ? cn->fontSlot
+                                                                                            : container.effectiveFontSlot,
+                                                                        style_.textScale) +
+                                                           22.0f);
+                        } else {
+                            itemW[i] = share;
+                        }
+                        autoUsed += itemW[i];
+                    }
+                }
+                const float flexPool{std::max(0.0f, remaining - autoUsed)};
+                if (weightSum > 0.0f) {
+                    for (size_t i{0}; i < items.size(); ++i) {
+                        if (weights[i] > 0.0f) {
+                            itemW[i] = flexPool * (weights[i] / weightSum);
+                        }
+                    }
+                }
+            } else if (weightSum > 0.0f) {
+                for (size_t i{0}; i < items.size(); ++i) {
+                    if (weights[i] > 0.0f) {
+                        itemW[i] = remaining * (weights[i] / weightSum);
+                    }
+                }
+            }
+
+            float usedMain{totalGap};
+            for (size_t i{0}; i < items.size(); ++i) {
+                const UiEdges m{GetNode(items[i])->margin};
+                usedMain += itemW[i] + m.left + m.right;
+            }
+            const float freeMain{std::max(0.0f, innerW - usedMain)};
+            float extraOffset{0.0f};
+            float extraStep{0.0f};
+            if (c.justify == JustifyContent::Center) {
+                extraOffset = freeMain * 0.5f;
+            } else if (c.justify == JustifyContent::End) {
+                extraOffset = freeMain;
+            } else if (c.justify == JustifyContent::SpaceBetween && items.size() > 1u) {
+                extraStep = freeMain / static_cast<float>(items.size() - 1u);
+            } else if (c.justify == JustifyContent::SpaceAround) {
+                extraStep = freeMain / static_cast<float>(items.size());
+                extraOffset = extraStep * 0.5f;
+            }
+
+            float curX{innerX + extraOffset};
+            float rowMaxH{0.0f};
+            std::vector<float> itemH(items.size(), 0.0f);
+            for (size_t i{0}; i < items.size(); ++i) {
+                const UiEdges m{GetNode(items[i])->margin};
+                const float placeX{curX + m.left};
+                float h{MeasureAndPlaceChild(items[i], placeX, innerY + m.top, std::max(8.0f, itemW[i]),
+                                             container.effectiveFontSlot, container.effectiveEnabled)};
+                if (UiNode * placed{GetNode(items[i])}) {
+                    if (placed->heightSpec.unit == UiSizeUnit::Px && placed->heightSpec.value > 0.0f) {
+                        placed->rect.h = placed->heightSpec.value;
+                        h = placed->heightSpec.value;
+                    }
+                }
+                itemH[i] = h + m.top + m.bottom;
+                rowMaxH = std::max(rowMaxH, itemH[i]);
+                curX += m.left + itemW[i] + m.right + c.spacing + extraStep;
+            }
+
+            const float crossSpan{std::max(rowMaxH, (c.height > 2.0f * c.padding) ? (c.height - 2.0f * c.padding) : 0.0f)};
+            for (size_t i{0}; i < items.size(); ++i) {
+                UiNode* cn{GetNode(items[i])};
+                const float spare{std::max(0.0f, crossSpan - itemH[i])};
+                if (c.alignItems == Align::Center && spare > 0.5f) {
+                    ShiftSubtree(items[i], 0.0f, spare * 0.5f);
+                } else if (c.alignItems == Align::End && spare > 0.5f) {
+                    ShiftSubtree(items[i], 0.0f, spare);
+                } else if (c.alignItems == Align::Stretch && spare > 0.5f) {
+                    cn->rect.h = std::max(cn->rect.h, crossSpan - cn->margin.top - cn->margin.bottom);
+                }
+            }
+            return rowMaxH;
+        }
+
+        // Flex column
+        const float usedH{LayoutVerticalChildren(container.id, innerX, innerY, innerW, c.spacing,
+                                                 container.effectiveFontSlot, container.effectiveEnabled)};
+        const float netH{(usedH > 0.0f) ? (usedH - c.spacing) : 0.0f};
+        const float targetH{(c.height > 2.0f * c.padding) ? (c.height - 2.0f * c.padding) : netH};
+        if (targetH > netH + 0.5f) {
+            float weightSum{0.0f};
+            for (const UiId itemId : items) {
+                const UiNode* cn{GetNode(itemId)};
+                const float w{(cn->heightSpec.unit == UiSizeUnit::Flex && cn->heightSpec.value > 0.0f)
+                                  ? cn->heightSpec.value
+                                  : cn->flexGrow};
+                weightSum += w;
+            }
+            if (weightSum > 0.0f) {
+                const float spare{targetH - netH};
+                float accumShift{0.0f};
+                for (const UiId itemId : items) {
+                    UiNode* cn{GetNode(itemId)};
+                    if (accumShift > 0.0f) {
+                        ShiftSubtree(itemId, 0.0f, accumShift);
+                    }
+                    const float w{(cn->heightSpec.unit == UiSizeUnit::Flex && cn->heightSpec.value > 0.0f)
+                                      ? cn->heightSpec.value
+                                      : cn->flexGrow};
+                    if (w > 0.0f) {
+                        const float addH{spare * (w / weightSum)};
+                        cn->rect.h += addH;
+                        accumShift += addH;
+                    }
+                }
+                return targetH;
+            }
+            const float freeMain{targetH - netH};
+            if (c.justify == JustifyContent::Center) {
+                for (const UiId itemId : items) {
+                    ShiftSubtree(itemId, 0.0f, freeMain * 0.5f);
+                }
+            } else if (c.justify == JustifyContent::End) {
+                for (const UiId itemId : items) {
+                    ShiftSubtree(itemId, 0.0f, freeMain);
+                }
+            } else if (c.justify == JustifyContent::SpaceBetween && items.size() > 1u) {
+                const float step{freeMain / static_cast<float>(items.size() - 1u)};
+                for (size_t i{1}; i < items.size(); ++i) {
+                    ShiftSubtree(items[i], 0.0f, step * static_cast<float>(i));
+                }
+            } else if (c.justify == JustifyContent::SpaceAround) {
+                const float step{freeMain / static_cast<float>(items.size())};
+                for (size_t i{0}; i < items.size(); ++i) {
+                    ShiftSubtree(items[i], 0.0f, step * (0.5f + static_cast<float>(i)));
+                }
+            }
+        }
+        return netH;
+    }
+
     if (!c.horizontal) {
         const float used{LayoutVerticalChildren(container.id, innerX, innerY, innerW, c.spacing,
                                                 container.effectiveFontSlot, container.effectiveEnabled)};
@@ -1011,6 +1246,139 @@ float UiContext::MeasureAndPlaceChild(UiId id, float x, float y, float availWidt
         node->dirty = UiDirtyFlags::None;
         return kLabelH + boxH;
     }
+    case UiNodeKind::Canvas: {
+        const auto& cv{std::get<CanvasData>(node->payload)};
+        const float w{(cv.width > 0.0f) ? std::min(availWidth, cv.width) : availWidth};
+        const float h{std::max(16.0f, cv.height)};
+        node->rect = UiRect{x, y, w, h};
+        node->dirty = UiDirtyFlags::None;
+        return h;
+    }
+    case UiNodeKind::NineSlice: {
+        const auto& ns{std::get<NineSliceData>(node->payload)};
+        const float w{std::min(availWidth, std::max(1.0f, ns.size.x))};
+        const float h{std::max(1.0f, ns.size.y)};
+        node->rect = UiRect{x, y, w, h};
+        node->dirty = UiDirtyFlags::None;
+        return h;
+    }
+    case UiNodeKind::Viewport: {
+        const auto& vp{std::get<ViewportData>(node->payload)};
+        const float w{(vp.width > 0.0f) ? std::min(availWidth, vp.width) : availWidth};
+        const float h{std::max(16.0f, vp.height)};
+        node->rect = UiRect{x, y, w, h};
+        node->dirty = UiDirtyFlags::None;
+        return h;
+    }
+    case UiNodeKind::VirtualList: {
+        auto& vl{std::get<VirtualListData>(node->payload)};
+        const float clampedH{std::max(32.0f, vl.maxHeight)};
+        const float totalH{static_cast<float>(vl.itemCount) * vl.rowHeight};
+        const float maxScroll{std::max(0.0f, totalH - clampedH)};
+        vl.scrollOffset = std::clamp(vl.scrollOffset, 0.0f, maxScroll);
+        const size_t firstRow{(vl.itemCount > 0u) ? static_cast<size_t>(vl.scrollOffset / vl.rowHeight) : 0u};
+        const size_t visCount{std::min((vl.itemCount > firstRow) ? (vl.itemCount - firstRow) : 0u,
+                                       static_cast<size_t>(std::ceil(clampedH / vl.rowHeight)) + 2u)};
+        vl.firstVisibleRow = firstRow;
+        if (vl.visibleRowCaches.size() != visCount) {
+            vl.visibleRowCaches.resize(visCount);
+        }
+        const float textMaxW{std::max(24.0f, availWidth - 24.0f)};
+        for (size_t i{0}; i < visCount; ++i) {
+            const std::string rowStr{vl.getLabel ? vl.getLabel(firstRow + i) : std::string{}};
+            EnsureShapedText(vl.visibleRowCaches[i], rowStr, effFont, textMaxW, style_.textScale);
+        }
+        vl.trackRect = UiRect{x + availWidth - 8.0f, y + 2.0f, 6.0f, std::max(12.0f, clampedH - 4.0f)};
+        if (maxScroll > 1.0f) {
+            const float visibleRatio{std::clamp(clampedH / std::max(clampedH, totalH), 0.12f, 1.0f)};
+            const float thumbH{std::max(14.0f, vl.trackRect.h * visibleRatio)};
+            const float scrollFrac{std::clamp(vl.scrollOffset / maxScroll, 0.0f, 1.0f)};
+            const float thumbY{y + 4.0f + scrollFrac * std::max(0.0f, vl.trackRect.h - 4.0f - thumbH)};
+            vl.thumbRect = UiRect{x + availWidth - 9.0f, thumbY, 8.0f, thumbH};
+        } else {
+            vl.thumbRect = UiRect{};
+        }
+        node->rect = UiRect{x, y, availWidth, clampedH};
+        node->dirty = UiDirtyFlags::None;
+        return clampedH;
+    }
+    case UiNodeKind::Keybind: {
+        auto& kb{std::get<KeybindData>(node->payload)};
+        const float btnW{std::clamp(availWidth * 0.42f, 72.0f, 160.0f)};
+        kb.buttonRect = UiRect{x + availWidth - btnW, y, btnW, style_.rowHeight};
+        EnsureShapedText(kb.labelCache, SplitDisplayLabel(kb.label), effFont,
+                         std::max(24.0f, availWidth - btnW - 8.0f), style_.textScale);
+        const std::string_view displayKey{kb.capturing ? std::string_view{"Press key..."}
+                                                       : std::string_view{kb.bindingText}};
+        EnsureShapedText(kb.valueCache, displayKey, effFont, std::max(20.0f, btnW - 12.0f),
+                         style_.textScale * 0.9f);
+        node->rect = UiRect{x, y, availWidth, style_.rowHeight};
+        node->dirty = UiDirtyFlags::None;
+        return style_.rowHeight;
+    }
+    case UiNodeKind::SplitView: {
+        auto sv{std::get<SplitViewData>(node->payload)};
+        const float w{(sv.width > 0.0f) ? std::min(availWidth, sv.width) : availWidth};
+        const float h{std::max(32.0f, sv.height)};
+        UiId firstPane{};
+        UiId secondPane{};
+        for (UiId ch{node->firstChild}; ch.IsValid();) {
+            const UiNode* cn{GetNode(ch)};
+            if (cn && cn->visible) {
+                if (!firstPane.IsValid()) {
+                    firstPane = ch;
+                } else if (!secondPane.IsValid()) {
+                    secondPane = ch;
+                    break;
+                }
+            }
+            ch = cn ? cn->nextSibling : UiId{};
+        }
+
+        const float gap{sv.splitterThickness};
+        if (sv.horizontal) {
+            const float usableW{std::max(2.0f, w - gap)};
+            const float minR{std::min(0.45f, sv.minPaneSize / usableW)};
+            const float clampedR{std::clamp(sv.ratio, minR, 1.0f - minR)};
+            const float firstW{usableW * clampedR};
+            const float secondW{std::max(2.0f, usableW - firstW)};
+            if (firstPane.IsValid()) {
+                (void)MeasureAndPlaceChild(firstPane, x, y, firstW, effFont, effEnabled);
+                if (UiNode * fn{GetNode(firstPane)}) {
+                    fn->rect.h = h;
+                }
+            }
+            if (secondPane.IsValid()) {
+                (void)MeasureAndPlaceChild(secondPane, x + firstW + gap, y, secondW, effFont, effEnabled);
+                if (UiNode * sn{GetNode(secondPane)}) {
+                    sn->rect.h = h;
+                }
+            }
+            std::get<SplitViewData>(node->payload).dividerRect = UiRect{x + firstW, y, gap, h};
+        } else {
+            const float usableH{std::max(2.0f, h - gap)};
+            const float minR{std::min(0.45f, sv.minPaneSize / usableH)};
+            const float clampedR{std::clamp(sv.ratio, minR, 1.0f - minR)};
+            const float firstH{usableH * clampedR};
+            const float secondH{std::max(2.0f, usableH - firstH)};
+            if (firstPane.IsValid()) {
+                (void)MeasureAndPlaceChild(firstPane, x, y, w, effFont, effEnabled);
+                if (UiNode * fn{GetNode(firstPane)}) {
+                    fn->rect.h = firstH;
+                }
+            }
+            if (secondPane.IsValid()) {
+                (void)MeasureAndPlaceChild(secondPane, x, y + firstH + gap, w, effFont, effEnabled);
+                if (UiNode * sn{GetNode(secondPane)}) {
+                    sn->rect.h = secondH;
+                }
+            }
+            std::get<SplitViewData>(node->payload).dividerRect = UiRect{x, y + firstH, w, gap};
+        }
+        node->rect = UiRect{x, y, w, h};
+        node->dirty = UiDirtyFlags::None;
+        return h;
+    }
     default:
         node->rect = UiRect{x, y, availWidth, 0.0f};
         node->dirty = UiDirtyFlags::None;
@@ -1094,6 +1462,13 @@ void UiContext::EnsureNodeTextCaches(UiNode& node, float maxTextWidth) {
         EnsureShapedText(lb->titleCache, lb->title, node.effectiveFontSlot, node.rect.w - 76.0f, style_.textScale);
         EnsureShapedText(lb->detailCache, lb->detailText, node.effectiveFontSlot, node.rect.w - 28.0f,
                          style_.textScale * 0.84f);
+    } else if (auto* kb = std::get_if<KeybindData>(&node.payload)) {
+        EnsureShapedText(kb->labelCache, SplitDisplayLabel(kb->label), node.effectiveFontSlot,
+                         std::max(24.0f, node.rect.w - kb->buttonRect.w - 8.0f), style_.textScale);
+        const std::string_view displayKey{kb->capturing ? std::string_view{"Press key..."}
+                                                        : std::string_view{kb->bindingText}};
+        EnsureShapedText(kb->valueCache, displayKey, node.effectiveFontSlot, std::max(20.0f, kb->buttonRect.w - 12.0f),
+                         style_.textScale * 0.9f);
     }
 }
 

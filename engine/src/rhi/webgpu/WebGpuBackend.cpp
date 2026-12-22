@@ -156,7 +156,7 @@ core::Result<void> WebGpuBackend::Initialize(const DeviceConfig& config) {
     };
 #if defined(BGL_PLATFORM_NATIVE)
     wgpuInstanceRequestAdapter(instance_.Get(), &adapterOpts, adapterCb);
-    for (int i{0}; !adapterReq.done.load(std::memory_order_acquire) && i < 1000; ++i) {
+    for (int i{0}; !adapterReq.done.load(std::memory_order_acquire) && i < 50000; ++i) {
         wgpuInstanceProcessEvents(instance_.Get());
         if (!adapterReq.done.load(std::memory_order_acquire)) {
             std::this_thread::sleep_for(std::chrono::microseconds(100));
@@ -305,11 +305,13 @@ core::Result<void> WebGpuBackend::Initialize(const DeviceConfig& config) {
     devDesc.requiredFeatures = requestedFeatures.empty() ? nullptr : requestedFeatures.data();
     devDesc.requiredLimits = &requiredLimits;
     devDesc.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowProcessEvents;
-    devDesc.deviceLostCallbackInfo.userdata1 = health_.get();
+    auto* lostHealthPtr = new std::shared_ptr<BackendHealth>(health_);
+    devDesc.deviceLostCallbackInfo.userdata1 = lostHealthPtr;
     devDesc.deviceLostCallbackInfo.callback = [](WGPUDevice const*, WGPUDeviceLostReason reason, WGPUStringView msg,
                                                  void* ud1, void*) {
-        if (reason != WGPUDeviceLostReason_Destroyed && ud1 != nullptr) {
-            static_cast<BackendHealth*>(ud1)->deviceLost.store(true, std::memory_order_release);
+        std::unique_ptr<std::shared_ptr<BackendHealth>> holder{static_cast<std::shared_ptr<BackendHealth>*>(ud1)};
+        if (reason != WGPUDeviceLostReason_Destroyed && holder && *holder) {
+            (*holder)->deviceLost.store(true, std::memory_order_release);
         }
         BGL_LOG_ERROR("WebGPU device lost (reason={}): {}", static_cast<int>(reason), FromWgpuStr(msg, "none"));
     };
@@ -345,7 +347,7 @@ core::Result<void> WebGpuBackend::Initialize(const DeviceConfig& config) {
     };
 #if defined(BGL_PLATFORM_NATIVE)
     wgpuAdapterRequestDevice(adapter_.Get(), &devDesc, devCb);
-    for (int i{0}; !devReq.done.load(std::memory_order_acquire) && i < 1000; ++i) {
+    for (int i{0}; !devReq.done.load(std::memory_order_acquire) && i < 50000; ++i) {
         wgpuInstanceProcessEvents(instance_.Get());
         if (!devReq.done.load(std::memory_order_acquire)) {
             std::this_thread::sleep_for(std::chrono::microseconds(100));

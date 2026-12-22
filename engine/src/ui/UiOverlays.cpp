@@ -181,6 +181,9 @@ void UiContext::EmitLoadingBannerNode(const UiNode& node) {
 }
 
 void UiContext::EmitLoadingScreenOverlay() {
+    if (!loadingState_.isError && loadingState_.elapsedSec < loadingState_.delayShowSec) {
+        return;
+    }
     const float vpW{static_cast<float>(viewportWidth_)};
     const float vpH{static_cast<float>(viewportHeight_)};
     const float a{std::clamp(loadingState_.alpha, 0.0f, 1.0f)};
@@ -702,6 +705,7 @@ void UiContext::ShowLoadingScreen(const LoadingScreenDesc& desc) {
     loadingState_.isError = false;
     loadingState_.autoFadeOnComplete = desc.autoFadeOnComplete;
     loadingState_.fadingOut = false;
+    loadingState_.hideRequested = false;
     loadingState_.alpha = 1.0f;
     loadingState_.elapsedSec = 0.0f;
     loadingState_.actionBtnHovered = false;
@@ -710,6 +714,7 @@ void UiContext::ShowLoadingScreen(const LoadingScreenDesc& desc) {
 }
 
 void UiContext::ShowLoadingScreen(std::string_view title, float fraction, std::string_view statusText, bool isError) {
+    const bool wasActive{loadingState_.active};
     loadingState_.active = true;
     loadingState_.mode = LoadingMode::FullscreenModal;
     loadingState_.title = std::string{title};
@@ -721,7 +726,11 @@ void UiContext::ShowLoadingScreen(std::string_view title, float fraction, std::s
     loadingState_.status = std::string{statusText};
     loadingState_.isError = isError;
     loadingState_.fadingOut = false;
+    loadingState_.hideRequested = false;
     loadingState_.alpha = 1.0f;
+    if (!wasActive) {
+        loadingState_.elapsedSec = 0.0f;
+    }
     geometryDirty_ = true;
 }
 
@@ -761,12 +770,66 @@ void UiContext::HideLoadingScreen(bool immediate) noexcept {
     if (immediate) {
         loadingState_.active = false;
         loadingState_.fadingOut = false;
+        loadingState_.hideRequested = false;
         loadingState_.onCancel = {};
         loadingState_.onRetry = {};
+    } else if (loadingState_.elapsedSec < loadingState_.delayShowSec + loadingState_.minVisibleSec) {
+        loadingState_.hideRequested = true;
     } else {
         loadingState_.fadingOut = true;
+        loadingState_.hideRequested = false;
     }
     geometryDirty_ = true;
+}
+
+void UiContext::EmitDragDropOverlay() {
+    if (!dragDrop_.active || !dragDrop_.thresholdCrossed) {
+        return;
+    }
+    const std::string label{!dragDrop_.payload.empty() ? dragDrop_.payload
+                                                       : (!dragDrop_.dragType.empty() ? dragDrop_.dragType : "Item")};
+    const float w{std::clamp(MeasureTextWidth(label, 0u, style_.textScale) + 20.0f, 72.0f, 220.0f)};
+    const UiRect ghostRect{dragDrop_.currentPos.x + 10.0f, dragDrop_.currentPos.y + 10.0f, w, 24.0f};
+    EmitPanelCard(overlayVertices_, overlayIndices_, ghostRect, style_.widgetRadius,
+                  WithAlpha(style_.popupBg, 0.92f), style_.accent, false, 1.25f);
+    EmitTextImmediate(overlayVertices_, overlayIndices_, label, ghostRect.x + 8.0f, ghostRect.y + 4.0f,
+                      style_.textPrimary, style_.textScale * 0.9f);
+}
+
+void UiContext::EmitInspectorOverlay() {
+    if (!inspectorEnabled_) {
+        return;
+    }
+    const float totalShape{static_cast<float>(shaperCacheHits_ + shaperCacheMisses_)};
+    const int hitPct{(totalShape > 0.0f)
+                         ? static_cast<int>(std::lround((static_cast<float>(shaperCacheHits_) / totalShape) * 100.0f))
+                         : 100};
+    char statsBuf[160]{};
+    std::snprintf(statsBuf, sizeof(statsBuf), "UI Inspector | Nodes:%zu Rebuilds:%llu Hit:%d%%", activeNodeCount_,
+                  static_cast<unsigned long long>(rebuildCount_), hitPct);
+    const float boxW{std::max(260.0f, MeasureTextWidth(statsBuf, 0u, style_.textScale * 0.85f) + 18.0f)};
+    const UiRect hudRect{8.0f, 8.0f, boxW, 24.0f};
+    EmitPanelCard(overlayVertices_, overlayIndices_, hudRect, 4.0f, WithAlpha(style_.popupBg, 0.90f), style_.accent,
+                  false, 1.0f);
+    EmitTextImmediate(overlayVertices_, overlayIndices_, statsBuf, hudRect.x + 8.0f, hudRect.y + 4.0f,
+                      style_.textPrimary, style_.textScale * 0.85f);
+
+    if (const UiNode* hn{GetNode(hoveredId_)}) {
+        const UiRect& hr{hn->rect};
+        EmitRoundedBox(overlayVertices_, overlayIndices_, hr.x, hr.y, hr.w, hr.h, 2.0f,
+                       glm::vec4{style_.accent.r, style_.accent.g, style_.accent.b, 0.10f}, style_.accent, 1.5f,
+                       false);
+        char nodeBuf[128]{};
+        std::snprintf(nodeBuf, sizeof(nodeBuf), "#%u [%.0f,%.0f %.0fx%.0f] %s", hn->id.index,
+                      static_cast<double>(hr.x), static_cast<double>(hr.y), static_cast<double>(hr.w),
+                      static_cast<double>(hr.h), hn->styleClass.empty() ? hn->tag.c_str() : hn->styleClass.c_str());
+        const float lblW{std::max(140.0f, MeasureTextWidth(nodeBuf, 0u, style_.textScale * 0.8f) + 14.0f)};
+        const float lblY{(hr.y >= 26.0f) ? (hr.y - 22.0f) : (hr.y + hr.h + 4.0f)};
+        EmitRoundedBox(overlayVertices_, overlayIndices_, hr.x, lblY, lblW, 20.0f, 3.0f,
+                       WithAlpha(style_.popupBg, 0.92f), style_.accent, 1.0f, false);
+        EmitTextImmediate(overlayVertices_, overlayIndices_, nodeBuf, hr.x + 6.0f, lblY + 2.0f, style_.accent,
+                          style_.textScale * 0.8f);
+    }
 }
 
 void UiContext::EmitContextMenu() {

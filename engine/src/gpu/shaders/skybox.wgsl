@@ -3,6 +3,8 @@ struct SkyboxUniforms {
     sunDir : vec4<f32>,
     cameraPos : vec4<f32>,
     params : vec4<f32>, // x = envRotation, y = blurLod, z = useEnvCubemap, w = weatherIntensity
+    zenithColor : vec4<f32>,  // xyz = zenith, w = coverageBias
+    horizonColor : vec4<f32>, // xyz = horizon, w = cloudTimeSec
 };
 
 @group(0) @binding(0) var<uniform> ubo : SkyboxUniforms;
@@ -98,8 +100,8 @@ fn fs_sky(in : VertexOutput) -> @location(0) vec4<f32> {
         // Rayleigh + Henyey-Greenstein Mie Atmospheric Scattering
         let upAmount = clamp(rawDir.y, 0.0, 1.0);
         let cosSun = dot(rotDir, sunVector);
-        let rayleighZenith = vec3<f32>(0.11, 0.32, 0.78);
-        let rayleighHorizon = mix(vec3<f32>(0.52, 0.71, 0.92), vec3<f32>(1.15, 0.48, 0.22), twilight);
+        let rayleighZenith = ubo.zenithColor.rgb;
+        let rayleighHorizon = mix(ubo.horizonColor.rgb, vec3<f32>(1.15, 0.48, 0.22), twilight);
         var rayleighCol = mix(rayleighHorizon, rayleighZenith, pow(upAmount, 0.48)) * max(dayFactor, 0.08);
 
         // Mie forward scattering solar aureole + crisp solar disc
@@ -114,8 +116,8 @@ fn fs_sky(in : VertexOutput) -> @location(0) vec4<f32> {
 
         // Animated FBM volumetric cloud deck across upper hemisphere
         if (rawDir.y > 0.015) {
-            let cloudProj = rawDir.xz / (rawDir.y + 0.16);
-            let coverageBias = select(0.49, 0.32, weatherMode == 1.0 || weatherMode == 2.0);
+            let cloudProj = rawDir.xz / (rawDir.y + 0.16) + vec2<f32>(ubo.horizonColor.w * 0.012, ubo.horizonColor.w * 0.005);
+            let coverageBias = select(ubo.zenithColor.w, 0.32, weatherMode == 1.0 || weatherMode == 2.0);
             let f0 = skyFbmClouds(cloudProj * 1.35 + vec2<f32>(0.03, 0.015));
             let detail = skyValueNoise(cloudProj * 4.5 + vec2<f32>(f0 * 1.6));
             let cloudDensity = smoothstep(coverageBias, coverageBias + 0.34, f0 * 0.78 + detail * 0.22);

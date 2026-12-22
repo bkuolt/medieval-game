@@ -22,7 +22,10 @@ struct alignas(16) SkyboxUniforms {
     glm::vec4 cameraPos{0.0f};
     glm::vec4 params{0.0f, 0.0f, 1.0f,
                      0.0f}; // x = envRotation (rad), y = blurLod, z = useEnvCubemap (1 or 0), w = mode
+    glm::vec4 zenithColor{0.11f, 0.32f, 0.78f, 0.49f}; // xyz = zenith, w = coverageBias
+    glm::vec4 horizonColor{0.52f, 0.71f, 0.92f, 0.0f}; // xyz = horizon, w = cloudTimeSec
 };
+static_assert(sizeof(SkyboxUniforms) == 144, "SkyboxUniforms must be 144 bytes");
 
 /**
  * @class Skybox
@@ -102,6 +105,19 @@ public:
     void SetBlurRoughness(float roughness) noexcept { blurRoughness_ = roughness; }
     [[nodiscard]] float GetBlurRoughness() const noexcept { return blurRoughness_; }
 
+    void SetForceProcedural(bool force) noexcept { forceProcedural_ = force; }
+    [[nodiscard]] bool GetForceProcedural() const noexcept { return forceProcedural_; }
+    void SetProceduralStyle(const glm::vec3& zenith, const glm::vec3& horizon, float coverageBias = 0.49f) noexcept {
+        zenithColor_ = zenith;
+        horizonColor_ = horizon;
+        cloudCoverageBias_ = coverageBias;
+    }
+    void AdvanceCloudTime(float dt) noexcept {
+        if (dt > 0.0f) {
+            cloudTimeSec_ += dt;
+        }
+    }
+
     [[nodiscard]] bool IsEnabled() const noexcept { return enabled_ && mode_ != SkyboxMode::Hidden; }
     [[nodiscard]] bool IsInitialized() const noexcept { return initialized_; }
 
@@ -127,6 +143,11 @@ private:
     TextureViewHandle fallbackCubeView_{};
     SamplerHandle fallbackSampler_{};
     bool hasCustomCubemap_{false};
+    bool forceProcedural_{false};
+    glm::vec3 zenithColor_{0.11f, 0.32f, 0.78f};
+    glm::vec3 horizonColor_{0.52f, 0.71f, 0.92f};
+    float cloudCoverageBias_{0.49f};
+    float cloudTimeSec_{0.0f};
 };
 
 } // namespace bgl::gpu

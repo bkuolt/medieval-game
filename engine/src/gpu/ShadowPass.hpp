@@ -14,6 +14,7 @@
 #include "scene/Quadtree.hpp"
 #include "scene/Scene.hpp"
 #include <cstdint>
+#include <functional>
 #include <glm/glm.hpp>
 #include <limits>
 #include <unordered_map>
@@ -61,6 +62,18 @@ public:
     }
     void ClearFocusRegion() noexcept { focusRadius_ = 0.0f; }
 
+    /** @brief Enables or disables 3-cascade atlas CSM rendering (splits in meters). */
+    void SetCascadeSplits(std::array<float, 3> splits, bool enabled = true) noexcept {
+        cascadeSplits_ = splits;
+        cascadedMode_ = enabled;
+        dirty_ = true;
+    }
+    [[nodiscard]] bool IsCascadedMode() const noexcept { return cascadedMode_; }
+    [[nodiscard]] const std::array<glm::mat4, 3>& GetCascadeViewProjMatrices() const noexcept {
+        return cascadeViewProj_;
+    }
+    [[nodiscard]] const std::array<float, 3>& GetCascadeSplits() const noexcept { return cascadeSplits_; }
+
     /**
      * @brief Marks the cached shadow map dirty so the next Render() call re-renders depth.
      */
@@ -76,7 +89,8 @@ public:
      */
     void Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const glm::vec3& lightDir,
                 const scene::Quadtree* spatialIndex = nullptr, uint64_t skinFrameId = 0, float windStrength = 0.0f,
-                float windTimeSec = 0.0f);
+                float windTimeSec = 0.0f,
+                const std::function<void(rhi::RenderPassEncoder&, const glm::mat4&)>& extraCasters = {});
 
     [[nodiscard]] rhi::TextureViewHandle GetShadowMapView() const noexcept { return shadowTextureView_.Get(); }
     [[nodiscard]] rhi::SamplerHandle GetShadowSampler() const noexcept { return shadowSampler_.Get(); }
@@ -117,6 +131,9 @@ private:
 
     glm::vec3 focusCenter_{0.0f};
     float focusRadius_{0.0f};
+    bool cascadedMode_{false};
+    std::array<float, 3> cascadeSplits_{25.0f, 95.0f, 350.0f};
+    std::array<glm::mat4, 3> cascadeViewProj_{glm::mat4{1.0f}, glm::mat4{1.0f}, glm::mat4{1.0f}};
     glm::vec3 lastFocusCenter_{0.0f};
     float lastFocusRadius_{0.0f};
     glm::mat4 lightViewProj_{1.0f};
