@@ -171,10 +171,10 @@ def build_sculpted_body(parent, mats, cfg):
     bm = bmesh.new()
     crease_layer = bm.edges.layers.float.get("crease_edge") or bm.edges.layers.float.new("crease_edge")
 
-    # 40 longitudinal stations
+    # 46 longitudinal stations
     y_stations = []
-    for i in range(40):
-        t = i / 39.0
+    for i in range(46):
+        t = i / 45.0
         y_stations.append(-2.175 + t * 4.35)
 
     rings = []
@@ -417,7 +417,7 @@ def build_wheel_assembly(root, mats, rim_style):
             f"Wheel_{tag}", (mat_tire, mat_alloy, mat_chrome_lip, mat_rim_inner, mat_disc), hub
         )
         bm_w = bmesh.new()
-        n_rad = 64
+        n_rad = 80
         half_w = 0.145 if is_rear else 0.132
         tire_prof = [
             (-half_w * 0.88, 0.222),

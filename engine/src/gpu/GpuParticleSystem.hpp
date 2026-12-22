@@ -39,11 +39,14 @@ public:
     GpuParticleSystem& operator=(const GpuParticleSystem&) = delete;
 
     core::Result<void> Initialize(rhi::Device* device, rhi::Format hdrFormat, uint32_t sampleCount = 4,
-                                  uint32_t maxParticles = kDefaultMaxParticles, bool additiveBlend = true);
+                                  uint32_t maxParticles = kDefaultMaxParticles, bool additiveBlend = true,
+                                  bool weatherBox = false);
     void Shutdown() noexcept;
 
     void Emit(std::span<const GpuParticle> spawns);
     void Simulate(rhi::CommandEncoder& encoder, float dt);
+    void SimulateWeather(rhi::CommandEncoder& encoder, const glm::vec3& camPos, float dt, uint32_t mode,
+                         float intensity, const glm::vec3& windVel);
     void SetLinearDepthView(rhi::TextureViewHandle linearDepthView) noexcept;
     void Render(rhi::RenderPassEncoder& pass, const glm::mat4& viewProj, const glm::vec3& camRight,
                 const glm::vec3& camUp);
@@ -55,6 +58,13 @@ private:
     struct alignas(16) SimUniforms {
         glm::vec4 simParams{0.0f};
     };
+    struct alignas(16) WeatherSimUniforms {
+        glm::vec4 camPosDt{0.0f};
+        glm::vec4 boxParams{20.0f, 11.0f, 20.0f, 1.0f};
+        glm::vec4 windTime{0.0f};
+        glm::vec4 counts{0.0f};
+    };
+    static_assert(sizeof(WeatherSimUniforms) == 64, "WeatherSimUniforms must be 64 bytes");
     struct alignas(16) RenderUniforms {
         glm::mat4 viewProj{1.0f};
         glm::vec4 camRight{1.0f, 0.0f, 0.0f, 0.0f};
@@ -69,6 +79,7 @@ private:
     uint32_t writeCursor_{0};
     float elapsedSec_{0.0f};
     bool additiveBlend_{true};
+    bool weatherBox_{false};
     bool initialized_{false};
 
     rhi::UniqueBuffer particleBuffer_{};

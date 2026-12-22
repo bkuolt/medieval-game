@@ -36,8 +36,8 @@
     { "pos": [535.0, 14.5, -160.0], "width": 15.0, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteWithRail", "barrierRight": "ConcreteWithRail", "isElevatedBridge": true },
     { "pos": [475.0, 11.0, 15.0], "width": 15.0, "bankDeg": 2.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteWithRail", "barrierRight": "ConcreteWithRail", "isElevatedBridge": true },
     { "pos": [365.0, 5.2, 130.0], "width": 15.0, "bankDeg": 4.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
-    { "pos": [220.0, 3.2, 175.0], "width": 15.5, "bankDeg": 4.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
-    { "pos": [85.0, 2.8, 175.0], "width": 16.0, "bankDeg": 2.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
+    { "pos": [220.0, 3.2, 175.0], "width": 15.5, "bankDeg": 4.0, "curbLeft": true, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false, "isTunnel": true },
+    { "pos": [85.0, 2.8, 175.0], "width": 16.0, "bankDeg": 2.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false, "isTunnel": true },
     { "pos": [-45.0, 2.6, 155.0], "width": 16.0, "bankDeg": 3.0, "curbLeft": false, "curbRight": true, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
     { "pos": [-75.0, 2.6, 75.0], "width": 16.0, "bankDeg": 2.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false },
     { "pos": [-14.0, 2.6, 65.0], "width": 16.0, "bankDeg": 0.0, "curbLeft": false, "curbRight": false, "barrierLeft": "ConcreteCyanWhite", "barrierRight": "ConcreteCyanWhite", "isElevatedBridge": false }

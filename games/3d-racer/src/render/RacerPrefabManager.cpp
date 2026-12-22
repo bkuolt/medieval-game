@@ -938,6 +938,9 @@ void RacerPrefabManager::PopulateTrackScenery(const sim::TrackDef& trackDef, con
         const float sMaxClamped{std::min(zone.sMax, totalLen)};
         for (float s{std::max(0.0f, zone.sMin)}; s < sMaxClamped; s += zone.spacingM) {
             const sim::TrackSample smp{track.EvaluateAtS(track.WrapS(s))};
+            if (smp.isTunnel) {
+                continue;
+            }
             const float halfW{smp.width * 0.5f};
 
             auto emitOnSide = [&](float sideSign, bool isChevron) {

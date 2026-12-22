@@ -121,6 +121,7 @@ private:
     render::OceanPass oceanPass_{};
     render::SkidmarkPass skidmarkPass_{};
     bgl::gpu::GpuParticleSystem gpuSmokeParticles_{};
+    bgl::gpu::GpuParticleSystem weatherParticles_{};
     render::RacerVfx vfx_{};
     render::MinimapPass minimapPass_{};
     render::RacerHud hud_{};

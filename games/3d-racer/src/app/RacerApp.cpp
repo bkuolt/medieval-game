@@ -100,6 +100,8 @@ void RacerApp::ApplyTrackLightingPreset(const sim::TrackThemeDef& theme) {
     const glm::vec3 sunDir{GetSunDirection()};
     skybox_.SetRotation(0.0f);
     pipelineManager_.SetEnvironmentPreset(envPreset, masterScene_.get(), &sunDir);
+    skybox_.SetEnvironmentCubemap(pipelineManager_.GetEnvironmentCubemapView(),
+                                  pipelineManager_.GetDefaultSampler());
     if (theme.hasOcean) {
         oceanPass_.SetEnvironmentCubemap(pipelineManager_.GetEnvironmentCubemapView(),
                                          pipelineManager_.GetDefaultSampler());
@@ -389,6 +391,11 @@ bgl::core::Result<void> RacerApp::StepLoadingStage() {
                                                      gpuContext_.GetSampleCount(), 16384u, false)};
             !spRes) {
             BGL_LOG_WARN("Smoke GpuParticleSystem disabled: {}", spRes.error());
+        }
+        if (auto wpRes{weatherParticles_.Initialize(gpuContext_.GetDevicePtr(), bgl::gpu::Context::GetHdrFormat(),
+                                                    gpuContext_.GetSampleCount(), 4096u, false, true)};
+            !wpRes) {
+            BGL_LOG_WARN("Weather GpuParticleSystem disabled: {}", wpRes.error());
         }
         vfx_.Initialize();
         if (!appConfig_.headless) {
@@ -1098,6 +1105,14 @@ int RacerApp::Run() {
                 gpuSmokeParticles_.Simulate(smokeEnc, dtFloat);
                 gpuContext_.GetDevicePtr()->Submit(smokeEnc);
             }
+            if (weatherParticles_.IsInitialized()) {
+                const uint32_t wMode{(world_.GetTrackDef().theme.biome == "alpine") ? 2u : 1u};
+                const float wInt{car.inTunnel ? 0.0f : world_.GetWeatherWetness()};
+                const glm::vec3 wWind{(wMode == 2u) ? glm::vec3{1.8f, 0.0f, 1.1f} : glm::vec3{-2.4f, 0.0f, -1.6f}};
+                bgl::rhi::CommandEncoder weatherEnc{"GpuWeatherSimEnc"};
+                weatherParticles_.SimulateWeather(weatherEnc, GetCamera().GetPosition(), dtFloat, wMode, wInt, wWind);
+                gpuContext_.GetDevicePtr()->Submit(weatherEnc);
+            }
         }
 
         std::array<glm::vec3, sim::AiRivalController::kNumRivals> rivalPositions{};
@@ -1206,6 +1221,9 @@ void RacerApp::OnRenderTransparent(bgl::rhi::RenderPassEncoder& transparentPass,
     if (gpuSmokeParticles_.IsInitialized()) {
         gpuSmokeParticles_.Render(transparentPass, frameView.viewProj, GetCamera().GetRight(), GetCamera().GetUp());
     }
+    if (weatherParticles_.IsInitialized() && !world_.GetCarState().inTunnel && world_.GetWeatherWetness() > 0.01f) {
+        weatherParticles_.Render(transparentPass, frameView.viewProj, GetCamera().GetRight(), GetCamera().GetUp());
+    }
 }
 
 void RacerApp::OnPrepareOverlay() {
@@ -1289,6 +1307,7 @@ void RacerApp::Shutdown() {
     audio_.Shutdown();
     hud_.Shutdown();
     minimapPass_.Shutdown();
+    weatherParticles_.Shutdown();
     gpuSmokeParticles_.Shutdown();
     skidmarkPass_.Shutdown();
     oceanPass_.Shutdown();

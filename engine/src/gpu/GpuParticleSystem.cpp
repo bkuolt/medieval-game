@@ -12,7 +12,7 @@
 namespace bgl::gpu {
 
 core::Result<void> GpuParticleSystem::Initialize(rhi::Device* device, rhi::Format hdrFormat, uint32_t sampleCount,
-                                                 uint32_t maxParticles, bool additiveBlend) {
+                                                 uint32_t maxParticles, bool additiveBlend, bool weatherBox) {
     Shutdown();
     if (!device || !device->IsValid()) {
         return std::unexpected("GpuParticleSystem requires a valid rhi::Device");
@@ -20,8 +20,13 @@ core::Result<void> GpuParticleSystem::Initialize(rhi::Device* device, rhi::Forma
     device_ = device;
     maxParticles_ = std::max(64u, maxParticles);
     additiveBlend_ = additiveBlend;
+    weatherBox_ = weatherBox;
 
-    auto simShader{ShaderManager::Instance().LoadAndCompile(device_, "particles_sim.wgsl", "ParticleSimShader", true)};
+    const char* simFile{weatherBox_ ? "weather_sim.wgsl" : "particles_sim.wgsl"};
+    const char* simEntry{weatherBox_ ? "cs_weather" : "cs_simulate"};
+    const uint64_t simUboSize{weatherBox_ ? sizeof(WeatherSimUniforms) : sizeof(SimUniforms)};
+
+    auto simShader{ShaderManager::Instance().LoadAndCompile(device_, simFile, "ParticleSimShader", true)};
     auto rndShader{
         ShaderManager::Instance().LoadAndCompile(device_, "particles_render.wgsl", "ParticleRenderShader", true)};
     if (!simShader || !rndShader) {
@@ -36,7 +41,7 @@ core::Result<void> GpuParticleSystem::Initialize(rhi::Device* device, rhi::Forma
     })};
     auto sUbo{device_->CreateBuffer({
         .label = "GpuParticleSimUBO",
-        .size = sizeof(SimUniforms),
+        .size = simUboSize,
         .usage = rhi::BufferUsage::Uniform | rhi::BufferUsage::CopyDst,
     })};
     auto rUbo{device_->CreateBuffer({
@@ -53,7 +58,7 @@ core::Result<void> GpuParticleSystem::Initialize(rhi::Device* device, rhi::Forma
     core::MemoryTracker::Instance().TrackBufferAlloc(bufSize);
 
     const std::array<rhi::BindGroupLayoutEntry, 2> simEntries{{
-        rhi::BindGroupLayoutEntry::UniformBuffer(0, rhi::ShaderStage::Compute, false, sizeof(SimUniforms)),
+        rhi::BindGroupLayoutEntry::UniformBuffer(0, rhi::ShaderStage::Compute, false, simUboSize),
         rhi::BindGroupLayoutEntry::StorageBuffer(1, rhi::ShaderStage::Compute, false),
     }};
     auto sBgl{device_->CreateBindGroupLayout({.label = "GpuParticleSimBGL", .entries = simEntries})};
@@ -61,7 +66,7 @@ core::Result<void> GpuParticleSystem::Initialize(rhi::Device* device, rhi::Forma
     simBgl_ = std::move(*sBgl);
 
     const std::array<rhi::BindGroupEntry, 2> sBgEntries{{
-        rhi::BindGroupEntry::Buffer(0, simUniformBuffer_.Get(), 0, sizeof(SimUniforms)),
+        rhi::BindGroupEntry::Buffer(0, simUniformBuffer_.Get(), 0, simUboSize),
         rhi::BindGroupEntry::Buffer(1, particleBuffer_.Get(), 0, bufSize),
     }};
     auto sBg{device_->CreateBindGroup({.label = "GpuParticleSimBG", .layout = simBgl_.Get(), .entries = sBgEntries})};
@@ -76,7 +81,7 @@ core::Result<void> GpuParticleSystem::Initialize(rhi::Device* device, rhi::Forma
         .label = "GpuParticleSimPipeline",
         .layout = sPl->Get(),
         .shader = simShader->Get(),
-        .entryPoint = "cs_simulate",
+        .entryPoint = simEntry,
     })};
     if (!sPipe) return std::unexpected(sPipe.error());
     simPipeline_ = std::move(*sPipe);
@@ -187,7 +192,7 @@ void GpuParticleSystem::Emit(std::span<const GpuParticle> spawns) {
 }
 
 void GpuParticleSystem::Simulate(rhi::CommandEncoder& encoder, float dt) {
-    if (!initialized_ || !device_ || dt <= 0.0f) {
+    if (!initialized_ || !device_ || dt <= 0.0f || weatherBox_) {
         return;
     }
     elapsedSec_ += dt;
@@ -195,6 +200,30 @@ void GpuParticleSystem::Simulate(rhi::CommandEncoder& encoder, float dt) {
     device_->WriteBufferValue(simUniformBuffer_.Get(), ubo, 0);
 
     auto pass{encoder.BeginComputePass({.label = "GpuParticleSimPass"})};
+    if (!pass) {
+        return;
+    }
+    pass.SetPipeline(simPipeline_.Get());
+    pass.SetBindGroup(0, simBg_.Get());
+    pass.Dispatch((maxParticles_ + 63u) / 64u, 1u, 1u);
+    pass.End();
+}
+
+void GpuParticleSystem::SimulateWeather(rhi::CommandEncoder& encoder, const glm::vec3& camPos, float dt, uint32_t mode,
+                                        float intensity, const glm::vec3& windVel) {
+    if (!initialized_ || !device_ || dt <= 0.0f || !weatherBox_) {
+        return;
+    }
+    elapsedSec_ += dt;
+    const WeatherSimUniforms ubo{
+        .camPosDt = glm::vec4{camPos, dt},
+        .boxParams = glm::vec4{20.0f, 11.0f, 20.0f, static_cast<float>(mode)},
+        .windTime = glm::vec4{windVel, elapsedSec_},
+        .counts = glm::vec4{static_cast<float>(maxParticles_), std::clamp(intensity, 0.0f, 1.0f), 0.0f, 0.0f},
+    };
+    device_->WriteBufferValue(simUniformBuffer_.Get(), ubo, 0);
+
+    auto pass{encoder.BeginComputePass({.label = "GpuWeatherSimPass"})};
     if (!pass) {
         return;
     }
