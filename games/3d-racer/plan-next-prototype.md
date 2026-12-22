@@ -2,10 +2,10 @@
 
 > **Ziel-Modell:** **Gemini Helium** (optimiert für präzise, kleinteilige Abarbeitung ohne Mehrdeutigkeit).
 > **Empfohlenes Thinking Effort:**
-> - **Teil A (Phasen 2–3, Abschluss aktueller Prototyp):** **`High`** (oder **`XHigh`** in einem Rutsch).
+> - **Teil A (Phasen 1–3, Abschluss aktueller Prototyp):** **`High`** (oder **`XHigh`** in einem Rutsch).
 > - **Teil B (Blöcke H1–H7, „Next-Gen Hyper-Detail“ Prototyp v0.4):** **`XHigh`** bei Komplett-Ausführung bzw. **`High`** Block für Block (`H1` → `H7` einzeln abarbeiten!).
-> **WICHTIG — Projektstand vor Start:** Der Großteil von v0.3 (Engine-CSM/AA/SSR/IBL/LensFlare/GPU-Partikel, Multi-Biom-Track/Terrain/Ozean-Shader, 3 Fahrzeug-GLBs + Configs, 3 Strecken-JSONs, 60 Biom-Props, 31 Audio-WAVs, `racer_sim`, `3d_racer` App/VFX/HUD/Audio) wurde bereits implementiert und kompiliert (`3d_racer` und `racer_sim_tests` linken sauber `[106/106]`).
-> **Arbeitsregel für Gemini Helium:** Zuerst **Teil A (Phasen 1 → 2 → 3)** komplett grün machen und verifizieren! Danach nahtlos **Teil B (Blöcke H1 → H7)** Block für Block auf diesem stabilen Fundament umsetzen. **Nichts aus Abschnitt 0 neu schreiben!**
+> **WICHTIG — Projektstand vor Start:** Der Großteil von v0.3 (Engine-CSM/AA/SSR/IBL/LensFlare/GPU-Partikel, Multi-Biom-Track/Terrain/Ozean-Shader, 3 Fahrzeug-GLBs + Configs, 3 Strecken-JSONs, 60 Biom-Props, 30 Audio-WAVs, `racer_sim`, `3d_racer` App/VFX/HUD/Audio) wurde bereits implementiert und kompiliert (`3d_racer` und `racer_sim_tests` linken sauber `[106/106]`).
+> **Arbeitsregel für Gemini Helium:** Zuerst **Teil A (Phasen 1 → 2 → 3)** komplett grün machen und verifizieren! Danach nahtlos **Teil B (Blöcke H1 → H7)** Block für Block auf diesem stabilen Fundament umsetzen. **Nichts aus Abschnitt 0 neu schreiben!** *(Dies ist das einzige verbindliche Plan- & Design-Dokument für alle Prototypen v0.1–v0.4.)*
 
 ---
 
@@ -26,7 +26,7 @@
   - 31 Beach-, 15 Alpine- und 14 Canyon-GLBs + `data/tracks/{coral_coast,alpine_ridge,red_rock_arch}.json` + 30 WAVs existieren (alle von den JSONs referenzierten Dateien vorhanden, 0 Validator-Errors, allerdings teilweise deutlich unter dem High-Poly-Tri-Budget — siehe Phase 2).
 - **Noch ausstehend (in diesem Plan zu erledigen):**
   - **Teil A (`1.0`–`1.5`, Phase 2–3):** 4 verifizierte Engine-/Grafik-Blocker aus `flaws.md` (`S-01` AgX Doppel-Gamma, `P-02` ClampToEdge-Sampler, `C-02` Occluder-Gate, `PP-01`/`PP-02`), 5 Sim-/App-/Render-Aufgaben (`1.1`–`1.5`), High-Poly Tri-Budget-Nachschärfung + Validator (`Phase 2`), sowie `bgl_unit_tests` + `ctest` + 5 Headless-Screenshots (`Phase 3`),
-  - **Teil B (`H1`–`H7`, v0.4 Hyper-Detail & offene Roadmap-Punkte aus `uebersicht-gameplay.md` & `flaws.md`):** Texturierte 65k–95k Cars mit voller Mechanik, belebte Hintergründe/Vögel/Tribüne/Drohne, **Biom #4 *Bay Bridge Metro* (`city`, Viadukt-Unterbau, Arch-Clamp)**, **Soft-Particles**, Radial Motion Blur, `flaws.md` Glas-/IBL-/GTAO-/Bloom-/Sterne-Fixes, sowie *Drift Attack*, *4-Biom-Grand-Prix*, *Apex/Near-Miss/Overdrive*, *Photo-Mode 2.0*, RPM-/Split-HUD & Audio.
+  - **Teil B (`H1`–`H7`, v0.4 Hyper-Detail & offene Roadmap-Punkte):** Texturierte 65k–95k Cars mit voller Mechanik, belebte Hintergründe/Vögel/Tribüne/Drohne, **Biom #4 *Bay Bridge Metro* (`city`, Viadukt-Unterbau, Arch-Clamp)**, **Soft-Particles**, Radial Motion Blur, `flaws.md` Glas-/IBL-/GTAO-/Bloom-/Sterne-Fixes, sowie *Drift Attack*, *4-Biom-Grand-Prix*, *Apex/Near-Miss/Overdrive*, *Photo-Mode 2.0*, RPM-/Split-HUD & Audio.
 
 ---
 
@@ -138,16 +138,20 @@ Die folgenden Fehler aus [`flaws.md`](../../flaws.md) wurden im aktuellen Engine
   1. **Ghost-Sichtbarkeit:** Hilfsfunktion `SetSubtreeVisible(SceneNode& node, bool vis)` schreiben, die rekursiv `node.visible = vis` auf alle Kinder setzt. In `SyncGhostPose` (und beim initialen Spawn des Ghosts mit `visible = false`):
      - `SetSubtreeVisible(*rig.wrapperRoot, visible);`
      - Auch `rig.wrapperRoot->scale = visible ? glm::vec3{1.0f} : glm::vec3{0.0f};` setzen und `UpdateLocalTransform()` + `UpdateTransforms(glm::mat4{1.0f})` aufrufen (nur `++targetScene.transformVersion_` nötig), **damit** unsichtbare Ghosts zuverlässig aus dem Render-Queue verschwinden.
-  2. **Rivalen-Lackierung (`tint`):**
+  2. **Rivalen-Lackierung (`tint`) & Nacht-Bremslicht-Fix:**
      - `SpawnCarInternal` um `const std::optional<glm::vec3>& paintTint` erweitern.
-     - Falls `paintTint.has_value()`: die beim `RegisterInScene` registrierten Lack-/Akzent-Materialien (Name enthält `"Paint"`, `"Body"` oder `"Caliper"` — nicht Glass/Tire/Carbon/LED) für diesen Rivalen in `targetScene.materials` klonen, `baseColorFactor` mit `glm::vec4{*paintTint, 1.0f}` multiplizieren bzw. einfärben und den geklonten `Mesh`es des Rivalen zuweisen (analog zum `ghostMatIdx`-Klonmuster in `CloneSubtree`, aber gezielt nach Material-Index-Map statt Single-Override).
+     - Falls `paintTint.has_value()`: die beim `RegisterInScene` registrierten Lack-/Akzent-Materialien (Name enthält `"Paint"`, `"Body"` oder `"Caliper"` — nicht Glass/Tire/Carbon/LED) für diesen Rivalen in `targetScene.materials` klonen, `baseColorFactor` mit `glm::vec4{*paintTint, 1.0f}` einfärben und den geklonten `Mesh`es des Rivalen zuweisen (`Valkyrie`/`Cobalt`/`Emerald`/`Solaris`/`Violet` klar unterscheidbar!).
+     - **Bremslicht-Fix ([`RacerPrefabManager.cpp:391`](src/render/RacerPrefabManager.cpp#L391)):** Ändere `rig.brakelightNode->visible = isBraking || isNight;` zu **`rig.brakelightNode->visible = isBraking;`**, damit rote Bremslichter nachts nicht dauerhaft leuchten (`Taillight_Cyan_LED` übernimmt das Nacht-Rücklicht!).
+  3. **`normalize_glb.py` UV-Schutz & No-Draco ([`normalize_glb.py:84-119`](tools/assets/normalize_glb.py#L84-L119)):**
+     - In `ensure_uvs_and_triangulate(obj)`: Bestehende `uv_layer = bm.loops.layers.uv.active` **niemals** überschreiben; nur falls `uv_layer is None` eine neue `UVMap` planar generieren!
+     - Im Export explizit `export_draco_mesh_compression_enable=False` setzen (`FastGltfLoader` aktiviert kein Draco).
 
 ### Aufgabe 1.4 — Startampel-Countdown (`StartLamp_0..3`), Wasserfall-Gischt & Scheinwerfer-Halos
 
 - **Befund:**
-  - [`src/render/RacerPrefabManager.cpp`](src/render/RacerPrefabManager.cpp#L611) speichert `sceneryAnims_.startLamps[0..3]`, aber weder `AnimateScenery` noch `Step` animiert die Ampellampen im `RacePhase::Countdown`.
+  - [`src/render/RacerPrefabManager.cpp`](src/render/RacerPrefabManager.cpp#L611) speichert `sceneryAnims_.startLamps[0..3]`, aber weder `AnimateScenery` noch `Step` animiert die Ampellampen im `RacePhase::Countdown`. *(Achtung: `CloneSubtree` teilt Meshes/Materialien über Instanzen — niemals ein geteiltes Basis-Material global mutieren!)*
   - In `alpine_ridge.json` existiert `waterfall_ribbon.glb`, aber `SceneryAnimHandles` speichert die Position nicht und [`src/render/RacerVfx.cpp`](src/render/RacerVfx.cpp) emittiert keine Wasserfall-Gischt.
-  - In [`src/render/RacerVfx.cpp`](src/render/RacerVfx.cpp#L259-L270) wird nur `tailHalo` an `SpriteRenderer` übergeben; die geplanten weichen **Scheinwerfer-Halos** für `rig.headlightL` / `rig.headlightR` fehlen.
+  - In [`src/render/RacerVfx.cpp`](src/render/RacerVfx.cpp#L259-L270) wird nur `tailHalo` an `SpriteRenderer` übergeben; die geplanten weichen **Scheinwerfer-Halos** für `rig.headlightL` / `rig.headlightR` (und Bremslicht-Halos an KI-Rivalen beim Bremsen) fehlen.
 - **Konkrete Änderungen:**
   1. **`StartLamp_0..3` Countdown (`RacerApp.cpp` + `RacerPrefabManager.cpp`):**
      - In `RacerPrefabManager.cpp:610-613`: Klone beim `start_arch.glb`-Spawn für die 4 `startLamps[0..3]` jeweils ein eigenes Material (`Lamp_Off`, `Lamp_Red`, `Lamp_Green`) bzw. schalte Kindknoten / `visible` (oder separate Green/Red-Meshes / Skalierung / PointLight-Farbe an `StartArchGlow`) passend zu `session.phase` & `session.countdownTimer`:
@@ -319,21 +323,35 @@ Alle 3 Fahrzeugklassen ([`tools/assets/gen_car.py`](tools/assets/gen_car.py)) be
      - `Suspension_Arm_*`: neigt sich passend zu `wheelOffsetY[i]` (`atan2(wheelOffsetY[i], 0.42f)`).
      - `Brake_Glow_*`: sichtbar/intensiv bei `brakeHeat01 > 0.25f`.
      - **Auspuff-Backfire (`RacerVfx.cpp`):** beim `GearShift`/`BoostIgnite`/`ExitBoost` aus `Socket_Flame_L/R` kurze grelle Flammen-Streaks + Punkt-Blitz (`taillightLightIdx` kurz orange flackern).
-- **Check H2:** `gen_car.py` + `validate_racer_glb.mjs` (0 Errors; Car-Tris im Bereich `50k–95k` erlaubt/Budget in Validator auf `110000` anheben), Build & Test von `racer_sim_tests` und `3d_racer`.
+- **Check H2:** `gen_car.py` + `validate_racer_glb.mjs` (0 Errors; Car-Tris im Bereich `50k–95k` erlaubt/Budget in Validator auf `110000` anheben + Rad-Symmetrie-/Pivot-Prüfung `(0,0,0)` relativ zu `Wheel_Hub_*` ergänzen, damit keine Räder „eiern“!), Build & Test von `racer_sim_tests` und `3d_racer`.
+- **Optionales externes glTF-Rigging-Tooling (`tools/assets/rig_external_car.py` + `CREDITS.md`):**
+  - Da die Sandbox offline arbeitet, bleibt die obige prozedurale `tex_gen.py` + `gen_car.py`-Pipeline der **primäre Pflichtweg**.
+  - Zusätzlich ein schlankes Hilfsskript [`tools/assets/rig_external_car.py`](tools/assets/rig_external_car.py) anlegen, falls später lokale CC0-/CC-BY-Rohmodelle unter `assets/raw/` automatisiert auf exakt dieselbe Hierarchie (`Chassis_Sprung`, `Wheel_Hub_*` / `Wheel_*` bei `cz ∈ [0.27, 0.43] m`, `Caliper_*`, `Brakelight_Red_LED`, `Taillight_Cyan_LED`, `ShadowSkirt_Dark`, 7 Sockets, `export_draco_mesh_compression_enable=False`) gebracht werden sollen — inkl. `CREDITS.md`-Platzhalter.
+  - Verifizierte externe Kandidaten für spätere Drop-Ins: **Ferrari 458 Italia** (`mrdoob/three.js` → `examples/models/gltf/ferrari.glb`, CC BY 4.0 `vicent091036`), **Khronos `CarConcept`** (`KhronosGroup/glTF-Sample-Assets` → `Models/CarConcept/`, CC BY 4.0), **Sketchfab Drift/Widebody** (*Nissan GT-R R35 Aimgain x Stancenation Type 2* `SeatedSofa12345`, *Porsche GT3 RS* `blenderbett`, *1997 Mazda RX-7* `007`, CC Attribution), CC0-Fallbacks (*Kenney Car Kit*, *Quaternius Sports Car*), sowie Scenery von **Poly Haven** (`pine_tree_01`, `island_tree`, `boulder_01`, `fern`, CC0) & **Quaternius** (*Ultimate Nature/Buildings*, CC0).
 
 ---
 
-## Block H3 — Unfassbar detaillierte Umwelt, Hintergrund-Vistas & Welt-Animationen
+## Block H3 — Partikel-Kompendium, Detaillierte Umwelt, Tunnel, Skyline & Biom #4
 
-1. **Multi-Layer-Umwelt & Tier-/Welt-Animationen ([`gen_beach_props.py`](tools/assets/gen_beach_props.py), [`gen_alpine_props.py`](tools/assets/gen_alpine_props.py), [`gen_canyon_props.py`](tools/assets/gen_canyon_props.py)):**
+1. **Partikel-System-Upgrade, 3D-Wetter-Box & `SkidmarkPass` ([`RacerApp.cpp`](src/app/RacerApp.cpp), [`SkidmarkPass.hpp`](src/render/SkidmarkPass.hpp), [`RacerVfx.cpp`](src/render/RacerVfx.cpp)):**
+   - **Ringpuffer-Kapazitäten (verhindert Überschreiben durch 6 Autos + Umwelt!):**
+     - `GetGpuParticleSystem()` (`additiveGpu`): **`32.768`** Partikel (`2 MB`),
+     - `gpuSmokeParticles_` (AlphaBlend): **`16.384`** Partikel (`1 MB`),
+     - Neues **`weatherParticles_`** (`4.096` Partikel + Compute-Shader `weather_sim.wgsl` in `engine/src/gpu/shaders/`, über `compile_shaders_spirv.mjs` mitbauen!): kamera-gekoppelte `40 × 22 × 40 m` Box (`wrap` per Modulo im Compute-Shader!) für **3D-Regenstreifen** (plus 40 Spritzringe/Frame vor dem Auto) und **Alpine-Schneeflocken** (`biome == "alpine"`). Pro Frame pro System genau **1 gebündelter Batch** (`WriteBuffer`)!
+   - **`SkidmarkPass` auf 4 Räder + Rivalen erweitern (`SkidmarkPass.hpp:31,61`):** `kMaxTrails = 16`, `kMaxQuads = 8192` (alle 4 Spielerräder inkl. ABS-Frontspuren + nächste KI-Rivalen!).
+   - **`RacerVfx` Komplett-Katalog (`distToCam < 160 m` Gate für Welt-Emitter):**
+     - *Reifen:* Micro-Slip **`Screech Haze`** schon bei `|slipAngleDeg| ∈ [5.5°, 13°]` oder `isBraking` (bei Regen als feiner Wasserdampf, synchron zu `screech` in `RacerAudio`); **2-Schichten-Drift-Qualm** (heißer Kern + lange schwebende Nebelwolke); abprallende **Rubber Marbles** (`floorY` Bounce); Curb-/Sand-/Gras-/Schneespritzer; **`PuddleSplash`** V-Fächer; Unterboden-Funken bei hartem `AirborneLand` (`|vy| > 6.5 m/s`).
+     - *Abgas (`Socket_Exhaust_L/R` & `Socket_Flame_L/R`):* Leerlauf-/Countdown-Kondensat (im Countdown bei Gasstoß *Revving* pulsierend!); Hochdrehzahl-Abgasstrom; **3-Komponenten-Backfire** (heißer Flammen-Streak + abprallende Rußfunken + schwarzer Puff beim Schalten **und** plötzlichem Gaswegnehmen bei hohem RPM); zweistufiger Nitro-Plasma-Jet + Zünd-Schockwelle; `1.2 s` dunkler Post-Crash-Qualm nach `WallHardImpact`.
+     - *Umwelt-VFX (`EmitBackgroundEffects`):* Brandungs-Gischt-Plumes im Wellentakt (`Beach`), Boots-Kielwasser (*Wake Foam*), Wasserfall-Nebel & Glitzer-Tröpfchen (`Alpine`), **Chalet-Kaminrauch** mit Curl-Turbulenz, Wüsten-Staubteufel (**Dust Devils**) + Tumbleweed-Staub + Arch-Lichtstaub (`Canyon`), `NightNeon`-Glühwürmchen & Laternen-Motten, sowie Start-/Ziel-Konfetti-Feuerwerk bei `RaceFinish`!
+2. **Multi-Layer-Umwelt, 360°-Skyline, Tunnel & Tier-/Welt-Animationen ([`gen_beach_props.py`](tools/assets/gen_beach_props.py), [`gen_alpine_props.py`](tools/assets/gen_alpine_props.py), [`gen_canyon_props.py`](tools/assets/gen_canyon_props.py)):**
    - **Animierte Vögel mit echten Flügelschlägen (`seagull.glb`, `hawk.glb`):**
      - Rumpf + Kopf als Root, **separate Kind-Nodes `Wing_L` und `Wing_R`** (mit geschwungenen Federn!).
      - In [`RacerApp::AnimateScenery`](src/app/RacerApp.cpp): `wingL` / `wingR` mit `±34° * sin(t * 7.5f + b.phase)` gegensinnig schlagen lassen + leichte Bank-Neigung in der Flugkurve!
-   - **Renn-Event-Lebendigkeit (`grandstand.glb`, `drone_cam.glb`, `hot_air_balloon.glb`, `distant_mountain_ring.glb`):**
-     - `grandstand.glb`: überdachte Start-/Ziel-Tribüne rechts/links hinter Startbogen mit animierten Flaggen (`Grandstand_Flags_Foliage`), Sponsor-LED-Banden und **Zufalls-Kamera-Blitzlichtern** beim Überqueren der Ziellinie!
-     - `drone_cam.glb`: kleine Übertragungs-Quadcopter-Drohne mit **4 rotierenden Rotoren (`Rotor_0..3`)** & Cyan-Status-LED, die im Rennen über dem Spieler-/Spitzenfeld entlang `track` vorausfliegt.
-     - `hot_air_balloon.glb` (Canyon/Alpine Horizont) + **`distant_mountain_ring.glb` / `distant_freighter.glb` (Beach Horizont)**: monumentale Hintergrund-Silhouetten (`600–1400 m` weit draußen), damit kein Horizont leer abfällt!
-     - **Animierte Windräder / Alpine-Gondel (`alpine_gondola_tower.glb` + `cable_car.glb`)**: im Alpine-Tal schwebende Seilbahnkabine zwischen zwei Gipfelmasten!
+   - **360°-Skyline, Tunnel & Renn-Event-Lebendigkeit (mit Nacht-Nebel-Kalibrierung `fogMaxBlend = 0.62` bei `NightNeon`!):**
+     - **Küstenstadt-Skyline (*Coral Coast* Ost-Bucht `x ∈ [450, 680]`):** Hochhäuser + beleuchtetes animiertes **Riesenrad (`ferris_wheel.glb`)** + langsam fahrender **Kreuzfahrer/Frachter (`cruise_ship.glb`)** mit Positionslichtern + nächtlichem Fenster-Emissive (`3.5..5.0`) -> spiegelt sich in Ozeanwellen & Regenpfützen!
+     - **Weitere Biome:** **Alpine** erhält 12 ferne Schneegipfel + **Tal-Nebelbänke** (weiche UV-Scroll-Meshes) + `alpine_gondola_tower.glb`/`cable_car.glb`; **Canyon** erhält monumentale Tafelberge + **Heißluftballons (`hot_air_balloon.glb`)** mit Brenner-Emissive!
+     - **Tunnel-Segmente ([`TrackMeshBuilder.cpp`](src/render/TrackMeshBuilder.cpp) & [`RacerTypes.hpp`](src/sim/RacerTypes.hpp)):** neues Flag `bool isTunnel` an `TrackControlPoint`/`TrackSample` -> abgefastes Gewölbe (`6.2 m` Höhe), Seitenlicht-Öffnungen bei Felsgalerien, max. 4–5 Forward+ Tunnel-Deckenlichter und **Tunnel-Audio** (`1.22×` Motorhall + `tunnel_ambience_loop.wav`). Je 1 Passage in *Coral Coast* (~`120 m`) & *Alpine Ridge* (~`110 m`).
+     - **`grandstand.glb` & `drone_cam.glb` & `chevron_sign.glb`:** Tribüne mit Flaggen & Foto-Blitzen; Quadcopter-Drohne (`Rotor_0..3`); kurvenweise blinkende `Chevron_LED`-Chaser-Lights bei `NightNeon`/`Rain`.
    - **Texturierte Natur- & Architektur-Assets:**
      - `palm_a/b/c`, `pine_a/b/c`, `cliff_*`, `rock_arch`, `mesa_butte_*`, `lighthouse`, `chalet_a`, `coastal_house_a/b`, `wooden_pier` nutzen ab sofort die Normal-/Occlusion-/BaseColor-Texturen aus `tex_gen.py` -> **sofortiges Parallax-/Mikrorelief** in `pbr.wgsl`!
    - **Track-, Terrain- & Ozean-Shader auf Next-Gen-Qualität ([`track.wgsl`](src/render/shaders/track.wgsl), [`beach_terrain.wgsl`](src/render/shaders/beach_terrain.wgsl), [`ocean.wgsl`](src/render/shaders/ocean.wgsl)):**
@@ -348,7 +366,7 @@ Alle 3 Fahrzeugklassen ([`tools/assets/gen_car.py`](tools/assets/gen_car.py)) be
      - **Ozean-Subsurface-Scattering (`ocean.wgsl`):**
        - **5 Gerstner-Wellen** (nieder- bis mittelfrequent, sauber distanz-gefiltert mit `applySpecularAA`).
        - **Wellenkamm-Translucency (SSS):** Wenn Wellenhöhe `waveH > 0.08` und Gegenlicht zur Sonne besteht, glüht der Wellenrücken **leuchtend Smaragdtürkis** (`vec3(0.10, 0.92, 0.84)`).
-3. **Offener Punkt aus [`uebersicht-gameplay.md`](uebersicht-gameplay.md): Biom #4 *Bay Bridge Metro* (`city`, [`image copy 3.png`](image%20copy%203.png)) + Viadukt-Unterbau + Arch-Clamp:**
+3. **Biom #4 *Bay Bridge Metro* (`city`, [`image copy 3.png`](image%20copy%203.png)) + Viadukt-Unterbau + Arch-Clamp:**
    - **Strecke [`data/tracks/bay_bridge_metro.json`](data/tracks/bay_bridge_metro.json) (~2,6 km, `biome: "city"`):**
      - Breite Hafen-Promenade mit 90°-City-Kurven + langem **High-Speed-Viadukt (`isElevatedBridge: true`)** über der Küstenbucht, gefüllten `minimapContextRoads` (Stadtstraßen-Netz auf der Minimap!) sowie wolkenkratzer-gesäumter Westseite und offener Bucht (`hasOcean: true, oceanLevelY: 0.0`) im Osten.
    - **City-Props [`tools/assets/gen_city_props.py`](tools/assets/gen_city_props.py) → `assets/models/city/*.glb`:**
@@ -360,60 +378,72 @@ Alle 3 Fahrzeugklassen ([`tools/assets/gen_car.py`](tools/assets/gen_car.py)) be
 
 ---
 
-## Block H4 — Beleuchtung, Motion Blur, Soft-Particles, `flaws.md`-Feinschliff & Smoothness (`engine/src/gpu/` + `ChaseCamController`)
+## Block H4 — Beleuchtung, Motion Blur, Soft-Particles, Gewitter, Terrain-Schatten & `flaws.md`-Feinschliff (`engine/src/gpu/` + `RacerApp` + `ChaseCamController`)
 
-1. **Speed-Driven Radial Motion Blur (`PostProcessPass.hpp/.cpp` + `tonemap.wgsl`):**
-   - [`PostProcessPass.hpp`](../../engine/src/gpu/PostProcessPass.hpp): Methode `SetMotionBlurIntensity(float strength)` (`[0.0f..1.0f]`) hinzufügen; in `flareParams.w` (aktuell unbenutzt, `TonemapUniforms` bleibt exact `80 Bytes`!) übergeben.
-   - [`tonemap.wgsl`](../../engine/src/gpu/shaders/tonemap.wgsl#L140): Vor DoF/Tonemap optional **8-Tap Radial Velocity Blur** zentriert auf `(0.5, 0.56)` (unteres Bilddrittel / Fluchtpunkt vor dem Auto!):
-     - Innerer Radius `r < 0.22` bleibt **100 % unberührt (Auto gestochen scharf!)**;
-     - Zu den Bildschirmrändern steigt der 8-Tap-Radialzug skaliert mit `ubo.flareParams.w` (`strength = speed > 150 ? ... : 0`, im Boost verstärkt).
-2. **Soft-Particle-Depth-/Floor-Fade (`particles_render.wgsl` + `GpuParticleSystem.cpp` — aus [`uebersicht-gameplay.md`](uebersicht-gameplay.md) M5):**
-   - **WICHTIG (Render-Pass-Reihenfolge [`EngineCore.cpp:432-447`](../../engine/src/engine/EngineCore.cpp#L432-L447)):** `gpuParticles_.Render` läuft im noch offenen HDR-Pass **BEVOR** `PreparePostProcessPass` (`depth_linearize`) ausgeführt wird! Darum NIEMALS direkt das aktive `DepthStencilAttachment` samplen (Vulkan-Hazard!).
-   - **Saubere Umsetzung:** Kombiniere entweder (a) einen weichen **Floor-/Ground-Proximity-Fade** direkt über `p.posSize.y - p.params.w` (`floorY` + `smoothstep(0.0, 0.32, ...)`) in `particles_render.wgsl` ODER (b) ein echtes Depth-Copy/Resolve nach `SnapshotOpaqueToCopy`, sofern `needsSnapshot == true`, um eine read-only `linearDepthView` vor `OpenTransparentPass` bereitzustellen.
-3. **Verbleibende `flaws.md`-Grafik-Fixes mit direktem Einfluss auf den 3D-Racer:**
-   - **`S-04` (`pbr.wgsl:996-1000`):** Transmission/Glas-Spekular nicht zu 96 % wegmischen (`mix(diffuseDirect + ambientDiffuse, transmittedColor, transFactor) * (1.0 - fresnelGlass) + specularDirect + ambientSpecular + emissive`) → glänzende Scheinwerfer-Abdeckgläser & Cockpitscheiben!
-   - **`S-05` (`pbr.wgsl:946-965`):** IBL Multiscatter-Kompensation (`Ems`) für Metalle/Felgen + `ao` auch auf Clearcoat-IBL (`ccEnv * ccFresnel * ccFactor * ao`) gegen leuchtende Fugen.
-   - **`S-07` (`gtao_blur.wgsl:30-31`, `tonemap.wgsl:188-192`):** 1-px-Diagonalversatz im Blur (`2 * coord + 1`) korrigieren; AO nicht über Emissives/Headlights/Sonnendirektlicht multiplizieren.
-   - **`S-09` & `PP-16` & `PP-17` (`bloom.wgsl`, `fxaa.wgsl`, `auto_exposure.wgsl`):** `isFinite`-Schutz in allen Bloom-Mips + normierte Upsample-Gewichtung; Film-Grain/Dither erst nach FXAA (`fxaa.wgsl`); Auto-Exposure über tiefes Bloom-Mip statt 64 Einzelpixel.
-   - **`S-19` (`skybox.wgsl`):** weiche 3D-Zell-Sterne statt blockiger Pixel-Sterne (`SkyboxUniforms::horizonColor.w` überträgt bereits `cloudTimeSec` laut [`Skybox.hpp:26`](../../engine/src/gpu/Skybox.hpp#L26) — keine UBO-Größenänderung nötig!).
-   - **`PP-12` (`ShadowPass.cpp:382-497`):** Dual-Pipeline (opakes Mesh mit `CullMode::Back` ohne FS vs. Alpha-Mask-Foliage) + Upload-Ring-Abbruch **vor** `LoadOp::Clear`.
-   - *(Hinweis: Tiefe Engine-RHI-Umbauten aus [`flaws.md`](../../flaws.md) Phase 4 wie Vulkan `DeletionQueue`/`R-01`, `PresentSurface`/`R-02`, `Per-Frame CpuRing`/`P-06`, Reverse-Z/`C-05` sind separat geplant und kein Blocker für `3d_racer` v0.4.)*
-4. **Schatten-Texel-Snapping & Beleuchtungs-Feinschliff (`ShadowPass.cpp`, `RacerApp.cpp`):**
-   - In [`ShadowPass.cpp`](../../engine/src/gpu/ShadowPass.cpp): sicherstellen, dass Cascade-Ortho-Projektionen auf das Schatten-Texel-Raster einrasten (verhindert jegliches Kaskaden-Shadow-Kribbeln bei weicher Kamerafahrt!).
-   - **`NightNeon`-Streckenbeleuchtung:** entlang enger Haarnadeln/Schikanen gezielt abwechselnde Cyan/Magenta-`PointLight`-Akzente auf Streetlamps (im strikten 32-Lichter-Budget mit Distanz-Priorisierung relativ zum Spieler-Auto!).
-   - **Auto-Exposure & Helligkeits-Balance unter `rock_arch`:** aktiviertes sanftes `AutoExposure` optional oder gezielte Schatten-Aufhellung (`shadowFillBoost = 0.14f`), damit unter Felsbögen kein Schwarz-Absaufen entsteht.
-5. **Kamera- & Bewegungs-Smoothness (`ChaseCamController.hpp/.cpp`):**
-   - **Getrennte Feder-Dämpfer-Kanäle:**
-     - `smoothCamPos` (horizontale Nachlauf-Feder + vertikaler Dämpfer über Kuppen),
-     - `smoothLookAt` (Vorhalt in Kurvenrichtung + sanftes Counter-Panning im Drift),
-     - `smoothBankRoll` (folgt Strecken-Überhöhung zu 45 %),
-     - `boostPunchOffset` (weicher kurzer Kamera-Zug beim Zünden von Boost/Overdrive),
-     - **Geschwindigkeits-Mikro-Shake & Landing-Thump:** minimaler hochfrequenter Cockpit-Vibrations-Offset auf Curbs (`onCurb`), Schotter (`|d| > halfWidth`) und hartem Aufsetzen (`landingReboundTimer_`).
+1. **Pre-Linearize-Depth Resolve (`EngineCore.cpp:430-455`) → Soft-Particles (`particles_render.wgsl`) & Küstentiefe (`ocean.wgsl`):**
+   - **Technischer Fix gegen GPU-Hazard:** `gpuParticles_.Render` und `oceanPass_.Render` laufen im offenen 4×-MSAA-HDR-Pass **bevor** `PreparePostProcessPass` (`depth_linearize`) läuft (`DepthReadView` liegt noch als aktives `DepthStencilAttachment` vor!).
+   - **Lösung:** Unmittelbar nach `SnapshotOpaqueToCopy` (bzw. direkt vor `OpenTransparentPass`) den vorhandenen `depth_linearize.wgsl`-Resolve (`R32Float` `linearDepthTex`) einmal ausführen (`PostProcessPass::Prepare` überspringt die doppelte Linearisierung im selben Frame!).
+   - Danach `linearDepthTex` als `@binding(2)` an `GpuParticleSystem` übergeben (Fallback: `1×1` Far-Depth):
+     - **Soft-Fade (`particles_render.wgsl`):** `depthFade = clamp((sceneZ - in.viewZ) / 0.65, 0.0, 1.0)` + prozedurale Sinus/Cos-Rauchkanten-Ausfransung bei Alpha-Partikeln (`smoke`).
+2. **Speed-Driven Radial Motion Blur, Gewitterblitze & Kamera-Tropfen (`PostProcessPass.hpp/.cpp` + `tonemap.wgsl`):**
+   - **Auto-Exposure-Problem gelöst ([`tonemap.wgsl:352`](../../engine/src/gpu/shaders/tonemap.wgsl#L352)):** Bei aktivem `enableAutoExposure_` ignoriert `tonemap.wgsl` manuelles `SetExposure()`. Deshalb `PostProcessExtraUniforms` ([`PostProcessPass.hpp:38-47`](../../engine/src/gpu/PostProcessPass.hpp#L38-L47)) sauber von `208 B` auf **`224 B`** um `glm::vec4 extraEffects{0.0f}; // x: rainLensIntensity, y: radialBlurStrength, z: lightningFlash01, w: unused` erweitern (`static_assert` + `tonemap.wgsl` synchron anpassen) und Setter `SetRainLensIntensity(float)`, `SetMotionBlurIntensity(float)`, `SetLightningFlash(float)` an `PostProcessPass` ergänzen!
+   - **Effekte in `tonemap.wgsl`:**
+     - **Gewitterblitze (`extraEffects.z > 0.01`):** `hdrColor *= (1.0 + fxUbo.extraEffects.z * 0.85)` **VOR** `activeExposure` (so wirken Blitze auch mit Auto-Exposure!). Dazu Skybox-Flash + `thunder_crack.wav` mit `0.4..1.1 s` Delay.
+     - **Kamera-Linsen-Regentropfen (`extraEffects.x > 0.01`):** prozedurale laufende Tropfen (`12×7` & `20×11`) nur am äußeren Bildrand (`length(uv - 0.5) > 0.24`), brechen `hdrTex` sanft.
+     - **Radial Motion Blur (`extraEffects.y > 0.01`):** 8-Tap-Radialzug zentriert auf `(0.5, 0.56)` für `length(uv - center) > 0.22` (Spieler-Auto bleibt im Zentrum 100 % scharf; skaliert ab `150 km/h` & beim Boost!).
+3. **Dynamischer 3-Spot-Pool für KI-Rivalen, Volumenlicht-Kegel & Terrain-CSM-Schatten:**
+   - **3 gepoolte Rivalen-Spots (`rivalSpotPool_[0..2]` in [`RacerApp.cpp`](src/app/RacerApp.cpp)):** Statt statischer Spots nur für Rivalen `0..1` wandern 3 gepoolte Spot-Light-Nodes pro Frame auf die 3 nächsten KI-Rivalen (innerhalb 32-Lichter-Budget!). Zusätzlich erhalten bremsende KI-Rivalen rote Brems-Halos (`SpriteRenderer`).
+   - **Volumenlicht-Kegel (`LightCone_Mesh`):** halbdurchsichtiger Kegelstumpf mit Fresnel-Falloff (`NightNeon`/`Rain`) an Spieler-/Rivalen-Scheinwerfern, dem **`28 m` Leuchtturm-Suchstrahl** und nahen Straßenlaternen.
+   - **Terrain-CSM-Schatten ([`BeachTerrainPass`](src/render/BeachTerrainPass.hpp) + `src/render/shaders/terrain_shadow.wgsl`):** ausgedünnter `160×160`-Shadow-Indexbuffer + 4-Slot-Ring-UBO (`4 × 256 B`) → Klippen, Berge & Canyon-Wände werfen bei `GoldenSunset` echte Schatten über den Track!
+   - **Tageszeit-kalibriertes Auto-Exposure:** konfigurierbare `autoExposureKey_` / `minExposure_` / `maxExposure_` (`Day`: `key=0.24`, `Sunset`: `0.22`, `NightNeon`: `key=0.14 [0.55..1.45]` gegen graues Aufhellen der Nacht!).
+4. **Verbleibende `flaws.md`-Grafik-Fixes mit direktem Einfluss auf den 3D-Racer:**
+   - **`S-04` (`pbr.wgsl:996-1000`):** Transmission/Glas-Spekular nicht zu 96 % wegmischen → glänzende Scheinwerfergläser & Cockpitscheiben!
+   - **`S-05` (`pbr.wgsl:946-965`):** IBL Multiscatter (`Ems`) + `ao` auch auf Clearcoat-IBL (`ccEnv * ccFresnel * ccFactor * ao`).
+   - **`S-07` (`gtao_blur.wgsl:30-31`, `tonemap.wgsl:188-192`):** 1-px-Blur-Versatz (`2 * coord + 1`) beheben; AO nicht über Emissives/Headlights legen.
+   - **`S-09` & `PP-16` & `PP-17` (`bloom.wgsl`, `fxaa.wgsl`, `auto_exposure.wgsl`):** `isFinite` + normierter Bloom; Grain/Dither nach FXAA; Auto-Exposure über tiefes Bloom-Mip.
+   - **`S-19` (`skybox.wgsl`):** weiche 3D-Zell-Sterne (`cloudTimeSec` bereits in `SkyboxUniforms::horizonColor.w`).
+   - **`PP-12` (`ShadowPass.cpp:382-497`):** Dual-Pipeline (Opaque Back-Cull ohne FS vs. Alpha-Foliage) + Abbruch vor `LoadOp::Clear`.
+   - *(Hinweis: Tiefe Engine-RHI-Umbauten aus [`flaws.md`](../../flaws.md) Phase 4 wie Vulkan `DeletionQueue`/`R-01`, `PresentSurface`/`R-02`, `Per-Frame CpuRing`/`P-06`, Reverse-Z/`C-05` sind separat geplant.)*
+5. **Schatten-Texel-Snapping, `NightNeon` & Kamera-Smoothness (`ShadowPass.cpp`, `ChaseCamController.hpp/.cpp`):**
+   - Cascade-Texel-Snapping in [`ShadowPass.cpp`](../../engine/src/gpu/ShadowPass.cpp); abwechselnde Cyan/Magenta-Kurvenlichter bei `NightNeon` (im 32-Light-Budget); `shadowFillBoost = 0.14f` unter Felsbögen/Tunneln.
+   - `ChaseCamController`: getrennte Feder-/Dämpferkanäle (`smoothCamPos`, `smoothLookAt`, `smoothBankRoll`, `boostPunchOffset`, Curb-/Schotter-/Landing-Mikroshake).
 
 ---
 
-## Block H5 — Gameplay-Erweiterungen (`racer_sim`)
+## Block H5 — Physik-Vollendung & Gameplay-Erweiterungen (`racer_sim`)
 
-1. **Apex-Mastery & Near-Miss-System (`ArcadeCar.cpp`, `RaceWorld.cpp`, `RacerTypes.hpp`):**
-   - `SimEventType` erweitern um `ApexHit`, `NearMiss`, `OverdriveIgnite`, `TrackProgressMilestone`.
+1. **Rückwärtsgang (`Reverse`) + Gate-Schutz ([`ArcadeCar.cpp`](src/sim/ArcadeCar.cpp), [`RaceSession.cpp`](src/sim/RaceSession.cpp)):**
+   - `bool isReversing{false}`, `reverseHoldTimer_`: bei `!isAirborne && |v| < 3.5 km/h && brake > 0.25 && throttle < 0.1` für `0.18 s` → `isReversing = true`, `gear = -1`, max. `-38 km/h` (`12.5 m/s²`), umgekehrte Lenkung & rücklaufendes `wheelSpinRad`.
+   - **Anti-Cheat-Schutz:** `RaceSession::Step` (`checkGate`) prüft zusätzlich `!carState.isReversing`, damit Rückwärtsrollen über die Start-/Ziellinie niemals eine Runde gutschreibt (`WrongWay` prüft weiterhin Nase vs. Tangente, sodass normales Zurücksetzen keinen Fehlalarm auslöst!).
+2. **Vollwertige `ResolveCarPairCollision` (`Player↔Rival` & `Rival↔Rival`) + AI-Schutz ([`RaceWorld.cpp`](src/sim/RaceWorld.cpp), [`AiRivalController.cpp`](src/sim/AiRivalController.cpp)):**
+   - Gemeinsame Funktion für **alle** Fahrzeugpaare (`Player↔Rival` und `Rival[i]↔Rival[j]`):
+     - **Auffahren (`|ds| ∈ [2.2, 4.35 m], |dd| < 1.55 m`):** Längs-Impulsübertrag (`dv`-Transfer + `pitchSpring_` Nicken/Squat + `CarBump` + Heck-Funken!).
+     - **Seiten-Rempler (`|dd| ∈ [1.45, 2.05 m], |ds| < 4.1 m`):** Elastische Seitentrennung + abfangbarer Yaw-Impuls (`±0.12..0.28 rad/s`).
+   - **AI↔AI-Ausweichen & `sectorMask` (`AiRivalController.cpp:124`):** Rivalen weichen auch anderen Rivalen vor ihnen aus und nutzen eine `uint8_t sectorMask` (`0b01 | 0b10`), damit ein Rückwärts-Bump über `s = 0` keine Falschrunde zählt!
+3. **CPU-Aquaplaning, Auslaufzonen, Downforce, Air-Pitch & zerstörbare Rand-Props:**
+   - **Aquaplaning (`EvaluateTrackPuddleMask` gespiegelt zu `track.wgsl`):** Bei `isRain && puddle > 0.38 && !isAirborne && speed > 60`: lokaler Grip `0.62`, Wasserwiderstand `-2.4 m/s²`, neues **`SimEventType::PuddleSplash`** → Wasserfontäne + Rumble + `puddle_splash.wav`!
+   - **Off-Road-Auslaufzonen (`TrackControlPoint::runoffWidthM`):** Sand-/Schotterstreifen außen mit erhöhtem Rollwiderstand (`+14 m/s²`), Grip `0.58` & Kiespartikeln statt harter Sofortwand.
+   - **Aero-Downforce, Air-Pitch & Lande-Impact:** `aeroDownforceGripBonus` steigert Highspeed-Kurvengrip; in der Luft (`isAirborne`) neigen `throttle`/`brake` die Fahrzeugnase (`±6°`); harte Landung (`|vy| > 8 m/s`) kostet bis `7 %` Speed + Unterboden-Funken!
+   - **Umfahrbare Rand-Props (`isDestructible`):** Pylonen, Tumbleweeds & Holzzäune fliegen ballistisch weg (`AnimateScenery`, `1.5 %` Speedverlust + Splitter).
+4. **Apex-Mastery & Near-Miss-System (`ArcadeCar.cpp`, `RaceWorld.cpp`, `RacerTypes.hpp`):**
+   - `SimEventType` erweitern um `ApexHit`, `NearMiss`, `OverdriveIgnite`, `TrackProgressMilestone`, `PuddleSplash`.
    - **Near-Miss (`RaceWorld.cpp`):** Wenn der Spieler mit `> 150 km/h` (und Relativgeschwindigkeit `> 25 km/h`) innerhalb `|ds| < 3.2 m` und `1.95 m < |dd| < 2.95 m` ohne Kontakt an einem KI-Rivalen vorbeizieht -> **`NEAR MISS! +12 % BOOST & +350 PTS`** (Cooldown `1.5 s` pro Rivale).
    - **Apex-Mastery:** Innerhalb von Kurven (`|curvature| > 0.015`) innen über den Curb räubern (`onCurb && speedKmh > 125`) -> **`APEX! +200 PTS`**, erhält aktive Drift-Combo-Zeit!
-2. **Turbo-Overdrive (`ArcadeCar.cpp`):**
+5. **Turbo-Overdrive (`ArcadeCar.cpp`):**
    - Bei `boostPercent >= 80 %` und Boost-Doppel-Tap (oder durch Halten nach `BoostIgnite` ab > 80 %) zündet **`OVERDRIVE`**: `+14 km/h` zusätzlicher Peak, violett-blauer Flammenstrahl, erhöhtes FOV & `Backfire`-Burst.
-3. **Dynamisches Wetter-Morphing (`RaceWorld.hpp/.cpp` + `RacerApp.cpp`):**
+6. **Dynamisches Wetter-Morphing (`RaceWorld.hpp/.cpp` + `RacerApp.cpp`):**
    - Neuer Parameter `float weatherWetness_{0.0f}` (`[0..1]`): bei `--dynamic-weather` oder `F7` füllen und leeren sich Straßenpfützen, Regen-Intensität und Wet-Grip weich über **12 Sekunden** statt hartem Sprung!
-4. **Rivalen-Persönlichkeiten & Zielmedaillen (`AiRivalController`, `SaveManager`):**
-   - 5 benannte Rivalen (*„Kaito“*, *„Elena“*, *„Vex“*, *„Sora“*, *„Dante“*) mit individuellen Skill-/Aggressivitäts-Multiplikatoren.
+7. **Rivalen-Persönlichkeiten & Zielmedaillen (`AiRivalController`, `SaveManager`):**
+   - 5 benannte Rivalen (*Valkyrie*, *Solaris*, *Cobalt*, *Emerald*, *Violet*) mit individuellen Skill-/Aggressivitäts-Multiplikatoren & passenden Lackierungen (`tint`).
    - Strecken-Medaillen-Schwellenwerte (*Bronze / Silber / Gold / Platin*) in `data/tracks/*.json` -> persistiert in `SaveManager`.
-5. **Photo-Mode 2.0 (`RacerApp.cpp`):**
+8. **Photo-Mode 2.0 (`RacerApp.cpp`):**
    - `H` schaltet echten **Photo-Pause-Modus** ein: Simulation friert exakt am aktuellen Frame ein; **Maus-Drag / Pfeiltasten + Mausrad** orbitieren/zoomen die Kamera frei ums Auto; `[ / ]` wechselt Fokus-Distanz (`DoF`) & `G` schaltet `ColorGradingPreset` (`WarmCinema`, `CoolSciFi`, `BleachBypass`, `Noir`); `F12` speichert direkt nach `screenshots/photo_<timestamp>.png`!
-6. **Fehlende Spielmodi aus [`uebersicht-gameplay.md`](uebersicht-gameplay.md) (*Drift Attack* & *4-Biom-Grand-Prix*):**
+9. **Fehlende Spielmodi (*Drift Attack* & *4-Biom-Grand-Prix*):**
    - **`enum class GameMode { ArcadeRace, TimeTrial, DriftAttack, GrandPrix }` in `RaceWorld` / `RacerHud`:**
      - **`DriftAttack`:** 1- oder 2-Runden-Punktejagd ohne KI-Blockaden (oder mit Geist) mit Bronze/Silber/Gold-Drift-Score-Zielen und separatem Best-Score in `SaveManager`.
      - **`GrandPrix`:** automatische 4-Rennen-Tour (*Coral Coast → Alpine Ridge → Red Rock → Bay Bridge Metro*) mit Punktevergabe pro Rennen (`10 / 6 / 4 / 3 / 2 / 1`) und Pokal-Auswertung nach Lauf 4!
-7. **Doku-/WASM-Hygiene aus [`uebersicht-gameplay.md`](uebersicht-gameplay.md) (`F1`, `F8`, `M6`):**
-   - In [`uebersicht-gameplay.md`](uebersicht-gameplay.md#L5) tote Links (`ai-instructions-grafik-sound.md`, `ai-instructions-game-engine.md`) auf [`plan-next-prototype.md`](plan-next-prototype.md) umbiegen (`F8`).
-   - *(Optional später nach Desktop-Abnahme)* [`games/3d-racer/CMakeLists.txt`](CMakeLists.txt#L20): Emscripten-Entry für Browser-WebGPU vorbereiten (`if(NOT EMSCRIPTEN)` lockern, `racer_sim` ist bereits plattformneutral).
+10. **WASM-Vorbereitung (`F1`, `M6`, optional nach Desktop-Abnahme):**
+   - [`games/3d-racer/CMakeLists.txt`](CMakeLists.txt#L19): Emscripten-Entry für Browser-WebGPU vorbereiten (`if(NOT EMSCRIPTEN)` lockern, `racer_sim` ist bereits plattformneutral).
 
 ---
 
@@ -422,13 +452,13 @@ Alle 3 Fahrzeugklassen ([`tools/assets/gen_car.py`](tools/assets/gen_car.py)) be
 1. **Tachometer + Drehzahl-Balken + Drift-Winkel-Anzeige (`RacerHud.cpp` über `bgl::ui` `AddProgress` + `AddLabel` + `WidgetStyle::skewX`):**
    - Unterhalb/neben der `KM/H`- und `GEAR`-Anzeige: **farbiger `AddProgress`-RPM-Balken (`SetProgress(rpm01)` + dynamisches `SetColor(...)` auf das `UiWidget`: Grün → Cyan → Gelb → blinkender Rot-Begrenzer `SHIFT!` per `AddLabel`)**, **Ladedruck/Overdrive-Badge** sowie beim Driften eine kompakte **Schlupfwinkel-Leiste (`AddProgress` + `SetProgress` + `±45°`-Label)** unter `DRIFT +PTS`. *(Nutzt exakt [`UiContext.hpp`](../../engine/src/ui/UiContext.hpp#L62-L125): `SetColor` setzt bei `ProgressData` `fillColor`, `SetProgress` setzt den Füllstand!)*
 2. **Live-Abstands- & Sector-Tower (`RacerHud.cpp`):**
-   - Kompakte 3-Zeilen-Rennleiter oben links: Rivalenname & Abstand (`▲ Kaito +0.4s` / `▼ Elena -1.1s`) sowie Sektor-Farbbalken (*Violett/Grün/Rot*).
+   - Kompakte 3-Zeilen-Rennleiter oben links: Rivalenname & Abstand (`▲ Valkyrie +0.4s` / `▼ Solaris -1.1s`) sowie Sektor-Farbbalken (*Violett/Grün/Rot*).
 3. **Cinematic Countdown-Flyby & Finish-Podium (`ChaseCamController` + `RacerApp` + `RacerHud`):**
    - **0.0–2.7 s Countdown:** Kamera fährt weich aus einer Tiefwinkel-Front-3/4-Perspektive entlang der 6 gestarteten Fahrzeuge zurück hinter das Spieler-Auto und rastet exakt auf `GO!` ein!
    - **Finish-Podium:** Kamera umkreist langsam das Spieler-Auto mit aktivem Bokeh-DoF; Finish-Panel zeigt erreichte Medaille (*PLATIN / GOLD / SILBER / BRONZE*), Drift-Score, Near-Misses, Next-Track- & Replay-Ghost-Buttons.
 4. **Minimap (`MinimapPass.cpp`) & Audio (`gen_racer_audio.py`, `RacerAudio.cpp`):**
    - `MinimapPass`: gerichteter Spieler-Pfeil (rotiert nach `yawRad`), Boost-Pad-Punkte auf der Strecke, schimmernde Gold-Spur bei Bestzeit-Pace.
-   - `RacerAudio` + `gen_racer_audio.py`: neue synthetisierte Samples **`turbo_flutter.wav`** (beim Gaswegnehmen nach Boost/hohem RPM), **`exhaust_pop.wav`** (Runterschalten & Backfire), **`near_miss_whoosh.wav`**, **`thunder_distant.wav`** (gelegentlich im Regensturm).
+   - `RacerAudio` + `gen_racer_audio.py` *(Voice-Cleanup-Budget von `SoundEngine` ~16 aktive Voices beachten!)*: neue synthetisierte Samples **`turbo_flutter.wav`** (beim Gaswegnehmen nach Boost/hohem RPM), **`exhaust_pop.wav`** (Runterschalten & Backfire), **`near_miss_whoosh.wav`**, **`thunder_crack.wav`** (Doppel-Peak bei Blitz + Delay), **`puddle_splash.wav`**, **`rubber_debris.wav`** sowie **`tunnel_ambience_loop.wav`** (modulierter Hall bei `isTunnel`).
 
 ---
 
@@ -458,8 +488,12 @@ Führe nach **jedem** Block den zugehörigen Gate-Check durch — niemals alles 
   NAGA_WASM_PATH=/tmp/naga_tools/node_modules/naga-wasm/dist/node.js node engine/scripts/compile_shaders_spirv.mjs --check
   ```
 - **Gate H5–H6 (Gameplay, UI, Audio & Vollabnahme):**
+  *(Neue Tests in `racer_sim_tests` ergänzen für: Reverse-Gang + Sektor-Schutz, Player↔Rival- & Rival↔Rival-Kollision, `EvaluateTrackPuddleMask` / `PuddleSplash` sowie `DriftAttack`/`GrandPrix`!)*
   ```bash
   python3 games/3d-racer/tools/assets/gen_racer_audio.py && \
+  NAGA_WASM_PATH=/tmp/naga_tools/node_modules/naga-wasm/dist/node.js node engine/scripts/compile_shaders_spirv.mjs && \
+  NAGA_WASM_PATH=/tmp/naga_tools/node_modules/naga-wasm/dist/node.js node games/3d-racer/tools/compile_racer_shaders.mjs && \
+  NAGA_WASM_PATH=/tmp/naga_tools/node_modules/naga-wasm/dist/node.js node engine/scripts/compile_shaders_spirv.mjs --check && \
   python3 engine/scripts/check_layering.py && \
   python3 engine/scripts/check_shader_sync.py && \
   cmake --build build/Release --target 3d_racer racer_sim_tests bgl_unit_tests -j8 && \
@@ -474,3 +508,34 @@ Führe nach **jedem** Block den zugehörigen Gate-Check durch — niemals alles 
   ./build/Release/3d_racer --backend webgpu --track data/tracks/coral_coast.json --headless --frames 25 --screenshot /tmp/racer_v4_webgpu.png
   ```
 - **Pflicht-Sichtprüfung aller 7 Screenshots via `read_file`:** Carbon-/Bremsscheiben-Texturen, sichtbare Querlenker/Bremssättel, aktive Spoiler-/Scheibenwischer-/Vogelflügel-Animationen, Radial Motion Blur bei Action-Shots, glühendes Wellenkamm-SSS am Strand, schimmernde Ideallinie & Nässe auf Asphalt, *Bay Bridge Metro* Viadukt + Hängebrücke + Skyline (ohne `AgX`-Milchschleier!), sowie saubere HUD-Anzeigen (RPM, Drift-Winkel, Rivalen-Abstand, Minimap-Pfeil).
+
+---
+
+# Anhang A — Produkt-Design, Steuerung, Drift-Ökonomie & Meilenstein-Referenz (v0.1–v0.4)
+
+> Kompakt-Referenz aller Design-, Steuerungs-, Schema- und Architektur-Entscheidungen für sämtliche Prototypen.
+
+## A.1 Vision, Design-Säulen & 4 Biome
+- **Sub-Genre:** High-Speed **3D Drift-Arcade-Racer** (*Ridge Racer* × *OutRun*) mit Fokus auf Flow, kontrollierte Drifts, Boost-Kicks und `0 ms` Instant-Restart (`R`).
+- **Design-Säulen:** (1) Sofort zugänglich, tief zu meistern (Drift-Switch `×2`–`×5`, `CLOSE!`, `CURB!`, `APEX!`, `NEAR MISS!`); (2) Maximale Lesbarkeit bei `235–316 km/h`; (3) Risiko-Reward (näher an Wand/Curb driften lädt `DRIFT +PTS` und `BOOST` schneller).
+- **4 Biome & Zielbilder:**
+  1. **Coral Coast Loop** (`beach`, [`image.png`](image.png), ~2,15 km / 48–55 s) — weite Küsten-Drifts, leichter Höhenzug, Strand & Ozean.
+  2. **Alpine Ridge Pass** (`alpine`, [`image copy.png`](image%20copy.png), ~2,45 km / 55–65 s) — Steigungen/Gefälle, Haarnadeln, `Airborne`-Sprungkuppen.
+  3. **Red Rock Canyon** (`canyon`, [`image copy 2.png`](image%20copy%202.png), ~2,30 km / 50–60 s) — enge Canyon-Passagen (`CLOSE!`), Felsbogen-Unterfahrten (`rock_arch.glb`).
+  4. **Bay Bridge Metro** (`city`, [`image copy 3.png`](image%20copy%203.png), ~2,60 km / 58–68 s) — High-Speed-Viadukt (`isElevatedBridge`), 90°-Hafenkurven, Hängebrücke & Skyline.
+
+## A.2 Steuerung & Fahrphysik-Ökonomie
+| Aktion | Gamepad (DualSense / Xbox, `0.12` DZ) | Tastatur |
+| :--- | :--- | :--- |
+| **Lenken** | Linker Analog-Stick (`X`) | `A` / `D` oder `←` / `→` *(Ramp-Shaping)* |
+| **Gas / Bremse / Rückwärts** | `R2` / `L2` (`0.05` DZ) | `W`/`↑` / `S`/`↓` *(im Stand `0.18 s` halten → Reverse)* |
+| **Drift / Nitro-Boost** | `L1` oder `Square` / `R1` oder `Cross` | `Leertaste` / `Shift` |
+| **Blick zurück / Cam / Photo** | `Triangle` / `Y` | `C` / `V` / `H` |
+| **Respawn / Restart / Pause** | `Circle` / `Options` (`L3+R3`) | `Backspace` / `R` / `Esc` |
+| **Live-Modi & Dev-Tools** | — | `F3` Telemetrie · `F4` Tuning · `F5` Reload · `F6` Tageszeit · `F7` Wetter · `F8` Ray Tracing · `F12` Photo-Save |
+
+- **Core-Zahlen (Baseline *Azure GT Coupe*):** Normal `235 km/h`, Nitro `295 km/h`, 6-Gang `[55, 98, 142, 188, 232, 295] km/h` (`-8 km/h` Hysterese); Start-Boost Fenster `[-0.25 s .. +0.08 s]` um `GO!` (`+22 km/h`); Drift-Entry `>= 90 km/h` & `|steer| >= 0.35`, Winkel `18°–40°`, Switch-Fenster `0.85 s` (`×1..×5`); Exit-Boost Tiers (`0.6 s → +12 km/h`, `1.5 s → +22 km/h`, `2.8 s → +32 km/h`); Boost-Tank (`100 %`, zündbar ab `33.3 %`, Drain `18.5 %/s`, Drift `16 %/s`, `CLOSE! +50 %`, `CURB! +25 %`, Boost-Pad `+20 %`); `WallSlide` weich `<= 25°` vs. hart `> 25°` (`×0.65`, `COMBO LOST`); Anti-Shortcut 3 Sektoren (`33 %`, `66 %`, `100 %`), `WRONG WAY!` ab `> 0.6 s`.
+
+## A.3 Meilenstein-Historie (`M0–M6`) & Architektur-Baseline (`F1–F9`)
+- **`M0` (Engine-Prep)** → **`M1` (Teststrecke)** → **`M2` (Drift & Boost)** → **`M3` (Coral-Coast-Look)** → **`M4` (Loop/HUD/VFX/Audio)** → **`M5` (Tooling/Ghost/Polish, v0.2)** → **`M6` (4-Biom-Tour, KI & Hyper-Detail, v0.3–v0.4)**.
+- **Baseline:** Native Desktop (Vulkan 1.3 & `wgpu-native`) vor WASM (`F1`); `3d-racer/` via `BUILD_RACER` (`F2`); prozedurale Runtime-Strecken aus `data/tracks/*.json` (`F3`); natives `bgl::ui` + `MinimapPass` (`F4`); eigener `TrackPass` (`F5`); Soft Comic-PBR ohne Ink-Outlines (`F6`); Blender 5.x Generatoren (`F7`); **genau 1 konsolidierter Masterplan [`plan-next-prototype.md`](plan-next-prototype.md)** (`F8`); Biom-Reihenfolge Beach → Alpine → Canyon → City (`F9`).
