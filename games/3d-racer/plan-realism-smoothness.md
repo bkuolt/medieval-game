@@ -1,12 +1,62 @@
 # 3D Racer — Präzisions-Implementierungsplan v0.5 (für Gemini Helium)
 
-> **Ziel-Modell:** **Gemini Helium**  
-> **Empfohlenes Thinking Effort für Gemini Helium:**
-> - **Empfohlen (Phasenweise Abarbeitung — Phase 1 → 2 → 3 → 4 → 5 → 6 einzeln beauftragen):** **`High`** pro Phase *(minimiert Kontext-Drift, jede Phase wird sofort gebaut und über ihr Gate geprüft)*.
-> - **Alternativ (alles in einem Durchlauf ohne Pause):** **`XHigh`** *(nur sinnvoll bei ausreichend großem Kontextbudget, da Engine-, Sim-, Shader-, Audio- und 5 Blender-Skripte angefasst werden)*.
-> - **Kein `Low`/`Medium` verwenden:** Die Simcade-Reifenphysik, `SmoothDamp`-Mathematik, `VisualCarState`-Synchronisation und Class-A-Blender-Geometrie erfordern exakte Vorzeichen-, Einheiten- und Pivot-Präzision.
+> **Ziel-Modell:** **Gemini Helium** · **Thinking Effort:** **`High`** pro Phase (empfohlen, je Phase eine eigene Session) · **`XHigh`** nur bei Komplett-Durchlauf in einer Session · **nie `Low`/`Medium`** (Reifenphysik, `SmoothDamp`, `VisualCarState`, Blender-Pivots erfordern exakte Vorzeichen/Einheiten).
 >
-> **Basis:** Baut auf dem bestehenden Stand von [plan-next-prototype.md](plan-next-prototype.md) (v0.4) auf. **Implementiere strikt Phase 1 → Phase 2 → Phase 3 (inkl. Audio-Engine & Partikel) → Phase 4 (Engine-Performance-Optimierungen `Perf-1..Perf-10`) → Phase 5 (Public Beta Readiness) → Phase 6 (Vollständige Gesamt-Verifikation, Benchmarks & Beta-Abnahme) in genau dieser Reihenfolge und prüfe nach jeder Phase das zugehörige Gate.**
+> **Basis:** Stand von Commit `a01c517` (Branch `3D-racer`) auf Grundlage von [plan-next-prototype.md](plan-next-prototype.md) (v0.4 — **nicht verändern**). Reihenfolge strikt: **Phase 1 → 2 → 3 → 4 → 5 → 6**, nach jeder Phase das Gate grün.
+
+## H. Ausführungsprotokoll für Gemini Helium (VOR jeder Session lesen)
+
+### H.1 Arbeitsweise pro Session
+1. **Lies nur:** Abschnitt `H`, Abschnitt `0` und **die eine beauftragte Phase**. Andere Phasen nicht vorab umsetzen (Ausnahme: explizit genannte Abhängigkeiten in `H.4`).
+2. **Pro Aufgabe exakt diese Schleife:** (a) referenzierte Datei/Funktion per Symbolsuche öffnen — **Zeilennummern im Plan sind Hinweise (Stand `a01c517`) und können driften**; maßgeblich ist der Symbolname. (b) Ändern. (c) Betroffenes Target bauen (`cmake --build build/Release --target <t> -j8`). (d) Passende Tests laufen lassen. (e) Erst bei Grün zur nächsten Aufgabe.
+3. **Nach jedem grünen Phasen-Gate:** `git add -A && git commit -m "feat(3d-racer): phase <N> - <kurz>"`. Kein Push (macht der Nutzer).
+4. **Fortschritt protokollieren** in `games/3d-racer/plan-progress.md` (neu anlegen): je Aufgabe `[x]`/`[ ]`, abweichende Entscheidungen, offene Punkte. Bei Session-Neustart zuerst diese Datei lesen.
+
+### H.2 Harte Regeln (nie verletzen)
+- **Keine neuen externen Abhängigkeiten** (kein vcpkg/apt/npm-Paket), außer optional vorhandenes `toktx` (`Perf-9`, mit Fallback).
+- **Shader:** nur Standard-WGSL, kein `#include` in Racer-WGSL, jede neue Engine-`.wgsl` in `ShaderManager.cpp` + `compile_shaders_spirv.mjs` registrieren (`check_shader_sync.py` muss grün sein).
+- **Test-Verträge** aus Abschnitt `0.6` bleiben unverändert grün; bestehende Tests **nie** abschwächen/löschen, um ein Gate zu bestehen.
+- **`games/medieval/`** nur für die Depth-Format-Umstellung (Aufgabe 3.1) anfassen.
+- **Build** immer `-j8`, nie `-j` ohne Zahl. **Headless-Läufe** (`--headless`) müssen ohne Benutzerinteraktion durchlaufen (auch nach Phase 5 mit Titelmenü).
+- **Keine Platzhalter/TODO-Stubs** als "fertig" markieren; was nicht geschafft wird, in `plan-progress.md` als offen dokumentieren.
+
+### H.3 Stop-/Eskalationsregel
+- Scheitert ein Gate **3×** an derselben Ursache: Aufgabe per `git restore`/`git stash` zurückrollen, Ursache + versuchte Fixes in `plan-progress.md` notieren, mit der nächsten **unabhängigen** Aufgabe (siehe `H.4`) fortfahren und am Session-Ende melden.
+- Widerspricht der Plan dem tatsächlichen Code (Symbol existiert nicht, Signatur anders): **Code ist die Wahrheit** — minimal-invasive Anpassung wählen, Abweichung in `plan-progress.md` begründen.
+
+### H.4 Abhängigkeiten & Prioritäten
+| Aufgabe | Hängt ab von | Priorität |
+|---|---|---|
+| 1.1 → 1.2 → 1.3 (KI-Basis-Bremsen) | — | **MUSS** |
+| 2.1 Fullscreen/ESC/WebGPU-Default | — | **MUSS** |
+| 2.2 Single-Submit (`OnBeforeGpuSimulate`) | — | **MUSS** |
+| 2.3 `VisualCarState` | 1.2 (neue State-Felder) | **MUSS** |
+| 2.4 Input · 2.5 Animation · 2.6 Kamera | 2.3 | **MUSS** |
+| 3.1 Licht/Bloom/Depth32 | — | **MUSS** |
+| 3.2 Track/Terrain/Ozean-Shader | 3.1 | SOLL |
+| 3.3 Assets (Blender) | — (Blender muss installiert sein, sonst überspringen + dokumentieren) | SOLL |
+| 3.4 Audio-Engine | — | SOLL |
+| 3.5 Partikel 2.0 (80-B-Layout, Shading, Emitter) | 1.2 (`wheelLoadN`) | SOLL |
+| Perf-1, Perf-2, Perf-3 | Perf-2 vor Perf-3 | **MUSS** |
+| Perf-4 (`AliveList`/`DrawIndirect`) | 3.5 | **MUSS** |
+| Perf-5, Perf-6, Perf-7 | Perf-6 nach 3.1 (Depth32) | SOLL |
+| Perf-8, Perf-9 | — | SOLL |
+| Perf-10 (Profiler + `--quality`) | Perf-5..7 (Presets steuern deren Parameter) | **MUSS** |
+| 5.1 Spiel-Loop/Menüs/Settings | Perf-10 (Presets im Menü) | **MUSS** |
+| 5.2 KI-Ausbau (Schwierigkeit, Klassen) | 1.3 | **MUSS** |
+| 5.3 Grafik-/HUD-Polish | 3.x | SOLL |
+| 5.4 TAA & Prewarm | Perf-7 | KANN |
+
+### H.5 CLI-Flag-Register (wer führt welches Flag ein)
+| Flag | Status | Eingeführt in |
+|---|---|---|
+| `--headless`, `--validation`, `--backend`, `--weather`, `--time`, `--frames`, `--width`, `--height`, `--screenshot`, `--track`, `--car`, `--rt`, `--no-focus-pause` | existiert (`main.cpp`) | — |
+| `--windowed`, `--no-vsync` | neu | Aufgabe 2.1 |
+| `--msaa 1\|2\|4` | neu | Perf-5 |
+| `--quality low\|balanced\|high\|ultra` | neu | Perf-10 |
+| `--quick-race` | neu | Aufgabe 5.1 |
+
+Gate-Kommandos einer Phase dürfen nur Flags verwenden, die bis einschließlich dieser Phase existieren.
 
 ---
 
@@ -206,11 +256,21 @@ Implementiere in [`src/sim/ArcadeCar.cpp`](src/sim/ArcadeCar.cpp) folgenden klar
      - Falls `vDotN > 0.0f`: reflektiere Normalanteil mit Elastizität `e = 0.24f`, dämpfe Tangentialgeschwindigkeit um `1.0f - 0.18f * (vDotN / max(speedMs, 1.0f))`, projiziere zurück in `(vForward_, vLateral_)` und drehe `yawRate_` sanft Richtung Wand-Tangente (`yawRate_ += WrapAnglePi(tangentYaw - state_.yawRad) * 2.5f`).
    - In [`src/sim/RaceWorld.cpp`](src/sim/RaceWorld.cpp#L47-L56): Ergänze `ArcadeCar::ApplyLateralImpulse(float deltaVLatMs, float yawKickRadSec)` und rufe sie in `ResolveCarPairCollision` bei Seitenremplern zusätzlich zu `ApplyExternalBump` auf.
 
+### Aufgabe 1.3 — KI-Basis-Kurvenbremsen (`AiRivalController.cpp`) *(Pflicht, sonst crasht die KI mit der neuen Physik)*
+
+> **Grund:** [`AiRivalController::Step`](src/sim/AiRivalController.cpp#L99) setzt aktuell konstant `input.throttle = 1.0f`. Mit echter Reifenphysik (Aufgabe 1.2) fliegen die Rivalen sonst in jeder engen Kurve ab und `AiRivalsTest` kann rot werden.
+
+1. Werte Krümmung an `s + {18, 48, 85} m` aus (`track.EvaluateAtS(track.WrapS(...)).curvature`) und berechne je Punkt `vMax = sqrt(muEff * 9.81f / max(|curv|, 1e-4f))` mit `muEff = rivalCfg.physics.tireGripMu * wetGripFactor * 0.92f`.
+2. Bremsweg-Check: `vReq = sqrt(vMax² + 2 * decel * dist)` mit `decel = 0.85f * muEff * 9.81f`; ist `speedMs > vReq` für einen der Punkte → `input.throttle = 0.0f`, `input.brake = clamp((speedMs - vReq) / 6.0f, 0.25f, 1.0f)`; sonst Gas wie bisher.
+3. Rubberbanding (bestehende Logik) bleibt, darf aber den Brems-Befehl **nicht** überschreiben.
+4. Schwierigkeitsgrade, echte Fahrzeugklassen und Abwehrverhalten folgen erst in Aufgabe 5.2.
+
 - **Gate Phase 1:**
-  - Ergänze 3 Unit-Tests in [`tests/test_arcade_car.cpp`](tests/test_arcade_car.cpp):
+  - Ergänze 4 Unit-Tests (`tests/test_arcade_car.cpp` bzw. `tests/test_ai_rivals.cpp`):
     1. `WeightTransferShiftsFrontAndRearLoads` (Vollgas erhöht `wheelLoadN[2..3]`, Vollbremsung erhöht `wheelLoadN[0..1]`).
     2. `BankedCornerGeneratesHigherSustainedSpeed` (`bankDeg = 12°` erlaubt engere/schnellere Kurve ohne Abflug).
     3. `PowertrainReachesTopSpeedEquilibriumWithoutNaN`.
+    4. `AiRivalsBrakeBeforeTightCornersWithoutWallHardImpact` (3 Runden auf `coral_coast`, kein `WallHardImpact`-Event eines Rivalen).
   ```bash
   cmake --build build/Release --target racer_sim_tests -j8 && ./build/Release/racer_sim_tests
   ```
@@ -576,7 +636,7 @@ Für echte Studio-/Photogrammetrie-Drops (sobald online ausgeführt oder Dateien
      - **Rotation & Expansion:** `rotRad += angularVel * dt`; bei `typeId == 0u` (Smoke) steigt Partikelradius glatt mit Alter (`growthParam`) und verliert langsam Auftrieb durch Luftmischung.
      - **Schwarzkörper-Abkühlung (`typeId == 1u` Spark):** Beim Bodenkontakt (`pos.y <= floorY`) asymmetrische Streuung (Hash aus `idx + timeSec`) auf `vel.xz` (`±28 %` Richtungssprung) statt spiegelglattem Abprall + doppelte Reibungsbremse!
      - **Fahrtwind-Verdrängung (Car Wake Turbulence):** Wenn `dist(pos, carPos) < 4.5 m` (für Rauch, Staub, Mist, Laub `typeId ∈ {0, 2, 4}`), füge radialen Outwash (`normalize(pos.xz - carPos.xz) * 6.5`) + Wirbelschleppen-Sog hinter das Auto (`-carVel * 0.18 * wakeWeight`) hinzu → Nebel, Staub und Laub stieben sichtbar um das vorbeirasende Auto herum!
-     - **Lebend-Kompaktierung (siehe `Perf-4`):** Aktive Indizes (`life > 0.0`) werden atomar in `aliveIndices[]` geschrieben + `DrawIndirectArgs.instanceCount` hochgezählt.
+     - **Lebend-Kompaktierung:** **Nicht hier umsetzen** — erfolgt in `Perf-4` (`aliveIndices[]` + `DrawIndirectArgs`). In Aufgabe 3.5 bleibt `pass.Draw(6u, maxParticles_, 0u, 0u)` bestehen; nur Struct-Layout, Simulation und Shading ändern sich.
 
 2. **Realistisches Partikel-Shading in `particles_render.wgsl` (pro `typeId` differenziert):**
    - **2D-Rotationsmatrix pro Billboard:** Drehe lokale UV-Koordinaten um `rotRad` (`mat2x2(cosR, -sinR, sinR, cosR)`), bevor Noise/Textur gesampelt wird → kein synchrones Starren von Rauchwolken!
@@ -1157,8 +1217,8 @@ Für echte Studio-/Photogrammetrie-Drops (sobald online ausgeführt oder Dateien
 
 ### Aufgabe 5.2 — Intelligente KI-Rivalen (`AiRivalController.hpp/.cpp`)
 
-1. **Vorausschauendes Kurvenbremsen (`60–110 m` Look-Ahead):**
-   - Miss maximale Krümmung auf `s + [18 m, 48 m, 85 m]`, berechne physikalische Ziel-Kurvengeschwindigkeit `vCornerMax = sqrt(mu_eff * 9.81 / max(|curv|, 1e-4))` und dosiere `input.throttle` / `input.brake` progressiv statt stur auf `1.0f` in jede Haarnadel zu rasen!
+1. **Kurvenbremsen verfeinern (Basis existiert seit Aufgabe 1.3):**
+   - Bremspunkt- und Kurvenspeed-Faktor pro `AiDifficulty` skalieren (`Ace` bremst später, `Easy` früher) und Trail-Braking (Bremsdruck bis Scheitelpunkt linear abbauen) ergänzen.
 2. **Schwierigkeitsgrade & Echte Fahrzeugklassen-Werte:**
    - `AiDifficulty`: `Easy (0.86×)`, `Normal (0.94×)`, `Pro (1.00×)`, `Ace (1.05× + späteres Bremsen)`.
    - Lade für jeden KI-Rivalen tatsächlich seine jeweilige Fahrzeug-JSON (`phantom_r.json`, `apex_s.json`, `coupe.json`) statt die Spieler-Konfiguration global zu klonen!
