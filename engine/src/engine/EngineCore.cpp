@@ -19,6 +19,7 @@
 
 #if defined(BGL_PLATFORM_NATIVE)
 #include <SDL2/SDL.h>
+#include <SDL2/SDL_vulkan.h>
 #endif
 
 namespace bgl::engine {
@@ -48,6 +49,9 @@ core::Result<void> EngineCore::Initialize(const EngineCoreConfig& config) {
 
         const std::string title{config.windowTitle.empty() ? std::string{kEngineName} : config.windowTitle};
         Uint32 winFlags{SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE};
+        if (config.fullscreen) {
+            winFlags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+        }
         if (config.backend != core::BackendType::WebGpu) {
             winFlags |= SDL_WINDOW_VULKAN;
         }
@@ -66,17 +70,39 @@ core::Result<void> EngineCore::Initialize(const EngineCoreConfig& config) {
             return std::unexpected("Failed to create SDL2 window: " + err);
         }
         nativeWindow_ = window;
+        int drawW{static_cast<int>(width)};
+        int drawH{static_cast<int>(height)};
+        if ((winFlags & SDL_WINDOW_VULKAN) != 0u) {
+            SDL_Vulkan_GetDrawableSize(window, &drawW, &drawH);
+        } else {
+            SDL_GetWindowSize(window, &drawW, &drawH);
+        }
         SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
         SDL_EventState(SDL_DROPTEXT, SDL_ENABLE);
-        BGL_LOG_INFO("Created native SDL2 window {}x{} (Drag & Drop enabled for files and URLs)", width, height);
+        BGL_LOG_INFO("Created native SDL2 window {}x{} (drawable {}x{}, fullscreen={}, Drag & Drop enabled)", width,
+                     height, drawW, drawH, config.fullscreen ? "YES" : "NO");
     }
 #endif
 
     gpu::ContextConfig cfg{};
     cfg.width = width;
     cfg.height = height;
+#if defined(BGL_PLATFORM_NATIVE)
+    if (nativeWindow_) {
+        int drawW{static_cast<int>(width)};
+        int drawH{static_cast<int>(height)};
+        if ((SDL_GetWindowFlags(nativeWindow_) & SDL_WINDOW_VULKAN) != 0u) {
+            SDL_Vulkan_GetDrawableSize(nativeWindow_, &drawW, &drawH);
+        } else {
+            SDL_GetWindowSize(nativeWindow_, &drawW, &drawH);
+        }
+        cfg.width = static_cast<uint32_t>(std::max(1, drawW));
+        cfg.height = static_cast<uint32_t>(std::max(1, drawH));
+    }
+#endif
     cfg.sampleCount = std::max(1u, config.sampleCount);
     cfg.backend = config.backend;
+    cfg.vsync = config.vsync;
     cfg.enableValidation = config.enableValidation;
     cfg.nativeWindowHandle = nativeWindow_;
 
@@ -359,6 +385,7 @@ void EngineCore::Render() {
     if (gpuParticles_.IsInitialized()) {
         gpuParticles_.Simulate(gpuContext_.GetCommandEncoder(), lastDeltaTime_);
     }
+    OnBeforeGpuSimulate(gpuContext_.GetCommandEncoder(), lastDeltaTime_);
 
     rhi::RenderPassEncoder hdrPass{gpuContext_.BeginFrame()};
     if (!hdrPass) {

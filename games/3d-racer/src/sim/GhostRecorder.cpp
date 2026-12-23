@@ -128,15 +128,28 @@ std::optional<GhostSample> GhostRecorder::SamplePlayback(float lapTimeSec) const
     }
     const auto& b{*it};
     const auto& a{*std::prev(it)};
+    const size_t idxB{static_cast<size_t>(std::distance(bestSamples_.begin(), it))};
+    const size_t idxA{idxB - 1u};
+    const size_t idxPrev{(idxA > 0u) ? (idxA - 1u) : 0u};
+    const size_t idxNext{std::min(idxB + 1u, bestSamples_.size() - 1u)};
+    const glm::vec3& p0{bestSamples_[idxPrev].pos};
+    const glm::vec3& p1{a.pos};
+    const glm::vec3& p2{b.pos};
+    const glm::vec3& p3{bestSamples_[idxNext].pos};
     const float span{std::max(1e-5f, b.timeSec - a.timeSec)};
-    const float alpha{std::clamp((lapTimeSec - a.timeSec) / span, 0.0f, 1.0f)};
+    const float t{std::clamp((lapTimeSec - a.timeSec) / span, 0.0f, 1.0f)};
+    const float t2{t * t};
+    const float t3{t2 * t};
+    // Uniform Catmull-Rom spline eliminates linear faceting of 15 Hz ghost samples at 120+ FPS
+    const glm::vec3 smoothPos{0.5f * ((2.0f * p1) + (-p0 + p2) * t + (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t2 +
+                                      (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t3)};
     return GhostSample{
         .timeSec = lapTimeSec,
-        .pos = glm::mix(a.pos, b.pos, alpha),
-        .yawRad = ArcadeCar::WrapAnglePi(a.yawRad + ArcadeCar::WrapAnglePi(b.yawRad - a.yawRad) * alpha),
-        .pitchRad = glm::mix(a.pitchRad, b.pitchRad, alpha),
-        .rollRad = glm::mix(a.rollRad, b.rollRad, alpha),
-        .speedKmh = glm::mix(a.speedKmh, b.speedKmh, alpha),
+        .pos = smoothPos,
+        .yawRad = ArcadeCar::WrapAnglePi(a.yawRad + ArcadeCar::WrapAnglePi(b.yawRad - a.yawRad) * t),
+        .pitchRad = glm::mix(a.pitchRad, b.pitchRad, t),
+        .rollRad = glm::mix(a.rollRad, b.rollRad, t),
+        .speedKmh = glm::mix(a.speedKmh, b.speedKmh, t),
     };
 }
 

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <map>
 
@@ -501,15 +502,30 @@ void RacerPrefabManager::SyncCarPose(bgl::scene::Scene& targetScene, CarVisualRi
         rig.aeroWingFlap->UpdateLocalTransform();
     }
     if (rig.wiperL || rig.wiperR) {
-        const float wipeAng{isRain ? (glm::radians(36.0f) * (1.0f + std::sin(animTimeSec * 4.8f))) : 0.0f};
+        const float wiperDt{(rig.prevWiperTime >= 0.0f) ? std::clamp(animTimeSec - rig.prevWiperTime, 0.0f, 0.1f)
+                                                        : (1.0f / 60.0f)};
+        rig.prevWiperTime = animTimeSec;
+        if (isRain) {
+            rig.wiperPhase = std::fmod(rig.wiperPhase + wiperDt * 1.15f, 1.0f);
+            const float cyc{0.5f - 0.5f * std::cos(rig.wiperPhase * glm::two_pi<float>())};
+            const float t{std::clamp((cyc - 0.05f) / 0.90f, 0.0f, 1.0f)};
+            const float smoothCyc{t * t * (3.0f - 2.0f * t)};
+            rig.wiperAngle = glm::radians(72.0f) * smoothCyc;
+        } else {
+            rig.wiperAngle *= std::exp(-7.0f * wiperDt);
+            if (std::abs(rig.wiperAngle) < 0.002f) {
+                rig.wiperAngle = 0.0f;
+                rig.wiperPhase = 0.0f;
+            }
+        }
         if (rig.wiperL) {
             rig.wiperL->rotation =
-                glm::normalize(rig.wiperBaseRotL * glm::angleAxis(wipeAng, glm::vec3{0.0f, 0.0f, 1.0f}));
+                glm::normalize(rig.wiperBaseRotL * glm::angleAxis(rig.wiperAngle, glm::vec3{0.0f, 0.0f, 1.0f}));
             rig.wiperL->UpdateLocalTransform();
         }
         if (rig.wiperR) {
             rig.wiperR->rotation =
-                glm::normalize(rig.wiperBaseRotR * glm::angleAxis(wipeAng, glm::vec3{0.0f, 0.0f, 1.0f}));
+                glm::normalize(rig.wiperBaseRotR * glm::angleAxis(rig.wiperAngle, glm::vec3{0.0f, 0.0f, 1.0f}));
             rig.wiperR->UpdateLocalTransform();
         }
     }

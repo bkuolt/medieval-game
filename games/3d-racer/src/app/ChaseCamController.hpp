@@ -49,11 +49,22 @@ public:
 
 private:
     CameraViewMode mode_{CameraViewMode::ChaseStandard};
+    glm::vec3 camPos_{0.0f};
+    glm::vec3 camPosVel_{0.0f};
+    glm::vec3 camLookAt_{0.0f};
+    glm::vec3 camLookVel_{0.0f};
     float camYawRad_{0.0f};
-    float smoothCamY_{2.0f};
+    float camYawVel_{0.0f};
     float smoothLatSwing_{0.0f};
+    float smoothLatVel_{0.0f};
     float smoothRollRad_{0.0f};
+    float rollVel_{0.0f};
+    float fovDeg_{60.0f};
+    float fovVel_{0.0f};
     float boostBlend_{0.0f};
+    float boostVel_{0.0f};
+    float longInertia_{0.0f};
+    float longInertiaVel_{0.0f};
     float trauma_{0.0f};
     float shakePhase_{0.0f};
     float finishOrbitOffset_{0.0f};

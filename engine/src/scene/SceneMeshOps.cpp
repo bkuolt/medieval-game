@@ -312,15 +312,30 @@ void MeshPrimitive::GenerateLODs() {
         }
 
         if (bestCandidate.size() < 12 || bestCandidate.size() >= prevIndexCount) {
-            const auto& src = (bestCandidate.size() >= 12) ? bestCandidate : lodIndices[lvl - 1];
-            const size_t srcTris{src.size() / 3};
-            const size_t maxKeepTris{(srcTris > 4) ? (srcTris - 1) : 4};
-            const size_t keepTris{
-                std::clamp<size_t>(static_cast<size_t>(std::round(static_cast<double>(baseTriCount) *
-                                                                  static_cast<double>(kTargetRatios[tier]))),
-                                   4, maxKeepTris)};
-            bestCandidate =
-                (keepTris < srcTris) ? DecimateTrianglesByArea(vertices, src, keepTris) : lodIndices[lvl - 1];
+            // Multi-pass spatial clustering fallback avoids punching holes like area-only triangle deletion
+            uint32_t fallbackRes{std::max(2u, gridRes)};
+            for (int extra{0}; extra < 3 && fallbackRes >= 2u; ++extra) {
+                auto cand{ClusterMeshWithGrid(vertices, indices, box, boxSize, maxSize, fallbackRes, remap)};
+                if (cand.size() >= 12 && cand.size() < prevIndexCount) {
+                    bestCandidate = std::move(cand);
+                    break;
+                }
+                if (fallbackRes <= 2u) {
+                    break;
+                }
+                fallbackRes = std::max(2u, fallbackRes / 2u);
+            }
+            if (bestCandidate.size() < 12 || bestCandidate.size() >= prevIndexCount) {
+                const auto& src = (bestCandidate.size() >= 12) ? bestCandidate : lodIndices[lvl - 1];
+                const size_t srcTris{src.size() / 3};
+                const size_t maxKeepTris{(srcTris > 4) ? (srcTris - 1) : 4};
+                const size_t keepTris{
+                    std::clamp<size_t>(static_cast<size_t>(std::round(static_cast<double>(baseTriCount) *
+                                                                      static_cast<double>(kTargetRatios[tier]))),
+                                       4, maxKeepTris)};
+                bestCandidate =
+                    (keepTris < srcTris) ? DecimateTrianglesByArea(vertices, src, keepTris) : lodIndices[lvl - 1];
+            }
         }
 
         lodIndices[lvl] = std::move(bestCandidate);

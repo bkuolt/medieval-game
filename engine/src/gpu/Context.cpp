@@ -181,6 +181,7 @@ core::Result<void> Context::Initialize(const ContextConfig& config) {
         .height = height_,
         .nativeWindowHandle = nativeWindow_,
         .enableValidation = config.enableValidation,
+        .vsync = config.vsync,
     })};
     if (!devRes) {
         return std::unexpected(devRes.error());

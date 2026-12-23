@@ -23,6 +23,10 @@ racer::app::RacerAppConfig ParseArgs(int argc, char** argv) {
         const std::string_view arg{argv[i]};
         if (arg == "--headless") {
             cfg.headless = true;
+        } else if (arg == "--windowed") {
+            cfg.fullscreen = false;
+        } else if (arg == "--no-vsync") {
+            cfg.vsync = false;
         } else if (arg == "--validation") {
             cfg.enableValidation = true;
         } else if (arg == "--no-focus-pause") {

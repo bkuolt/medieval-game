@@ -45,6 +45,8 @@ struct EngineCoreConfig {
     uint32_t sampleCount{4};
     std::string windowTitle{}; ///< Empty = bgl::kEngineName
     core::BackendType backend{core::BackendType::Auto};
+    bool fullscreen{false};
+    bool vsync{true};
     bool headless{false};
     bool enableValidation{false};
 };
@@ -234,6 +236,11 @@ public:
 protected:
     /** @brief Called inside ActivateScene() after currentModelName_ is set. Override for UI sync hooks. */
     virtual void OnSceneActivated(std::string_view sourceUri) { (void)sourceUri; }
+    /** @brief Called inside Render() right alongside gpuParticles_.Simulate() so games share the single frame encoder. */
+    virtual void OnBeforeGpuSimulate(rhi::CommandEncoder& encoder, float dt) {
+        (void)encoder;
+        (void)dt;
+    }
     /** @brief Called inside RenderShadowPass() while the directional shadow depth pass is open (do NOT bind
      * SceneGlobals!). */
     virtual void OnRenderShadow(rhi::RenderPassEncoder& shadowPass, const glm::mat4& lightViewProj) {

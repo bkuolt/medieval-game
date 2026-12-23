@@ -41,7 +41,9 @@ enum class TimeOfDayMode : uint8_t {
 struct RacerAppConfig {
     uint32_t width{1280};
     uint32_t height{720};
-    bgl::core::BackendType backend{bgl::core::BackendType::Auto};
+    bgl::core::BackendType backend{bgl::core::BackendType::WebGpu};
+    bool fullscreen{true};
+    bool vsync{true};
     bool headless{false};
     bool enableValidation{false};
     bool pauseOnFocusLost{true};
@@ -64,6 +66,7 @@ public:
     void Shutdown() override;
 
 protected:
+    void OnBeforeGpuSimulate(bgl::rhi::CommandEncoder& encoder, float dt) override;
     void OnRenderShadow(bgl::rhi::RenderPassEncoder& shadowPass, const glm::mat4& lightViewProj) override;
     void OnRenderOpaque(bgl::rhi::RenderPassEncoder& hdrPass, const bgl::gpu::FrameView& frameView) override;
     void OnRenderTransparent(bgl::rhi::RenderPassEncoder& transparentPass,
@@ -85,8 +88,8 @@ private:
     void PumpEventsAndInput(float rawDt);
     void ApplyTrackLightingPreset(const sim::TrackThemeDef& theme);
     void SpawnAllVehicles();
-    void SyncVisualCars(float alpha);
-    void AnimateScenery(float dt);
+    void SyncVisualCars(float alpha, float animTimeSec);
+    void AnimateScenery(float animTimeSec);
     void UpdatePhotoCamera(float rawDt);
     void CycleGameMode();
     void ResetRaceSession();
@@ -150,6 +153,7 @@ private:
     bool newRecordAchieved_{false};
     float lastThrottleInput_{0.0f};
     double simAccumulator_{0.0};
+    float smoothedFrameDt_{1.0f / 60.0f};
     float smoothedFps_{60.0f};
     uint64_t frameCount_{0};
     std::string resolvedCarPath_{};

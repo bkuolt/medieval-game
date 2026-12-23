@@ -302,9 +302,9 @@ void ArcadeCar::UpdateChassisTransform(const TrackSample& sample, float dt, floa
         targetHeave -= 0.065f * (landingReboundTimer_ / 0.22f);
     }
 
-    state_.chassisPitchRad = pitchSpring_.Step(targetPitch, 92.0f, 14.5f, dt);
-    state_.chassisRollRad = rollSpring_.Step(targetRoll, 95.0f, 15.0f, dt);
-    state_.chassisHeaveM = heaveSpring_.Step(targetHeave, 185.0f, 18.0f, dt);
+    state_.chassisPitchRad = pitchSpring_.Step(targetPitch, 68.0f, 13.5f, dt);
+    state_.chassisRollRad = rollSpring_.Step(targetRoll, 74.0f, 14.0f, dt);
+    state_.chassisHeaveM = heaveSpring_.Step(targetHeave, 145.0f, 19.5f, dt);
 
     // Keep wrapperRoot squarely on carY (NO chassis heave on wrapperRoot so wheels never sink!)
     state_.worldPos.y = state_.carY;
@@ -322,12 +322,28 @@ void ArcadeCar::UpdateChassisTransform(const TrackSample& sample, float dt, floa
     const glm::quat rollQuat{glm::angleAxis(state_.chassisRollRad, glm::vec3{0.0f, 0.0f, 1.0f})};
     state_.chassisRot = glm::normalize(state_.groundRot * pitchQuat * rollQuat);
 
-    // 2. Four independent wheel suspension struts (curb hits, airborne droop -0.09 m, landing compression +0.075 m)
+    // 2. Four independent wheel suspension struts (curb hits, axle-delayed bridge joints, airborne droop, rebound)
     const bool curbLeftSide{state_.onCurb && state_.d < 0.0f};
     const bool curbRightSide{state_.onCurb && state_.d > 0.0f};
     const float curbRipple{0.035f + 0.025f * std::abs(std::sin(state_.s * 5.2f))};
+    const float axleDelayS{config_.physics.wheelbaseM};
+    const float sFront{state_.s + axleDelayS * 0.5f};
+    const float sRear{state_.s - axleDelayS * 0.5f};
+    auto bridgeJointBump = [&](float sAxle) noexcept -> float {
+        if (!sample.isElevatedBridge) {
+            return 0.0f;
+        }
+        float modS{std::fmod(sAxle, 32.0f)};
+        if (modS < 0.0f) {
+            modS += 32.0f;
+        }
+        return std::exp(-(modS * modS) / 0.18f) * 0.022f;
+    };
+    const float jointFront{bridgeJointBump(sFront)};
+    const float jointRear{bridgeJointBump(sRear)};
     for (size_t i{0}; i < 4u; ++i) {
         const bool isLeft{(i == 0u || i == 2u)};
+        const bool isFront{(i == 0u || i == 1u)};
         float targetY{0.0f};
         if (state_.isAirborne) {
             targetY = -0.09f; // Full suspension droop in mid-air
@@ -335,11 +351,12 @@ void ArcadeCar::UpdateChassisTransform(const TrackSample& sample, float dt, floa
             if ((isLeft && curbLeftSide) || (!isLeft && curbRightSide)) {
                 targetY += curbRipple;
             }
+            targetY += isFront ? jointFront : jointRear;
             if (landingReboundTimer_ > 0.0f) {
                 targetY += 0.075f * (landingReboundTimer_ / 0.22f);
             }
         }
-        state_.wheelOffsetY[i] = std::clamp(wheelSprings_[i].Step(targetY, 240.0f, 22.0f, dt), -0.10f, 0.085f);
+        state_.wheelOffsetY[i] = std::clamp(wheelSprings_[i].Step(targetY, 210.0f, 21.0f, dt), -0.10f, 0.085f);
     }
 
     // 3. Smoothed front steering with speed-sensitivity (+-28 deg low -> +-14 deg Vmax), drift countersteer & Ackermann
@@ -374,7 +391,7 @@ void ArcadeCar::UpdateChassisTransform(const TrackSample& sample, float dt, floa
     state_.wheelCamberRad[2] = -0.042f + dynCamber * 0.5f;
     state_.wheelCamberRad[3] = 0.042f + dynCamber * 0.5f;
 
-    // 4. Physical wheel spin (rear slip 1.38x in boost/drift, ABS brake 0.62x, airborne coast-down)
+    // 4. Physical wheel spin (rear slip 1.38x in boost/drift, ABS brake 0.62x, airborne coast-down, wrapped [0, 2pi))
     const float wheelRadius{std::max(config_.physics.wheelRadiusM, 0.1f)};
     const float spinSign{state_.isReversing ? -1.0f : 1.0f};
     if (state_.isAirborne) {
@@ -396,6 +413,13 @@ void ArcadeCar::UpdateChassisTransform(const TrackSample& sample, float dt, floa
         state_.wheelSpinRad[1] += baseOmega * frontMult * dt;
         state_.wheelSpinRad[2] += baseOmega * rearMult * dt;
         state_.wheelSpinRad[3] += baseOmega * rearMult * dt;
+    }
+    constexpr float kTwoPi{glm::two_pi<float>()};
+    for (float& spin : state_.wheelSpinRad) {
+        spin = std::fmod(spin, kTwoPi);
+        if (spin < 0.0f) {
+            spin += kTwoPi;
+        }
     }
 
     // Active rear wing pitch (-4 deg low-drag > 210 km/h vs +26 deg airbrake)

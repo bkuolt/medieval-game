@@ -92,6 +92,10 @@ struct CarVisualRig {
     int headlightLightIdxL{-1};
     int headlightLightIdxR{-1};
     int taillightLightIdx{-1};
+
+    float wiperPhase{0.0f};
+    float wiperAngle{0.0f};
+    float prevWiperTime{-1.0f};
 };
 
 struct AnimatedPropHandle {

@@ -423,6 +423,9 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
         instanceBuffer_.Upload(instanceTransformsScratch_);
         if (!perDrawBg || !instanceBuffer_.GetBuffer()) {
             drawItemsScratch_.clear();
+            if (!extraCasters) {
+                return;
+            }
         }
     }
 

@@ -366,7 +366,7 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
 
     // 9. Pause / Track / Car / Mode / Weather / Time / Ghost Menu
     pausePanel_ = ui_.CreatePanel(bgl::ui::PanelDesc{
-        .title = "RACE MENU [ESC]",
+        .title = "RACE MENU [TAB / P]",
         .x = 0.0f,
         .y = 0.0f,
         .width = 340.0f,
@@ -375,7 +375,7 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
         .accentBar = true,
         .visible = false,
     });
-    pausePanel_.AddButton("Resume [Esc]", [this]() {
+    pausePanel_.AddButton("Resume [Tab / P]", [this]() {
         if (cb_.onResume) cb_.onResume();
     });
     pausePanel_.AddButton("Restart [R]", [this]() {
@@ -413,6 +413,9 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
     });
     pausePanel_.AddButton("Toggle Best-Lap Ghost", [this]() {
         if (cb_.onToggleGhost) cb_.onToggleGhost();
+    });
+    pausePanel_.AddButton("Quit Game [Esc]", [this]() {
+        if (cb_.onQuit) cb_.onQuit();
     });
 
     return {};

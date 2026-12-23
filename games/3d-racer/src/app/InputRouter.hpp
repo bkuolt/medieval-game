@@ -23,7 +23,7 @@ struct ControlsConfig {
     std::vector<bgl::Key> lookBack{bgl::Key::C};
     std::vector<bgl::Key> respawn{bgl::Key::Backspace};
     std::vector<bgl::Key> restart{bgl::Key::R};
-    std::vector<bgl::Key> pause{bgl::Key::Escape};
+    std::vector<bgl::Key> pause{bgl::Key::Tab, bgl::Key::P};
 
     float steeringDeadzone{0.12f};
     float steeringExpo{1.40f};
@@ -38,6 +38,9 @@ public:
 
     /// Call once per render frame after SDL events and Gamepad::Update() have been pumped.
     void LatchFrameInputs(float frameDt, const bgl::core::Gamepad& gamepad, bool uiCapturesKeyboard) noexcept;
+
+    /// Update current vehicle speed (km/h) for speed-adaptive keyboard steering curve.
+    void SetCurrentSpeedKmh(float speedKmh) noexcept { currentSpeedKmh_ = speedKmh; }
 
     /// Call once per 120 Hz simulation substep. Consumes latched edge events and ramps keyboard steering.
     [[nodiscard]] sim::CarControlInput ConsumeSubstepInput(float substepDt) noexcept;
@@ -60,8 +63,14 @@ private:
 
     ControlsConfig config_{};
     float kbSteerValue_{0.0f};
-    float heldThrottle_{0.0f};
-    float heldBrake_{0.0f};
+    float kbThrottleValue_{0.0f};
+    float kbBrakeValue_{0.0f};
+    float rawKbThrottle_{0.0f};
+    float rawKbBrake_{0.0f};
+    float padThrottle_{0.0f};
+    float padBrake_{0.0f};
+    float smoothedPadSteer_{0.0f};
+    float currentSpeedKmh_{0.0f};
     float padSteer_{0.0f};
     bool hasPadSteer_{false};
     bool heldDrift_{false};

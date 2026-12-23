@@ -219,6 +219,7 @@ private:
     bool enableSurfaceCopySrc_{false};
     bool surfaceNeedsReconfigure_{false};
     std::shared_ptr<BackendHealth> health_{std::make_shared<BackendHealth>()};
+    std::unique_ptr<std::shared_ptr<BackendHealth>> errorHealthHolder_{};
     std::string adapterName_{"WebGPU"};
     DeviceCapabilities caps_{};
     WGPUTextureFormat wgpuSurfaceFormat_{WGPUTextureFormat_BGRA8Unorm};

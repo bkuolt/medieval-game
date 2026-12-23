@@ -270,7 +270,7 @@ core::Result<void> WebGpuBackend::Initialize(const DeviceConfig& config) {
         }
         if (supportedLimits.minUniformBufferOffsetAlignment <= 256u) {
             requiredLimits.minUniformBufferOffsetAlignment = 256u;
-            caps_.minUniformBufferOffsetAlignment = supportedLimits.minUniformBufferOffsetAlignment;
+            caps_.minUniformBufferOffsetAlignment = 256u;
         }
         if (supportedLimits.minStorageBufferOffsetAlignment != WGPU_LIMIT_U32_UNDEFINED &&
             supportedLimits.minStorageBufferOffsetAlignment <= 256u) {
@@ -315,11 +315,15 @@ core::Result<void> WebGpuBackend::Initialize(const DeviceConfig& config) {
         }
         BGL_LOG_ERROR("WebGPU device lost (reason={}): {}", static_cast<int>(reason), FromWgpuStr(msg, "none"));
     };
-    devDesc.uncapturedErrorCallbackInfo.userdata1 = health_.get();
+    errorHealthHolder_ = std::make_unique<std::shared_ptr<BackendHealth>>(health_);
+    devDesc.uncapturedErrorCallbackInfo.userdata1 = errorHealthHolder_.get();
     devDesc.uncapturedErrorCallbackInfo.callback = [](WGPUDevice const*, WGPUErrorType type, WGPUStringView msg,
                                                       void* ud1, void*) {
         if (ud1 != nullptr) {
-            static_cast<BackendHealth*>(ud1)->uncapturedErrors.fetch_add(1, std::memory_order_relaxed);
+            auto* holder{static_cast<std::shared_ptr<BackendHealth>*>(ud1)};
+            if (holder && *holder) {
+                (*holder)->uncapturedErrors.fetch_add(1, std::memory_order_relaxed);
+            }
         }
         BGL_LOG_ERROR("WebGPU uncaptured error (type={}): {}", static_cast<int>(type), FromWgpuStr(msg, "unknown"));
     };
@@ -419,6 +423,7 @@ void WebGpuBackend::Shutdown() noexcept {
     querySets_.Clear();
     queue_.Reset();
     device_.Reset();
+    errorHealthHolder_.reset();
     surface_.Reset();
     adapter_.Reset();
     instance_.Reset();

@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <nlohmann/json.hpp>
 #include <png.h>
@@ -45,6 +46,70 @@ std::filesystem::path ResolveEngineShaderDirectory() {
 std::string CarPrefabStemFromModelPath(const std::string& modelPath) {
     const std::string stem{std::filesystem::path{modelPath}.stem().string()};
     return stem.empty() ? std::string{"coupe"} : stem;
+}
+
+[[nodiscard]] float LerpAngleWrapped2Pi(float a, float b, float alpha) noexcept {
+    constexpr float kTwoPi{glm::two_pi<float>()};
+    constexpr float kPi{glm::pi<float>()};
+    float d{b - a};
+    if (d > kPi) {
+        d -= kTwoPi;
+    } else if (d < -kPi) {
+        d += kTwoPi;
+    }
+    float out{std::fmod(a + d * alpha, kTwoPi)};
+    if (out < 0.0f) {
+        out += kTwoPi;
+    }
+    return out;
+}
+
+[[nodiscard]] sim::ArcadeCarState InterpolateCarState(const sim::ArcadeCarState& prev, const sim::ArcadeCarState& curr,
+                                                      float alpha, float trackLen) noexcept {
+    sim::ArcadeCarState vis{curr};
+    vis.worldPos = glm::mix(prev.worldPos, curr.worldPos, alpha);
+    vis.groundRot = glm::slerp(prev.groundRot, curr.groundRot, alpha);
+    vis.chassisRot = glm::slerp(prev.chassisRot, curr.chassisRot, alpha);
+    vis.trackGroundY = glm::mix(prev.trackGroundY, curr.trackGroundY, alpha);
+    vis.carY = glm::mix(prev.carY, curr.carY, alpha);
+    vis.chassisHeaveM = glm::mix(prev.chassisHeaveM, curr.chassisHeaveM, alpha);
+    vis.chassisPitchRad = glm::mix(prev.chassisPitchRad, curr.chassisPitchRad, alpha);
+    vis.chassisRollRad = glm::mix(prev.chassisRollRad, curr.chassisRollRad, alpha);
+    vis.airPitchRad = glm::mix(prev.airPitchRad, curr.airPitchRad, alpha);
+    vis.yawRad = sim::ArcadeCar::WrapAnglePi(prev.yawRad + sim::ArcadeCar::WrapAnglePi(curr.yawRad - prev.yawRad) * alpha);
+    vis.velAngleRad =
+        sim::ArcadeCar::WrapAnglePi(prev.velAngleRad + sim::ArcadeCar::WrapAnglePi(curr.velAngleRad - prev.velAngleRad) * alpha);
+    vis.slipAngleDeg = glm::mix(prev.slipAngleDeg, curr.slipAngleDeg, alpha);
+    vis.speedMs = glm::mix(prev.speedMs, curr.speedMs, alpha);
+    vis.speedKmh = glm::mix(prev.speedKmh, curr.speedKmh, alpha);
+    vis.rpm01 = glm::mix(prev.rpm01, curr.rpm01, alpha);
+    vis.frontSteerVisualRad = glm::mix(prev.frontSteerVisualRad, curr.frontSteerVisualRad, alpha);
+    vis.activeAeroPitchRad = glm::mix(prev.activeAeroPitchRad, curr.activeAeroPitchRad, alpha);
+    vis.brakeHeat01 = glm::mix(prev.brakeHeat01, curr.brakeHeat01, alpha);
+    vis.slipstreamStrength = glm::mix(prev.slipstreamStrength, curr.slipstreamStrength, alpha);
+    vis.longitudinalG = glm::mix(prev.longitudinalG, curr.longitudinalG, alpha);
+    vis.lateralG = glm::mix(prev.lateralG, curr.lateralG, alpha);
+    vis.d = glm::mix(prev.d, curr.d, alpha);
+    if (trackLen > 1.0f) {
+        float ds{curr.s - prev.s};
+        if (ds < -trackLen * 0.5f) {
+            ds += trackLen;
+        } else if (ds > trackLen * 0.5f) {
+            ds -= trackLen;
+        }
+        float interpS{std::fmod(prev.s + ds * alpha, trackLen)};
+        if (interpS < 0.0f) {
+            interpS += trackLen;
+        }
+        vis.s = interpS;
+    }
+    for (size_t i{0}; i < 4u; ++i) {
+        vis.wheelSpinRad[i] = LerpAngleWrapped2Pi(prev.wheelSpinRad[i], curr.wheelSpinRad[i], alpha);
+        vis.wheelSteerRad[i] = glm::mix(prev.wheelSteerRad[i], curr.wheelSteerRad[i], alpha);
+        vis.wheelOffsetY[i] = glm::mix(prev.wheelOffsetY[i], curr.wheelOffsetY[i], alpha);
+        vis.wheelCamberRad[i] = glm::mix(prev.wheelCamberRad[i], curr.wheelCamberRad[i], alpha);
+    }
+    return vis;
 }
 
 } // namespace
@@ -199,6 +264,8 @@ bgl::core::Result<void> RacerApp::Initialize(const RacerAppConfig& config) {
     coreCfg.sampleCount = 4;
     coreCfg.windowTitle = "3D Arcade Racer — " + trackDefRes->name;
     coreCfg.backend = config.backend;
+    coreCfg.fullscreen = config.fullscreen;
+    coreCfg.vsync = config.vsync;
     coreCfg.headless = config.headless;
     coreCfg.enableValidation = config.enableValidation;
 
@@ -212,6 +279,7 @@ bgl::core::Result<void> RacerApp::Initialize(const RacerAppConfig& config) {
     render::RacerHudCallbacks hudCb{
         .onResume = [this]() { paused_ = false; },
         .onRestart = [this]() { ResetRaceSession(); },
+        .onQuit = [this]() { RequestClose(); },
         .onTuningChanged =
             [this](const sim::CarConfig& cfg) {
                 if (sim::ConfigLoader::ValidateCarConfig(cfg)) {
@@ -418,7 +486,7 @@ bgl::core::Result<void> RacerApp::StepLoadingStage() {
         ApplyTrackLightingPreset(world_.GetTrackDef().theme);
 
         chaseCam_.Reset(world_.GetCarState(), world_.GetTrack());
-        SyncVisualCars(1.0f);
+        SyncVisualCars(1.0f, elapsedTime_);
         const float floorY{render::EvaluateBiomeTerrainHeight(
             world_.GetCarState().worldPos.x, world_.GetCarState().worldPos.z, world_.GetTrack(),
             world_.GetTrackDef().theme.biome)};
@@ -655,7 +723,8 @@ void RacerApp::PumpEventsAndInput(float rawDt) {
             RequestClose();
             break;
         case SDL_WINDOWEVENT:
-            if (ev.window.event == SDL_WINDOWEVENT_RESIZED && ev.window.data1 > 0 && ev.window.data2 > 0) {
+            if ((ev.window.event == SDL_WINDOWEVENT_RESIZED || ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) &&
+                ev.window.data1 > 0 && ev.window.data2 > 0) {
                 gpuContext_.Resize(static_cast<uint32_t>(ev.window.data1), static_cast<uint32_t>(ev.window.data2));
                 pipelineManager_.GetPostProcessPass().InvalidateBindGroup();
             } else if ((ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST ||
@@ -667,7 +736,9 @@ void RacerApp::PumpEventsAndInput(float rawDt) {
             break;
         case SDL_KEYDOWN:
             if (ev.key.repeat == 0) {
-                if (ev.key.keysym.sym == SDLK_F3) {
+                if (ev.key.keysym.sym == SDLK_ESCAPE) {
+                    RequestClose();
+                } else if (ev.key.keysym.sym == SDLK_F3) {
                     showTelemetry_ = !showTelemetry_;
                 } else if (ev.key.keysym.sym == SDLK_F4) {
                     showTuning_ = !showTuning_;
@@ -765,44 +836,35 @@ void RacerApp::PumpEventsAndInput(float rawDt) {
     }
 }
 
-void RacerApp::SyncVisualCars(float alpha) {
+void RacerApp::SyncVisualCars(float alpha, float animTimeSec) {
     if (!masterScene_) {
         return;
     }
     const bool isNight{timeMode_ == TimeOfDayMode::NightNeon};
+    const float trackLen{world_.GetTrack().GetTotalLength()};
 
-    auto syncOne = [&](render::CarVisualRig& rig, const sim::ArcadeCarState& prev, const sim::ArcadeCarState& curr) {
+    auto syncOne = [&](render::CarVisualRig& rig, const sim::ArcadeCarState& vis) {
         if (!rig.wrapperRoot) {
             return;
         }
-        const glm::vec3 visPos{glm::mix(prev.worldPos, curr.worldPos, alpha)};
-        const glm::quat visGroundRot{glm::slerp(prev.groundRot, curr.groundRot, alpha)};
-        const float visHeave{glm::mix(prev.chassisHeaveM, curr.chassisHeaveM, alpha)};
-        const float visPitch{glm::mix(prev.chassisPitchRad, curr.chassisPitchRad, alpha)};
-        const float visRoll{glm::mix(prev.chassisRollRad, curr.chassisRollRad, alpha)};
-        std::array<float, 4> visSpin{};
-        std::array<float, 4> visSteer{};
-        std::array<float, 4> visOffY{};
-        std::array<float, 4> visCamber{};
-        for (size_t i{0}; i < 4u; ++i) {
-            visSpin[i] = glm::mix(prev.wheelSpinRad[i], curr.wheelSpinRad[i], alpha);
-            visSteer[i] = glm::mix(prev.wheelSteerRad[i], curr.wheelSteerRad[i], alpha);
-            visOffY[i] = glm::mix(prev.wheelOffsetY[i], curr.wheelOffsetY[i], alpha);
-            visCamber[i] = glm::mix(prev.wheelCamberRad[i], curr.wheelCamberRad[i], alpha);
-        }
-        prefabs_->SyncCarPose(*masterScene_, rig, visPos, visGroundRot, visHeave, visPitch, visRoll, visSpin, visSteer,
-                              visOffY, visCamber, curr.isBraking, isNight, curr.activeAeroPitchRad, curr.brakeHeat01,
-                              curr.frontSteerVisualRad, isRain_, elapsedTime_, curr.rpm01);
+        prefabs_->SyncCarPose(*masterScene_, rig, vis.worldPos, vis.groundRot, vis.chassisHeaveM, vis.chassisPitchRad,
+                              vis.chassisRollRad, vis.wheelSpinRad, vis.wheelSteerRad, vis.wheelOffsetY,
+                              vis.wheelCamberRad, vis.isBraking, isNight, vis.activeAeroPitchRad, vis.brakeHeat01,
+                              vis.frontSteerVisualRad, isRain_, animTimeSec, vis.rpm01);
     };
 
-    syncOne(carRig_, world_.GetPrevCarState(), world_.GetCarState());
+    const sim::ArcadeCarState visPlayer{
+        InterpolateCarState(world_.GetPrevCarState(), world_.GetCarState(), alpha, trackLen)};
+    syncOne(carRig_, visPlayer);
 
     const auto& rivals{world_.GetRivals()};
-    const glm::vec3 playerPos{world_.GetCarState().worldPos};
+    const glm::vec3 playerPos{visPlayer.worldPos};
     std::array<std::pair<float, size_t>, sim::AiRivalController::kNumRivals> rivalOrder{};
     for (size_t i{0}; i < rivals.size(); ++i) {
-        syncOne(rivalRigs_[i], rivals[i].prevState, rivals[i].car.GetState());
-        rivalOrder[i] = {glm::length(rivals[i].car.GetState().worldPos - playerPos), i};
+        const sim::ArcadeCarState visRival{
+            InterpolateCarState(rivals[i].prevState, rivals[i].car.GetState(), alpha, trackLen)};
+        syncOne(rivalRigs_[i], visRival);
+        rivalOrder[i] = {glm::length(visRival.worldPos - playerPos), i};
     }
     std::sort(rivalOrder.begin(), rivalOrder.end(),
               [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -841,12 +903,11 @@ void RacerApp::SyncVisualCars(float alpha) {
     }
 }
 
-void RacerApp::AnimateScenery(float dt) {
-    (void)dt;
+void RacerApp::AnimateScenery(float animTimeSec) {
     if (!masterScene_) {
         return;
     }
-    const float t{elapsedTime_};
+    const float t{animTimeSec};
     if (prefabs_) {
         prefabs_->UpdateStartLights(*masterScene_, sceneryAnims_, world_.GetSessionState());
     }
@@ -924,14 +985,33 @@ void RacerApp::AnimateScenery(float dt) {
         dr.node->UpdateTransforms(glm::mat4{1.0f});
     }
 
-    // Rolling canyon tumbleweeds
+    // Rolling canyon tumbleweeds (smooth closed figure-8/ellipse path with natural rolling bounce)
     for (auto& tw : sceneryAnims_.tumbleweeds) {
         if (!tw.node) continue;
-        const float drift{std::fmod(t * 4.2f + tw.phase * 10.0f, 40.0f) - 20.0f};
-        tw.node->translation = tw.basePos + glm::vec3{drift, std::abs(std::sin(t * 5.0f + tw.phase)) * 0.25f, 0.0f};
-        tw.node->rotation = glm::angleAxis(-t * 4.5f, glm::vec3{0.0f, 0.0f, 1.0f});
+        const float a{t * 0.48f + tw.phase};
+        const float offX{std::sin(a) * 14.0f};
+        const float offZ{std::sin(a * 2.0f) * 3.8f};
+        const float rollSpeed{std::abs(std::cos(a))};
+        tw.node->translation =
+            tw.basePos + glm::vec3{offX, std::abs(std::sin(t * 4.5f + tw.phase)) * 0.24f * rollSpeed, offZ};
+        tw.node->rotation = glm::angleAxis(-std::sin(a) * 14.0f, glm::vec3{0.0f, 0.0f, 1.0f});
         tw.node->UpdateLocalTransform();
         tw.node->UpdateTransforms(glm::mat4{1.0f});
+    }
+}
+
+void RacerApp::OnBeforeGpuSimulate(bgl::rhi::CommandEncoder& encoder, float dt) {
+    if (paused_ || photoMode_) {
+        return;
+    }
+    if (gpuSmokeParticles_.IsInitialized()) {
+        gpuSmokeParticles_.Simulate(encoder, dt);
+    }
+    if (weatherParticles_.IsInitialized()) {
+        const uint32_t wMode{(world_.GetTrackDef().theme.biome == "alpine") ? 2u : 1u};
+        const float wInt{world_.GetCarState().inTunnel ? 0.0f : world_.GetWeatherWetness()};
+        const glm::vec3 wWind{(wMode == 2u) ? glm::vec3{1.8f, 0.0f, 1.1f} : glm::vec3{-2.4f, 0.0f, -1.6f}};
+        weatherParticles_.SimulateWeather(encoder, GetCamera().GetPosition(), dt, wMode, wInt, wWind);
     }
 }
 
@@ -945,11 +1025,17 @@ int RacerApp::Run() {
 
     while (IsRunning()) {
         const auto now{Clock::now()};
-        const double rawDt{appConfig_.headless
-                               ? (1.0 / 60.0)
-                               : std::min(kMaxFrameDt, std::chrono::duration<double>(now - prevTime).count())};
+        const double rawDtUnclamped{appConfig_.headless
+                                        ? (1.0 / 60.0)
+                                        : std::min(kMaxFrameDt, std::chrono::duration<double>(now - prevTime).count())};
         prevTime = now;
-        const float dtFloat{static_cast<float>(std::max(rawDt, 0.0005))};
+        const float spikeCap{(rawDtUnclamped > smoothedFrameDt_ * 2.5 && !appConfig_.headless)
+                                 ? std::min(0.05f, smoothedFrameDt_ * 1.8f)
+                                 : static_cast<float>(std::max(rawDtUnclamped, 0.0005))};
+        const float dtFloat{std::clamp(spikeCap, 0.0005f, 0.05f)};
+        const double rawDt{static_cast<double>(dtFloat)};
+        smoothedFrameDt_ = glm::mix(smoothedFrameDt_, dtFloat, 0.08f);
+        const float nextAnimTime{elapsedTime_ + dtFloat};
 
         PumpEventsAndInput(dtFloat);
         if (!IsRunning()) {
@@ -984,6 +1070,7 @@ int RacerApp::Run() {
         if (photoMode_ && !paused_) {
             UpdatePhotoCamera(dtFloat);
         } else if (!paused_) {
+            inputRouter_.SetCurrentSpeedKmh(world_.GetCarState().speedKmh);
             simAccumulator_ += rawDt;
             int substeps{0};
             bool lookBackHeld{false};
@@ -1005,10 +1092,12 @@ int RacerApp::Run() {
             }
 
             const float alpha{static_cast<float>(std::clamp(simAccumulator_ / kFixedDt, 0.0, 1.0))};
-            SyncVisualCars(alpha);
-            AnimateScenery(dtFloat);
+            SyncVisualCars(alpha, nextAnimTime);
+            AnimateScenery(nextAnimTime);
 
-            const auto& car{world_.GetCarState()};
+            const sim::ArcadeCarState visPlayer{InterpolateCarState(
+                world_.GetPrevCarState(), world_.GetCarState(), alpha, world_.GetTrack().GetTotalLength())};
+            const auto& car{visPlayer};
             const auto& sess{world_.GetSessionState()};
             if (sess.phase == sim::RacePhase::Finished && !recordSubmittedForFinish_) {
                 recordSubmittedForFinish_ = true;
@@ -1113,20 +1202,6 @@ int RacerApp::Run() {
             vfx_.UpdateAndEmit(GetGpuParticleSystem(), gpuSmokeParticles_, spriteRenderer_, car, carRig_,
                                world_.GetLastEvents(), isRain_, timeMode_ == TimeOfDayMode::NightNeon,
                                world_.GetTrackDef().theme.biome, sceneryAnims_.waterfallPositions, dtFloat);
-
-            if (gpuSmokeParticles_.IsInitialized()) {
-                bgl::rhi::CommandEncoder smokeEnc{"GpuSmokeSimEnc"};
-                gpuSmokeParticles_.Simulate(smokeEnc, dtFloat);
-                gpuContext_.GetDevicePtr()->Submit(smokeEnc);
-            }
-            if (weatherParticles_.IsInitialized()) {
-                const uint32_t wMode{(world_.GetTrackDef().theme.biome == "alpine") ? 2u : 1u};
-                const float wInt{car.inTunnel ? 0.0f : world_.GetWeatherWetness()};
-                const glm::vec3 wWind{(wMode == 2u) ? glm::vec3{1.8f, 0.0f, 1.1f} : glm::vec3{-2.4f, 0.0f, -1.6f}};
-                bgl::rhi::CommandEncoder weatherEnc{"GpuWeatherSimEnc"};
-                weatherParticles_.SimulateWeather(weatherEnc, GetCamera().GetPosition(), dtFloat, wMode, wInt, wWind);
-                gpuContext_.GetDevicePtr()->Submit(weatherEnc);
-            }
         }
 
         std::array<glm::vec3, sim::AiRivalController::kNumRivals> rivalPositions{};

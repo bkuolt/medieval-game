@@ -42,6 +42,7 @@ struct RacerHudExtra {
 struct RacerHudCallbacks {
     std::function<void()> onResume{};
     std::function<void()> onRestart{};
+    std::function<void()> onQuit{};
     std::function<void(const sim::CarConfig&)> onTuningChanged{};
     std::function<bool(const sim::CarConfig&)> onSaveCarConfig{};
     std::function<void(const std::string&)> onSelectTrack{};

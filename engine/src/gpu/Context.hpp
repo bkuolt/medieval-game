@@ -24,6 +24,7 @@ struct ContextConfig {
     uint32_t height{720};
     uint32_t sampleCount{4}; // 4x MSAA by default
     rhi::BackendType backend{rhi::BackendType::Auto};
+    bool vsync{true};
     bool enableValidation{false};
     std::string_view canvasId{"#canvas"};
     void* nativeWindowHandle{nullptr};

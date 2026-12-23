@@ -43,6 +43,10 @@ namespace {
         return bgl::Key::RightShift;
     if (name == "Backspace")
         return bgl::Key::Backspace;
+    if (name == "Tab")
+        return bgl::Key::Tab;
+    if (name == "P")
+        return bgl::Key::P;
     if (name == "Escape")
         return bgl::Key::Escape;
     return bgl::Key::Unknown;
@@ -105,8 +109,13 @@ void InputRouter::LoadConfig(const std::filesystem::path& path) {
 
 void InputRouter::ResetTransientInput() noexcept {
     kbSteerValue_ = 0.0f;
-    heldThrottle_ = 0.0f;
-    heldBrake_ = 0.0f;
+    kbThrottleValue_ = 0.0f;
+    kbBrakeValue_ = 0.0f;
+    rawKbThrottle_ = 0.0f;
+    rawKbBrake_ = 0.0f;
+    padThrottle_ = 0.0f;
+    padBrake_ = 0.0f;
+    smoothedPadSteer_ = 0.0f;
     padSteer_ = 0.0f;
     hasPadSteer_ = false;
     heldDrift_ = false;
@@ -169,16 +178,16 @@ void InputRouter::LatchFrameInputs(float frameDt, const bgl::core::Gamepad& game
         restartLatch_ = true;
     }
 
-    // Continuous axes
-    const float kbThr{IsAnyKeyDown(config_.throttle) ? 1.0f : 0.0f};
-    const float kbBrk{IsAnyKeyDown(config_.brake) ? 1.0f : 0.0f};
-    float padThr{0.0f};
-    float padBrk{0.0f};
+    // Continuous axes (keep analog gamepad triggers separate from digital keyboard keys for smooth ramping)
+    rawKbThrottle_ = IsAnyKeyDown(config_.throttle) ? 1.0f : 0.0f;
+    rawKbBrake_ = IsAnyKeyDown(config_.brake) ? 1.0f : 0.0f;
+    padThrottle_ = 0.0f;
+    padBrake_ = 0.0f;
     padSteer_ = 0.0f;
     hasPadSteer_ = false;
     if (pad.connected) {
-        padThr = bgl::core::Gamepad::ApplyAxisDeadzone(pad.rightTrigger, config_.triggerDeadzone);
-        padBrk = bgl::core::Gamepad::ApplyAxisDeadzone(pad.leftTrigger, config_.triggerDeadzone);
+        padThrottle_ = bgl::core::Gamepad::ApplyAxisDeadzone(pad.rightTrigger, config_.triggerDeadzone);
+        padBrake_ = bgl::core::Gamepad::ApplyAxisDeadzone(pad.leftTrigger, config_.triggerDeadzone);
         padSteer_ =
             bgl::core::Gamepad::ApplySteeringCurve(pad.leftStick.x, config_.steeringDeadzone, config_.steeringExpo);
         if (std::abs(padSteer_) > 1e-4f) {
@@ -191,9 +200,6 @@ void InputRouter::LatchFrameInputs(float frameDt, const bgl::core::Gamepad& game
             hasPadSteer_ = true;
         }
     }
-
-    heldThrottle_ = std::max(kbThr, padThr);
-    heldBrake_ = std::max(kbBrk, padBrk);
 
     // Held states
     heldDrift_ = IsAnyKeyDown(config_.drift) ||
@@ -209,7 +215,7 @@ void InputRouter::LatchFrameInputs(float frameDt, const bgl::core::Gamepad& game
         driftPressedLatch_ = true;
     }
 
-    const bool padBrakeAbove{padBrk >= config_.brakeTapThreshold};
+    const bool padBrakeAbove{padBrake_ >= config_.brakeTapThreshold};
     if (IsAnyKeyPressed(config_.brake) || (padBrakeAbove && !prevPadBrakeAbove_)) {
         brakeTappedLatch_ = true;
     }
@@ -230,24 +236,40 @@ sim::CarControlInput InputRouter::ConsumeSubstepInput(float substepDt) noexcept 
     const float rawKbTarget{(IsAnyKeyDown(config_.steerRight) ? 1.0f : 0.0f) -
                             (IsAnyKeyDown(config_.steerLeft) ? 1.0f : 0.0f)};
     const float safeDt{std::clamp(substepDt, 0.0005f, 0.05f)};
+    const float speed01{std::clamp(currentSpeedKmh_ / 240.0f, 0.0f, 1.0f)};
+    const bool counterSteering{(rawKbTarget * kbSteerValue_) < -0.05f};
 
     if (std::abs(rawKbTarget) < 0.01f) {
-        const float recenterAlpha{1.0f - std::exp(-11.0f * safeDt)};
-        kbSteerValue_ = kbSteerValue_ * (1.0f - recenterAlpha);
-        if (std::abs(kbSteerValue_) < 0.004f) {
+        const float recenterRate{glm::mix(14.0f, 11.0f, speed01)};
+        kbSteerValue_ *= std::exp(-recenterRate * safeDt);
+        if (std::abs(kbSteerValue_) < 0.003f) {
             kbSteerValue_ = 0.0f;
         }
     } else {
-        const bool counterSteering{(rawKbTarget * kbSteerValue_) < -0.05f};
-        // Progressive exponential ramp: nimble near center (5.5), responsive toward lock (10.0), snappy countersteer (15.5)
-        const float rate{counterSteering ? 15.5f : (5.5f + 4.5f * std::abs(kbSteerValue_))};
-        const float alpha{1.0f - std::exp(-rate * safeDt)};
-        kbSteerValue_ = kbSteerValue_ + (rawKbTarget - kbSteerValue_) * alpha;
+        // Precise initial bite near center, controlled ramp at high speed, instant countersteer in drift
+        const float baseRate{glm::mix(9.5f, 5.8f, speed01)};
+        const float nearZeroBoost{(std::abs(kbSteerValue_) < 0.25f) ? 1.55f : 1.0f};
+        const float rate{counterSteering ? 20.0f : (baseRate * nearZeroBoost)};
+        kbSteerValue_ += (rawKbTarget - kbSteerValue_) * (1.0f - std::exp(-rate * safeDt));
     }
 
-    out.steer = hasPadSteer_ ? padSteer_ : kbSteerValue_;
-    out.throttle = heldThrottle_;
-    out.brake = heldBrake_;
+    // Anti-bounce critical low-pass (~30 ms) on analog gamepad stick
+    const float padTarget{hasPadSteer_ ? padSteer_ : 0.0f};
+    smoothedPadSteer_ += (padTarget - smoothedPadSteer_) * (1.0f - std::exp(-34.0f * safeDt));
+    if (std::abs(smoothedPadSteer_) < 0.002f && !hasPadSteer_) {
+        smoothedPadSteer_ = 0.0f;
+    }
+
+    // Soft 45 ms ramp on digital keyboard throttle & brake (analog triggers pass directly)
+    const float pedalAlpha{1.0f - std::exp(-25.0f * safeDt)};
+    kbThrottleValue_ += (rawKbThrottle_ - kbThrottleValue_) * pedalAlpha;
+    kbBrakeValue_ += (rawKbBrake_ - kbBrakeValue_) * pedalAlpha;
+    if (kbThrottleValue_ < 0.003f && rawKbThrottle_ < 0.01f) kbThrottleValue_ = 0.0f;
+    if (kbBrakeValue_ < 0.003f && rawKbBrake_ < 0.01f) kbBrakeValue_ = 0.0f;
+
+    out.steer = hasPadSteer_ ? smoothedPadSteer_ : kbSteerValue_;
+    out.throttle = std::max(kbThrottleValue_, padThrottle_);
+    out.brake = std::max(kbBrakeValue_, padBrake_);
     out.driftHeld = heldDrift_;
     out.driftPressed = driftPressedLatch_;
     out.brakeTapped = brakeTappedLatch_;

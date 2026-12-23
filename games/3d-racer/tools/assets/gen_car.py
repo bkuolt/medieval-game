@@ -673,17 +673,17 @@ def build_car(variant_name):
     bm_i.to_mesh(int_mesh)
     bm_i.free()
 
-    # Articulated Driver_Wheel_Rig (with paddle shifters!) & Driver_Helmet (with visor!)
+    # Articulated Driver_Wheel_Rig (flat in local XY so Z-spin rotates purely in the wheel plane!)
     sw_obj, sw_mesh = make_child_mesh("Driver_Wheel_Rig", [mat_interior, mat_accent, mat_chrome], chassis, location=(-0.34, 0.32, 0.84))
+    sw_obj.rotation_euler = (math.radians(72.0), 0.0, 0.0)
     bm_sw = bmesh.new()
     sw_c = bmesh.ops.create_cone(bm_sw, cap_ends=True, cap_tris=True, segments=28, radius1=0.14, radius2=0.14, depth=0.032)
-    bmesh.ops.transform(bm_sw, matrix=Matrix.Rotation(math.radians(72.0), 4, "X"), verts=sw_c["verts"])
     for f in {f for v in sw_c["verts"] for f in v.link_faces}:
         f.material_index = 0
         f.smooth = True
-    add_beveled_box(bm_sw, (0.0, 0.02, 0.13), (0.028, 0.036, 0.028), bevel_w=0.004, segments=1, mat_idx=1)  # 12-o'clock stripe
+    add_beveled_box(bm_sw, (0.0, 0.13, 0.02), (0.028, 0.028, 0.036), bevel_w=0.004, segments=1, mat_idx=1)  # 12-o'clock stripe
     for sx in (-0.09, 0.09):
-        add_beveled_box(bm_sw, (sx, -0.02, 0.02), (0.024, 0.012, 0.08), bevel_w=0.003, segments=1, mat_idx=2)  # Paddle shifters
+        add_beveled_box(bm_sw, (sx, 0.02, -0.02), (0.024, 0.08, 0.012), bevel_w=0.003, segments=1, mat_idx=2)  # Paddle shifters
     bmesh.ops.recalc_face_normals(bm_sw, faces=bm_sw.faces[:])
     bm_sw.to_mesh(sw_mesh)
     bm_sw.free()
