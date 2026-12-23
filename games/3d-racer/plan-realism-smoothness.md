@@ -2,13 +2,13 @@
 
 > **Ziel-Modell:** **Gemini Helium** · **Thinking Effort:** **`High`** pro Phase (empfohlen, je Phase eine eigene Session) · **`XHigh`** nur bei Komplett-Durchlauf in einer Session · **nie `Low`/`Medium`** (Reifenphysik, `SmoothDamp`, `VisualCarState`, Blender-Pivots erfordern exakte Vorzeichen/Einheiten).
 >
-> **Basis:** Stand von Commit `a01c517` (Branch `3D-racer`) auf Grundlage von [plan-next-prototype.md](plan-next-prototype.md) (v0.4 — **nicht verändern**). Reihenfolge strikt: **Phase 1 → 2 → 3 → 4 → 5 → 6**, nach jeder Phase das Gate grün.
+> **Basis:** Branch `3D-racer` auf Grundlage von [plan-next-prototype.md](plan-next-prototype.md) (v0.4 — **nicht verändern**). Reihenfolge strikt: **Phase 1 → 2 → 3 → 4 → 5 → 6**, nach jeder Phase das Gate grün.
 
 ## H. Ausführungsprotokoll für Gemini Helium (VOR jeder Session lesen)
 
 ### H.1 Arbeitsweise pro Session
 1. **Lies nur:** Abschnitt `H`, Abschnitt `0` und **die eine beauftragte Phase**. Andere Phasen nicht vorab umsetzen (Ausnahme: explizit genannte Abhängigkeiten in `H.4`).
-2. **Pro Aufgabe exakt diese Schleife:** (a) referenzierte Datei/Funktion per Symbolsuche öffnen — **Zeilennummern im Plan sind Hinweise (Stand `a01c517`) und können driften**; maßgeblich ist der Symbolname. (b) Ändern. (c) Betroffenes Target bauen (`cmake --build build/Release --target <t> -j8`). (d) Passende Tests laufen lassen. (e) Erst bei Grün zur nächsten Aufgabe.
+2. **Pro Aufgabe exakt diese Schleife:** (a) referenzierte Datei/Funktion per Symbolsuche öffnen — **Zeilennummern im Plan sind Orientierungswerte und können driften**; maßgeblich ist der Symbolname. (b) Ändern. (c) Betroffenes Target bauen (`cmake --build build/Release --target <t> -j8`). (d) Passende Tests laufen lassen. (e) Erst bei Grün zur nächsten Aufgabe.
 3. **Nach jedem grünen Phasen-Gate:** `git add -A && git commit -m "feat(3d-racer): phase <N> - <kurz>"`. Kein Push (macht der Nutzer).
 4. **Fortschritt protokollieren** in `games/3d-racer/plan-progress.md` (neu anlegen): je Aufgabe `[x]`/`[ ]`, abweichende Entscheidungen, offene Punkte. Bei Session-Neustart zuerst diese Datei lesen.
 
@@ -1197,31 +1197,31 @@ Für echte Studio-/Photogrammetrie-Drops (sobald online ausgeführt oder Dateien
 
 > **Ziel:** Verwandelt den technisch schnellen Stand nach Phase 4 in eine runde, spielerfreundliche **Public Beta** ohne Stubs, Dead-Ends, blinde KI oder fehlende Menüs.
 
-### Aufgabe 5.1 — Vollständiger Spiel-Loop, Hauptmenü, Settings & Persistenz (`RacerApp.cpp`, `RacerHud.cpp`, `SaveManager.hpp/.cpp`, `InputRouter.cpp`)
+### Aufgabe 5.1 — Vollständiger Spiel-Loop, Hauptmenü, Settings & Persistenz (`RacerApp.cpp`, `RacerHud.cpp`, `SaveManager.hpp/.cpp`, `InputRouter.cpp`, `ConfigLoader.cpp`, `RaceWorld.hpp/.cpp`)
 
 1. **Titelbildschirm, 3D-Garage & Streckenauswahl vor Rennstart (`AppFlowState`):**
    - Füge `enum class AppFlowState : uint8_t { TitleMenu = 0, GarageSelect, TrackSelect, LoadingRace, InRace, PostRaceSummary, Settings };` in `RacerApp` ein (`--headless` & `--quick-race` überspringen das Menü direkt nach `InRace`, damit alle automatisierten Benchmarks weiter ohne Klick laufen).
    - Im Hintergrund von `TitleMenu` / `GarageSelect` kreist eine sanfte **3D-Showcase-Kamera** um das aktuell gewählte Auto auf einer beleuchteten Ausstellungsplattform (kein grauer Start-Screen!).
    - **`TrackSelect` zeigt pro Kurs:** Biom, Länge, Bestzeit, beste Drift-Punkte, verdiente Medaille (`Bronze/Silver/Gold/Platinum`) sowie **Strecken-Richtung `Forward / Reverse`**!
-   - **Reverse-Layouts für alle 4 Kurse (8 Strecken sofort!):** In `TrackDef` / `ConfigLoader` Option `reverse = true` einbauen: kehrt `controlPoints`-Reihenfolge um, spiegelt `bankDeg` & `curbLeft/Right`, re-skaliert `boostPads` (`s' = totalLen - s`) → **sofort 8 spielbare Kurse**!
+   - **Reverse-Layouts für alle 4 Kurse (8 Strecken sofort!):** In [`TrackDef`](src/sim/RacerTypes.hpp) `bool reverse{false};` + Hilfsfunktion `ReverseTrackDef(TrackDef&)` in [`ConfigLoader.cpp`](src/sim/ConfigLoader.cpp) (aufgerufen vor `TrackSpline::Build` nach erstem Längen-Pass oder per geschätzter Bogenlänge `L`): kehrt `controlPoints`-Reihenfolge um, negiert Querneigung (`cp.bankDeg = -cp.bankDeg`), tauscht `curbLeft ↔ curbRight` sowie `barrierLeft ↔ barrierRight`, spiegelt Boost-Pads (`sStart' = L - sEnd`, `sEnd' = L - sStart`, **`dCenter' = -dCenter`** wegen umgekehrter Tangente!) und invertiert `sectors` (`{1.0f - s1, 1.0f - s0}`) → **sofort 8 spielbare Kurse** ohne Vorzeichenfehler!
 
 2. **Vollständiger `Grand Prix`-Modus, `Drift Attack` & Ziel-Leaderboard (P1–P6):**
-   - **Ziel-Ergebnis-Tabelle in [`RacerHud.cpp`](src/render/RacerHud.cpp#L678-L697):** Berechne und zeige im Finish-Overlay alle **6 Teilnehmer (`P1..P6`)** mit Namen, Fahrzeugklasse, Zielzeit/Abstand und GP-Punkten + **4 Buttons**: `"Next Race"` (im GP) / `"Instant Restart [R]"` / `"Track Select"` / `"Main Menu"`.
-   - **`Grand Prix` Meisterschaft (4 Läufe):** Nach jedem GP-Lauf speichert `RaceWorld` Punkte aller 6 Fahrer (`std::array<int32_t, 6>`), `"Next Race"` lädt automatisch die nächste Strecke (`coral_coast → alpine_ridge → red_rock_arch → bay_bridge_metro`) und krönt am Ende Gesamtsieger + Pokalstufe!
+   - **Standings-API in [`RaceWorld.hpp/.cpp`](src/sim/RaceWorld.hpp):** Ergänze `struct RacerStandingEntry { int32_t position; std::string name; std::string carClass; double totalProgressS; float gapSec; int32_t gpPoints; bool isPlayer; };` + `GetStandings()` sowie `std::array<int32_t, 6> gpStandingsPts_{}` (Punkte `10, 6, 4, 3, 2, 1` für alle 6 Fahrer!).
+   - **Ziel-Ergebnis-Tabelle in [`RacerHud.cpp`](src/render/RacerHud.cpp#L678-L697):** Zeigt im Finish-Overlay alle **6 Teilnehmer (`P1..P6`)** aus `GetStandings()` + **4 Buttons**: `"Next Race"` (im GP durchläuft `coral_coast → alpine_ridge → red_rock_arch → bay_bridge_metro` und krönt nach Lauf 4 Gesamtsieger + Pokalstufe!) / `"Instant Restart [R]"` / `"Track Select"` / `"Main Menu"`.
    - **`Drift Attack` Fokus-Regeln:** `2` Runden (oder `150 s` Zeitlimit), sichtbare **Clipping-Zone-Markierungen** am Scheitelpunkt/Außenrand mit `+2×`-Drift-Multiplikator sowie Live-Anzeige des nächsten Medaillen-Ziels.
 
-3. **Einstellungs-Menü (`Settings`) & Erweiterte Persistenz (`SaveManager.hpp/.cpp`):**
-   - Speichere in `data/records.json` (bzw. `data/settings.json`, `version = 2`): Grafik-Preset (`Low / Balanced / High / Ultra`), `MSAA`, `ResolutionScale` (`0.65..1.0`), `Fullscreen/Borderless`, Lautstärken (`Master / Engine / Sfx / Ui`), `Transmission (Auto / Manual)`, `Difficulty (Easy / Normal / Pro / Ace)`, Fahrhilfen (`Abs / TractionControl / DriftAssist`) sowie geänderte Tastatur-/Gamepad-Bindings (`data/controls.json`).
-   - **Manuelles Schalten & Key-Rebinding (`InputRouter.hpp/.cpp`, `ArcadeCar.cpp`):** Ergänze `ShiftUp` (`E` / Pad `RB`) & `ShiftDown` (`Q` / Pad `LB`) in `ControlsConfig` + `data/controls.json`, erweitere `ParseKeyName` in [`InputRouter.cpp`](src/app/InputRouter.cpp#L17-L48) sauber um `"E"` → `bgl::Key::E` und `"Q"` → `bgl::Key::Q` und ergänze optionalen `manualGearbox`-Modus in `ArcadeCar`.
+3. **Einstellungs-Menü (`Settings`) & Erweiterte Persistenz (`SaveManager.hpp/.cpp`, `ArcadeCar.hpp/.cpp`):**
+   - Neues `struct UserSettings` + `data/settings.json` (atomar via `.tmp` + `rename` in [`SaveManager`](src/app/SaveManager.hpp)): `qualityPreset` (`Low / Balanced / High / Ultra`), `msaaSamples`, `resolutionScale` (`0.65f..1.0f`), `fullscreen`, `masterVol`, `engineVol`, `sfxVol`, `uiVol`, `manualGearbox`, `aiDifficulty` (`0..3`), `absEnabled`, `tcsEnabled`, `driftAssistEnabled` (und geänderte Tastatur-/Gamepad-Bindings in `data/controls.json`).
+   - **Manuelles Schalten & Fahrhilfen (`RacerTypes.hpp`, `InputRouter.hpp/.cpp`, `ArcadeCar.cpp`):** Ergänze `bool shiftUpPressed{false}; bool shiftDownPressed{false};` in `CarControlInput`, `bool manualGearbox{false}; bool absEnabled{true}; bool tcsEnabled{true}; bool driftAssistEnabled{true};` in `CarPhysicsConfig` (oder `AssistConfig`), `ShiftUp` (`E` / Pad `RB`) & `ShiftDown` (`Q` / Pad `LB`) in `ControlsConfig` + `data/controls.json`, und erweitere `ParseKeyName` in [`InputRouter.cpp`](src/app/InputRouter.cpp#L17-L48) sauber um `"E"` → `bgl::Key::E` und `"Q"` → `bgl::Key::Q`.
    - **Erste-30-Sekunden-Onboarding & Stuck-Hilfe:** Dezent eingeblendetes Steuerungs-Spickzettel-Overlay während des allerersten Countdowns (`[WASD/Pfeile] Fahren  [Space] Drift  [Shift] Boost  [V] Kamera  [Tab/P] Menü  [Esc] Beenden`) + automatischer HUD-Hinweis `"Stuck? Press [Backspace] to Reset"`, falls `speedKmh < 8` für `> 2.5 s`.
 
 ### Aufgabe 5.2 — Intelligente KI-Rivalen (`AiRivalController.hpp/.cpp`)
 
 1. **Kurvenbremsen verfeinern (Basis existiert seit Aufgabe 1.3):**
-   - Bremspunkt- und Kurvenspeed-Faktor pro `AiDifficulty` skalieren (`Ace` bremst später, `Easy` früher) und Trail-Braking (Bremsdruck bis Scheitelpunkt linear abbauen) ergänzen.
+   - Bremspunkt- und Kurvenspeed-Faktor pro `enum class AiDifficulty : uint8_t { Easy = 0, Normal, Pro, Ace }` skalieren (`Ace` bremst später, `Easy` früher) und Trail-Braking (Bremsdruck bis Scheitelpunkt linear abbauen) ergänzen.
 2. **Schwierigkeitsgrade & Echte Fahrzeugklassen-Werte:**
-   - `AiDifficulty`: `Easy (0.86×)`, `Normal (0.94×)`, `Pro (1.00×)`, `Ace (1.05× + späteres Bremsen)`.
-   - Lade für jeden KI-Rivalen tatsächlich seine jeweilige Fahrzeug-JSON (`phantom_r.json`, `apex_s.json`, `coupe.json`) statt die Spieler-Konfiguration global zu klonen!
+   - Multiplikatoren: `Easy (0.86×)`, `Normal (0.94×)`, `Pro (1.00×)`, `Ace (1.05×)`.
+   - Statt nur `baseConfig` für alle Rivalen zu skalieren, lade in `RaceWorld`/`AiRivalController::Reset(std::span<const CarConfig, kNumRivals> rivalConfigs, ...)` (Default-Overload für bestehende Tests beibehalten!) für jeden KI-Rivalen seine eigene JSON (`phantom_r.json`, `apex_s.json`, `coupe.json`).
 3. **Echte Überhol- & Abwehrlogik:** Seitlicher Abstandscheck in `s ± 10 m` mit sanfter Spurwahl (`smoothDamp` auf `targetLaneD`) + Verteidigung auf der Innenlinie auf den letzten `400 m`.
 
 ### Aufgabe 5.3 — Grafik-, Cockpit-, Strecken-Lesbarkeits- & UI-Polish (`gen_car.py`, `ChaseCamController`, `TrackMeshBuilder`, `pbr.wgsl`, `RacerHud`)
@@ -1247,6 +1247,7 @@ Für echte Studio-/Photogrammetrie-Drops (sobald online ausgeführt oder Dateien
 2. **Pipeline-/Shader-Prewarm im Ladebildschirm:** Führe in `LoadStage::ActivateWorld` 1 stummen Offscreen-Warmup-Draw mit aktiven Regen-/Boost-/Partikel-/SSR-Pipelines aus → **null erster Ruckler** beim allerersten Boost oder Tunnel-Eintritt!
 
 - **Gate Phase 5:**
+  - Ergänze 3 Unit-Tests (`ReverseTrackPreservesBoostPadsAndBarriers`, `GrandPrixScoresAndAdvancesFourRounds`, `AiDifficultyAndManualGearboxWork`).
   ```bash
   NAGA_WASM_PATH=/tmp/naga_tools/node_modules/naga-wasm/dist/node.js node engine/scripts/compile_shaders_spirv.mjs && \
   NAGA_WASM_PATH=/tmp/naga_tools/node_modules/naga-wasm/dist/node.js node engine/scripts/compile_shaders_spirv.mjs --check && \
