@@ -17,6 +17,8 @@ public:
     [[nodiscard]] static bgl::core::Result<TrackDef> LoadTrackDef(const std::filesystem::path& path);
     [[nodiscard]] static bgl::core::Result<void> ValidateCarConfig(const CarConfig& cfg);
     [[nodiscard]] static bgl::core::Result<void> ValidateTrackDef(const TrackDef& track);
+    /// Reverses a track definition (control points, banking, curbs, barriers, boost pads, sectors) in-place.
+    static void ReverseTrackDef(TrackDef& track);
 };
 
 } // namespace racer::sim

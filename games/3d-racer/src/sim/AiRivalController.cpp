@@ -39,9 +39,10 @@ void AiRivalController::Reset(const CarConfig& baseConfig, const TrackSpline& tr
         // Grid positions: P1 at s = 28 m down to P5 at s = 8 m (Player is P6 at s = 2.0 m)
         const float gridS{28.0f - static_cast<float>(i) * 5.0f};
         const float gridD{(i % 2 == 0) ? -2.8f : 2.8f};
+        const float diffScale{DifficultySpeedScale(difficulty_)};
         CarConfig rivalCfg{baseConfig};
-        rivalCfg.physics.topSpeedNormalKmh *= r.profile.baseSkill;
-        rivalCfg.physics.topSpeedBoostKmh *= r.profile.baseSkill;
+        rivalCfg.physics.topSpeedNormalKmh *= r.profile.baseSkill * diffScale;
+        rivalCfg.physics.topSpeedBoostKmh *= r.profile.baseSkill * diffScale;
         r.car.Reset(rivalCfg, track, gridS, gridD);
         r.prevState = r.car.GetState();
         r.totalProgressS = static_cast<double>(gridS);
@@ -112,9 +113,14 @@ void AiRivalController::Step(float dt, const TrackSpline& track, bool controlsLo
             input.steer = std::clamp(yawErr * steerGain, -1.0f, 1.0f);
             input.throttle = 1.0f;
 
-            // Look-ahead corner braking for realistic tire physics (not overridden by rubberbanding)
+            // Look-ahead corner braking for realistic tire physics (scaled by AI difficulty)
             bool needCornerBrake{false};
-            const float muEff{std::max(0.35f, r.car.GetConfig().physics.tireGripMu * wetGripFactor * 0.58f)};
+            const float muDiffScale{(difficulty_ == AiDifficulty::Easy)
+                                        ? 0.50f
+                                        : ((difficulty_ == AiDifficulty::Ace)
+                                               ? 0.63f
+                                               : ((difficulty_ == AiDifficulty::Pro) ? 0.60f : 0.58f))};
+            const float muEff{std::max(0.35f, r.car.GetConfig().physics.tireGripMu * wetGripFactor * muDiffScale)};
             const float maxDecel{0.62f * muEff * 9.81f};
             for (float dist : {0.0f, 12.0f, 24.0f, 38.0f, 56.0f, 78.0f, 100.0f}) {
                 const float curvAtDist{std::abs(track.EvaluateAtS(track.WrapS(r.prevState.s + dist)).curvature)};

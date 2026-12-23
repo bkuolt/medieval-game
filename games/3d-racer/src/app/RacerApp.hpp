@@ -57,6 +57,7 @@ struct RacerAppConfig {
     bool enableValidation{false};
     bool pauseOnFocusLost{true};
     bool enableRayTracing{false};
+    bool reverseTrack{false};
     bool initialRain{false};
     TimeOfDayMode initialTimeMode{TimeOfDayMode::Day};
     uint64_t maxFrames{0};

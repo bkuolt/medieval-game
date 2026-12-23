@@ -114,3 +114,136 @@ TEST(H5FeaturesTest, CityTrackValidAndAllFiveRivalsProgressCleanly) {
     }
 }
 
+TEST(H5FeaturesTest, ReverseTrackPreservesBoostPadsAndBarriers) {
+    auto trackDefRes{ConfigLoader::LoadTrackDef("games/3d-racer/data/tracks/coral_coast.json")};
+    ASSERT_TRUE(trackDefRes.has_value()) << trackDefRes.error();
+    TrackDef fwd{*trackDefRes};
+    TrackDef rev{fwd};
+    ConfigLoader::ReverseTrackDef(rev);
+
+    EXPECT_TRUE(rev.reverse);
+    EXPECT_EQ(rev.controlPoints.size(), fwd.controlPoints.size());
+    EXPECT_EQ(rev.boostPads.size(), fwd.boostPads.size());
+    EXPECT_LT(rev.sectors[0], rev.sectors[1]);
+    EXPECT_FLOAT_EQ(rev.sectors[0], 1.0f - fwd.sectors[1]);
+    EXPECT_FLOAT_EQ(rev.sectors[1], 1.0f - fwd.sectors[0]);
+    if (!fwd.boostPads.empty()) {
+        EXPECT_FLOAT_EQ(rev.boostPads.front().dCenter, -fwd.boostPads.back().dCenter);
+    }
+    EXPECT_TRUE(ConfigLoader::ValidateTrackDef(rev).has_value());
+    TrackSpline revSpline{};
+    EXPECT_TRUE(revSpline.Build(rev.controlPoints, rev.boostPads).has_value());
+    EXPECT_GT(revSpline.GetTotalLength(), 1000.0f);
+}
+
+TEST(H5FeaturesTest, GrandPrixScoresAndAdvancesFourRounds) {
+    auto carCfg{ConfigLoader::LoadCarConfig("games/3d-racer/data/cars/coupe.json")};
+    auto trackDef{ConfigLoader::LoadTrackDef("games/3d-racer/data/tracks/coral_coast.json")};
+    ASSERT_TRUE(carCfg && trackDef);
+
+    RaceWorld world{};
+    world.SetGameMode(GameMode::GrandPrix);
+    world.ResetGrandPrix();
+    ASSERT_TRUE(world.Initialize(*carCfg, *trackDef, 3).has_value());
+
+    for (int round{0}; round < 4; ++round) {
+        const auto standings{world.GetStandings()};
+        ASSERT_EQ(standings.size(), 6u);
+        EXPECT_EQ(standings.front().position, 1);
+        EXPECT_EQ(standings.back().position, 6);
+        world.AdvanceGrandPrixStandings();
+    }
+    EXPECT_EQ(world.GetGrandPrixRound(), 4);
+    int32_t totalPts{0};
+    for (int32_t pts : world.GetGrandPrixAllPoints()) {
+        totalPts += pts;
+    }
+    // 4 rounds * (10+6+4+3+2+1) = 4 * 26 = 104
+    EXPECT_EQ(totalPts, 104);
+}
+
+TEST(H5FeaturesTest, AiDifficultyAndManualGearboxWork) {
+    EXPECT_LT(AiRivalController::DifficultySpeedScale(AiDifficulty::Easy),
+              AiRivalController::DifficultySpeedScale(AiDifficulty::Normal));
+    EXPECT_LT(AiRivalController::DifficultySpeedScale(AiDifficulty::Normal),
+              AiRivalController::DifficultySpeedScale(AiDifficulty::Pro));
+    EXPECT_LT(AiRivalController::DifficultySpeedScale(AiDifficulty::Pro),
+              AiRivalController::DifficultySpeedScale(AiDifficulty::Ace));
+
+    auto carCfgRes{ConfigLoader::LoadCarConfig("games/3d-racer/data/cars/coupe.json")};
+    ASSERT_TRUE(carCfgRes.has_value());
+    CarConfig manualCfg{*carCfgRes};
+    manualCfg.physics.manualGearbox = true;
+
+    const TrackSpline oval{BuildOval()};
+    ArcadeCar car{};
+    car.Reset(manualCfg, oval, 2.0f, 0.0f);
+    std::vector<SimEvent> evs{};
+
+    // Accelerate without shifting -> must stay in gear 1!
+    CarControlInput gas{.throttle = 1.0f};
+    for (int i{0}; i < 240; ++i) {
+        car.Step(1.0f / 120.0f, gas, oval, false, evs);
+    }
+    EXPECT_EQ(car.GetState().gear, 1);
+
+    // Shift up -> gear 2, shift down -> gear 1
+    CarControlInput up{.throttle = 1.0f, .shiftUpPressed = true};
+    car.Step(1.0f / 120.0f, up, oval, false, evs);
+    EXPECT_EQ(car.GetState().gear, 2);
+
+    CarControlInput down{.throttle = 1.0f, .shiftDownPressed = true};
+    car.Step(1.0f / 120.0f, down, oval, false, evs);
+    EXPECT_EQ(car.GetState().gear, 1);
+}
+
+TEST(H5FeaturesTest, TrackCutInvalidatesTimeTrialLapAndWarns) {
+    const TrackSpline oval{BuildOval()};
+    auto carCfgRes{ConfigLoader::LoadCarConfig("games/3d-racer/data/cars/coupe.json")};
+    ASSERT_TRUE(carCfgRes.has_value());
+    ArcadeCar car{};
+    car.Reset(*carCfgRes, oval, 10.0f, 0.0f);
+
+    RaceSession session{};
+    session.SetTimeTrialMode(true);
+    session.Reset({0.33f, 0.66f}, 3);
+    std::vector<SimEvent> evs{};
+    for (int i{0}; i < 360; ++i) {
+        session.Step(1.0f / 120.0f, 10.0f, car.GetState(), {}, oval, car, evs);
+    }
+    ASSERT_EQ(session.GetState().phase, RacePhase::Racing);
+
+    // Simulate strong off-track corner cut for 0.85 s
+    ArcadeCarState cutState{car.GetState()};
+    cutState.d = 10.0f; // > halfWidth (7 m) + 1.4 m
+    cutState.speedKmh = 120.0f;
+    cutState.isAirborne = false;
+    for (int i{0}; i < 105; ++i) {
+        session.Step(1.0f / 120.0f, cutState.s, cutState, {}, oval, car, evs);
+    }
+    EXPECT_TRUE(session.GetState().cutWarningActive);
+    EXPECT_TRUE(session.GetState().currentLapInvalidated);
+}
+
+TEST(H5FeaturesTest, GhostDeltaAt10mSamplesMonotonically) {
+    GhostRecorder rec{};
+    rec.ResetRecording();
+    ArcadeCarState st{};
+    for (int i{0}; i <= 60; ++i) {
+        const float t{static_cast<float>(i) * 0.1f};
+        const float s{static_cast<float>(i) * 3.0f}; // 0..180 m
+        st.s = s;
+        st.worldPos = {s, 0.0f, 0.0f};
+        rec.RecordStepWithS(0.1f, t, s, st);
+    }
+    ASSERT_TRUE(rec.CommitLapIfBest(6.0));
+    ASSERT_GT(rec.GetSplitTimesAt10m().size(), 10u);
+
+    auto t20{rec.SampleTimeAtS(20.0f)};
+    auto t60{rec.SampleTimeAtS(60.0f)};
+    auto t120{rec.SampleTimeAtS(120.0f)};
+    ASSERT_TRUE(t20.has_value() && t60.has_value() && t120.has_value());
+    EXPECT_LT(*t20, *t60);
+    EXPECT_LT(*t60, *t120);
+}
+

@@ -65,6 +65,7 @@ enum class GameMode : uint8_t {
     TimeTrial,
     DriftAttack,
     GrandPrix,
+    Eliminator,
 };
 
 struct BoostPadDef {
@@ -115,6 +116,7 @@ struct TrackPropZoneDef {
 struct TrackDef {
     std::string id{"coral_coast"};
     std::string name{"Coral Coast Loop"};
+    bool reverse{false};
     TrackThemeDef theme{};
     std::vector<TrackControlPoint> controlPoints{};
     std::vector<BoostPadDef> boostPads{};
@@ -150,6 +152,10 @@ struct CarPhysicsConfig {
     float tireGripMu{1.12f};
     float corneringStiffnessNPerRad{76000.0f};
     float brakeBiasFront{0.62f};
+    bool manualGearbox{false};
+    bool absEnabled{true};
+    bool tcsEnabled{true};
+    bool driftAssistEnabled{true};
 };
 
 struct CarDriftConfig {
@@ -218,6 +224,8 @@ struct CarControlInput {
     bool boostHeld{false};
     bool lookBack{false};
     bool respawnHeld{false};
+    bool shiftUpPressed{false};
+    bool shiftDownPressed{false};
 };
 
 struct ArcadeCarState {
@@ -357,6 +365,10 @@ struct RaceSessionState {
 
     bool wrongWay{false};
     float wrongWayTimerSec{0.0f};
+    bool currentLapInvalidated{false};
+    bool cutWarningActive{false};
+    float cutPenaltyTimerSec{0.0f};
+    float offTrackAccumSec{0.0f};
     int32_t racePosition{1};
     int32_t totalRacers{6};
 };

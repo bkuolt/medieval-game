@@ -19,6 +19,16 @@
 
 namespace racer::sim {
 
+struct RacerStandingEntry {
+    int32_t position{1};
+    std::string name{};
+    std::string carClass{};
+    double totalProgressS{0.0};
+    float gapSec{0.0f};
+    int32_t gpPoints{0};
+    bool isPlayer{false};
+};
+
 class RaceWorld {
 public:
     bgl::core::Result<void> Initialize(const CarConfig& carCfg, const TrackDef& trackDef, int32_t totalLaps = 3);
@@ -44,18 +54,54 @@ public:
     void SetDynamicWeather(bool enabled) noexcept { dynamicWeather_ = enabled; }
     [[nodiscard]] float GetWeatherWetness() const noexcept { return weatherWetness_; }
 
-    void SetGameMode(GameMode mode) noexcept { gameMode_ = mode; }
+    void SetGameMode(GameMode mode) noexcept {
+        gameMode_ = mode;
+        session_.SetTimeTrialMode(mode == GameMode::TimeTrial);
+    }
+    void SetRollingStart(bool enabled) noexcept {
+        rollingStart_ = enabled;
+        session_.SetRollingStart(enabled);
+    }
+    void SetAiDifficulty(AiDifficulty diff) noexcept { rivals_.SetDifficulty(diff); }
+    [[nodiscard]] AiDifficulty GetAiDifficulty() const noexcept { return rivals_.GetDifficulty(); }
+    [[nodiscard]] bool IsStartGhostActive() const noexcept {
+        return session_.GetState().phase == RacePhase::Racing && session_.GetState().totalRaceTimeSec < 2.5;
+    }
     [[nodiscard]] GameMode GetGameMode() const noexcept { return gameMode_; }
     [[nodiscard]] int32_t GetGrandPrixPoints() const noexcept { return gpPoints_; }
     [[nodiscard]] int32_t GetGrandPrixRound() const noexcept { return gpRound_; }
+    [[nodiscard]] const std::array<int32_t, 6>& GetGrandPrixAllPoints() const noexcept { return gpStandingsPts_; }
+    [[nodiscard]] std::vector<RacerStandingEntry> GetStandings() const;
+    void AdvanceGrandPrixStandings() noexcept {
+        static constexpr std::array<int32_t, 6> kPts{10, 6, 4, 3, 2, 1};
+        const auto standings{GetStandings()};
+        for (const auto& entry : standings) {
+            const size_t posIdx{static_cast<size_t>(std::clamp(entry.position - 1, 0, 5))};
+            if (entry.isPlayer) {
+                gpStandingsPts_[0] += kPts[posIdx];
+                gpPoints_ = gpStandingsPts_[0];
+            } else {
+                for (const auto& rv : rivals_.GetRivals()) {
+                    if (rv.profile.name == entry.name) {
+                        const size_t slot{static_cast<size_t>(std::clamp(rv.id + 1, 1, 5))};
+                        gpStandingsPts_[slot] += kPts[posIdx];
+                        break;
+                    }
+                }
+            }
+        }
+        ++gpRound_;
+    }
     void AdvanceGrandPrix(int32_t finishPos) noexcept {
         static constexpr std::array<int32_t, 6> kPts{10, 6, 4, 3, 2, 1};
         const size_t idx{static_cast<size_t>(std::clamp(finishPos - 1, 0, 5))};
         gpPoints_ += kPts[idx];
+        gpStandingsPts_[0] = gpPoints_;
         ++gpRound_;
     }
     void ResetGrandPrix() noexcept {
         gpPoints_ = 0;
+        gpStandingsPts_.fill(0);
         gpRound_ = 0;
     }
 
@@ -102,7 +148,9 @@ private:
     int32_t totalLaps_{3};
     GameMode gameMode_{GameMode::ArcadeRace};
     int32_t gpPoints_{0};
+    std::array<int32_t, 6> gpStandingsPts_{0, 0, 0, 0, 0, 0};
     int32_t gpRound_{0};
+    bool rollingStart_{false};
     bool dynamicWeather_{false};
     float weatherWetness_{0.0f};
     float targetWetness_{0.0f};

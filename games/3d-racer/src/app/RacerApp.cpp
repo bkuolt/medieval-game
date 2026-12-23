@@ -254,6 +254,9 @@ bgl::core::Result<void> RacerApp::Initialize(const RacerAppConfig& config) {
     if (!trackDefRes) {
         return std::unexpected("Track config error: " + trackDefRes.error());
     }
+    if (config.reverseTrack) {
+        sim::ConfigLoader::ReverseTrackDef(*trackDefRes);
+    }
 
     world_.SetGhostDirectory(render::ResolveGamePath("data/ghosts"));
     if (auto worldRes{world_.Initialize(*carCfgRes, *trackDefRes, 3)}; !worldRes) {
@@ -1139,7 +1142,7 @@ int RacerApp::Run() {
                 newRecordAchieved_ = saveManager_.SubmitResult(world_.GetTrackDef().id, sess.totalRaceTimeSec, bestLap,
                                                                car.totalDriftPts);
                 if (world_.GetGameMode() == sim::GameMode::GrandPrix) {
-                    world_.AdvanceGrandPrix(sess.racePosition);
+                    world_.AdvanceGrandPrixStandings();
                 }
             }
 
@@ -1287,8 +1290,15 @@ int RacerApp::Run() {
             gapEntries.push_back(gapSortable[i].second);
         }
 
+        const auto standings{world_.GetStandings()};
+        std::optional<float> liveDeltaSec{};
+        if (const auto pbAtS{world_.GetGhostRecorder().SampleTimeAtS(world_.GetCarState().s)}; pbAtS.has_value()) {
+            liveDeltaSec = static_cast<float>(world_.GetSessionState().currentLapTimeSec) - *pbAtS;
+        }
         const render::RacerHudExtra hudExtra{
             .gaps = gapEntries,
+            .standings = standings,
+            .liveDeltaSec = liveDeltaSec,
             .gameMode = world_.GetGameMode(),
             .medals = &world_.GetTrackDef().medals,
             .grandPrixPts = world_.GetGrandPrixPoints(),

@@ -648,19 +648,28 @@ void ArcadeCar::Step(float dt, const CarControlInput& input, const TrackSpline& 
 
     const float prevSpeedMs{state_.speedMs};
 
-    // 6-speed automatic transmission with hysteresis (or Reverse = -1)
+    // 6-speed automatic or manual transmission with hysteresis (or Reverse = -1)
     if (state_.isReversing) {
         state_.gear = -1;
         state_.rpm01 = std::clamp(std::abs(vForward_) * kMsToKmh / 38.0f, 0.15f, 0.90f);
     } else {
         const int32_t oldGear{std::max(1, state_.gear)};
         int32_t newGear{oldGear};
-        while (newGear < 6 && state_.speedKmh > config_.physics.gearTopSpeedsKmh[static_cast<size_t>(newGear - 1)]) {
-            ++newGear;
-        }
-        while (newGear > 1 && state_.speedKmh < (config_.physics.gearTopSpeedsKmh[static_cast<size_t>(newGear - 2)] -
-                                                 config_.physics.gearDownHysteresisKmh)) {
-            --newGear;
+        if (config_.physics.manualGearbox) {
+            if (input.shiftUpPressed && newGear < 6) {
+                ++newGear;
+            } else if (input.shiftDownPressed && newGear > 1) {
+                --newGear;
+            }
+        } else {
+            while (newGear < 6 &&
+                   state_.speedKmh > config_.physics.gearTopSpeedsKmh[static_cast<size_t>(newGear - 1)]) {
+                ++newGear;
+            }
+            while (newGear > 1 && state_.speedKmh < (config_.physics.gearTopSpeedsKmh[static_cast<size_t>(newGear - 2)] -
+                                                     config_.physics.gearDownHysteresisKmh)) {
+                --newGear;
+            }
         }
         if (newGear != oldGear) {
             state_.gear = newGear;
@@ -819,14 +828,19 @@ void ArcadeCar::Step(float dt, const CarControlInput& input, const TrackSpline& 
             }
         }
 
-        // ABS + EBD-limited front/rear braking distribution (preserves rear lateral stability under hard braking)
+        // ABS + EBD-limited front/rear braking distribution (optional via absEnabled)
         float fxBrakeFront{0.0f};
         float fxBrakeRear{0.0f};
         if (!state_.isReversing && brake > 0.01f && vForward_ > 0.1f) {
             const float totalBrake{config_.physics.brakeDecelMs2 * m * brake};
             const float biasF{std::clamp(config_.physics.brakeBiasFront, 0.3f, 0.85f)};
-            fxBrakeFront = -std::min(totalBrake * biasF, 0.86f * muMean * fzFrontAxle);
-            fxBrakeRear = -std::min(totalBrake * (1.0f - biasF), 0.68f * muMean * fzRearAxle);
+            if (config_.physics.absEnabled) {
+                fxBrakeFront = -std::min(totalBrake * biasF, 0.86f * muMean * fzFrontAxle);
+                fxBrakeRear = -std::min(totalBrake * (1.0f - biasF), 0.68f * muMean * fzRearAxle);
+            } else {
+                fxBrakeFront = -std::min(totalBrake * biasF, 1.05f * muMean * fzFrontAxle);
+                fxBrakeRear = -std::min(totalBrake * (1.0f - biasF), 1.00f * muMean * fzRearAxle);
+            }
         }
 
         // Aero drag, rolling resistance, runoff gravel drag & gravity slope/banking
@@ -884,7 +898,7 @@ void ArcadeCar::Step(float dt, const CarControlInput& input, const TrackSpline& 
         const float longFactorR{glm::mix(1.55f, 1.05f, std::clamp(latRatioR, 0.0f, 1.0f))};
         const float fMaxFront{std::max(1.0f, muFront * longFactorF * fzFrontAxle)};
         const float fMaxRear{std::max(1.0f, muRear * longFactorR * fzRearAxle)};
-        if (!isDrifting) {
+        if (!isDrifting && config_.physics.tcsEnabled) {
             if (fxLongFront > 0.0f) {
                 const float availF{std::sqrt(std::max(0.0f, fMaxFront * fMaxFront - fyFront * fyFront))};
                 fxLongFront = std::min(fxLongFront, availF);
@@ -963,11 +977,13 @@ void ArcadeCar::Step(float dt, const CarControlInput& input, const TrackSpline& 
             }
         } else if (state_.driftState == DriftState::NormalGrip || state_.driftState == DriftState::DriftExitBoost) {
             // ESC yaw stability in NormalGrip prevents unintended spinouts while preserving responsive turn-in
-            const float betaErr{betaRad};
-            yawAssist = -yawRate_ * 950.0f - betaErr * 6800.0f;
-            if (std::abs(betaRad) > glm::radians(8.5f) && vForward_ > 6.0f) {
-                vLateral_ *= std::exp(-11.0f * safeDt);
-                yawRate_ *= std::exp(-6.5f * safeDt);
+            if (config_.physics.driftAssistEnabled) {
+                const float betaErr{betaRad};
+                yawAssist = -yawRate_ * 950.0f - betaErr * 6800.0f;
+                if (std::abs(betaRad) > glm::radians(8.5f) && vForward_ > 6.0f) {
+                    vLateral_ *= std::exp(-11.0f * safeDt);
+                    yawRate_ *= std::exp(-6.5f * safeDt);
+                }
             }
         }
 

@@ -96,4 +96,74 @@ bool SaveManager::SubmitResult(std::string_view trackId, double totalTimeSec, do
     return newRecord;
 }
 
+UserSettings SaveManager::LoadUserSettings(const std::filesystem::path& path) {
+    UserSettings s{};
+    std::ifstream ifs{path};
+    if (!ifs.is_open()) {
+        return s;
+    }
+    try {
+        nlohmann::json j;
+        ifs >> j;
+        s.qualityPreset = j.value("qualityPreset", s.qualityPreset);
+        s.msaaSamples = j.value("msaaSamples", s.msaaSamples);
+        s.fullscreen = j.value("fullscreen", s.fullscreen);
+        s.manualGearbox = j.value("manualGearbox", s.manualGearbox);
+        s.aiDifficulty = j.value("aiDifficulty", s.aiDifficulty);
+        s.absEnabled = j.value("absEnabled", s.absEnabled);
+        s.tcsEnabled = j.value("tcsEnabled", s.tcsEnabled);
+        s.driftAssistEnabled = j.value("driftAssistEnabled", s.driftAssistEnabled);
+        s.useMph = j.value("useMph", s.useMph);
+        s.masterVol = j.value("masterVol", s.masterVol);
+        s.engineVol = j.value("engineVol", s.engineVol);
+        s.sfxVol = j.value("sfxVol", s.sfxVol);
+        s.uiVol = j.value("uiVol", s.uiVol);
+    } catch (const std::exception& e) {
+        BGL_LOG_WARN("Failed reading settings '{}': {}", path.string(), e.what());
+    }
+    return s;
+}
+
+bool SaveManager::SaveUserSettings(const std::filesystem::path& path, const UserSettings& s) {
+    try {
+        if (path.has_parent_path()) {
+            std::error_code ec{};
+            std::filesystem::create_directories(path.parent_path(), ec);
+        }
+        nlohmann::json j{
+            {"version", 1},
+            {"qualityPreset", s.qualityPreset},
+            {"msaaSamples", s.msaaSamples},
+            {"fullscreen", s.fullscreen},
+            {"manualGearbox", s.manualGearbox},
+            {"aiDifficulty", s.aiDifficulty},
+            {"absEnabled", s.absEnabled},
+            {"tcsEnabled", s.tcsEnabled},
+            {"driftAssistEnabled", s.driftAssistEnabled},
+            {"useMph", s.useMph},
+            {"masterVol", s.masterVol},
+            {"engineVol", s.engineVol},
+            {"sfxVol", s.sfxVol},
+            {"uiVol", s.uiVol},
+        };
+        const std::filesystem::path tmpPath{path.string() + ".tmp"};
+        {
+            std::ofstream ofs{tmpPath, std::ios::binary | std::ios::trunc};
+            if (!ofs.is_open()) {
+                return false;
+            }
+            ofs << j.dump(2) << '\n';
+            ofs.flush();
+            if (!ofs.good()) {
+                return false;
+            }
+        }
+        std::filesystem::rename(tmpPath, path);
+        return true;
+    } catch (const std::exception& e) {
+        BGL_LOG_ERROR("Failed saving settings '{}': {}", path.string(), e.what());
+        return false;
+    }
+}
+
 } // namespace racer::app

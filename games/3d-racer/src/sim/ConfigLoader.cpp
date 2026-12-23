@@ -3,6 +3,8 @@
  * @brief JSON parsing and validation for CarConfig and TrackDef.
  */
 #include "sim/ConfigLoader.hpp"
+#include "sim/TrackSpline.hpp"
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -314,6 +316,10 @@ bgl::core::Result<CarConfig> ConfigLoader::LoadCarConfig(const std::filesystem::
             cfg.physics.corneringStiffnessNPerRad =
                 p.value("corneringStiffnessNPerRad", cfg.physics.corneringStiffnessNPerRad);
             cfg.physics.brakeBiasFront = p.value("brakeBiasFront", cfg.physics.brakeBiasFront);
+            cfg.physics.manualGearbox = p.value("manualGearbox", cfg.physics.manualGearbox);
+            cfg.physics.absEnabled = p.value("absEnabled", cfg.physics.absEnabled);
+            cfg.physics.tcsEnabled = p.value("tcsEnabled", cfg.physics.tcsEnabled);
+            cfg.physics.driftAssistEnabled = p.value("driftAssistEnabled", cfg.physics.driftAssistEnabled);
         }
         if (j.contains("drift")) {
             const auto& d = j.at("drift");
@@ -387,6 +393,7 @@ bgl::core::Result<TrackDef> ConfigLoader::LoadTrackDef(const std::filesystem::pa
     try {
         track.id = j.value("id", track.id);
         track.name = j.value("name", track.name);
+        track.reverse = j.value("reverse", track.reverse);
         track.theme.biome = j.value("biome", track.theme.biome);
 
         if (j.contains("theme")) {
@@ -509,7 +516,54 @@ bgl::core::Result<TrackDef> ConfigLoader::LoadTrackDef(const std::filesystem::pa
     if (auto v = ValidateTrackDef(track); !v) {
         return std::unexpected(v.error());
     }
+    if (track.reverse) {
+        track.reverse = false;
+        ReverseTrackDef(track);
+    }
     return track;
+}
+
+void ConfigLoader::ReverseTrackDef(TrackDef& track) {
+    if (track.controlPoints.size() < 2u) {
+        return;
+    }
+    TrackSpline fwdSpline{};
+    float trackLen{0.0f};
+    if (fwdSpline.Build(track.controlPoints, track.boostPads)) {
+        trackLen = fwdSpline.GetTotalLength();
+    }
+    if (trackLen <= 1.0f) {
+        for (size_t i{0}; i < track.controlPoints.size(); ++i) {
+            const auto& a{track.controlPoints[i].pos};
+            const auto& b{track.controlPoints[(i + 1u) % track.controlPoints.size()].pos};
+            trackLen += glm::length(b - a);
+        }
+    }
+
+    std::reverse(track.controlPoints.begin(), track.controlPoints.end());
+    // Rotate last -> first so starting line stays near original start point facing backward
+    std::rotate(track.controlPoints.begin(), track.controlPoints.end() - 1, track.controlPoints.end());
+    for (auto& cp : track.controlPoints) {
+        cp.bankDeg = -cp.bankDeg;
+        std::swap(cp.curbLeft, cp.curbRight);
+        std::swap(cp.barrierLeft, cp.barrierRight);
+    }
+
+    for (auto& pad : track.boostPads) {
+        const float newStart{std::clamp(trackLen - pad.sEnd, 0.0f, trackLen)};
+        const float newEnd{std::clamp(trackLen - pad.sStart, 0.0f, trackLen)};
+        pad.sStart = std::min(newStart, newEnd);
+        pad.sEnd = std::max(newStart, newEnd);
+        pad.dCenter = -pad.dCenter;
+    }
+    std::sort(track.boostPads.begin(), track.boostPads.end(),
+              [](const BoostPadDef& a, const BoostPadDef& b) { return a.sStart < b.sStart; });
+
+    const float s0{track.sectors[0]};
+    const float s1{track.sectors[1]};
+    track.sectors[0] = std::clamp(1.0f - s1, 0.05f, 0.90f);
+    track.sectors[1] = std::clamp(1.0f - s0, track.sectors[0] + 0.05f, 0.95f);
+    track.reverse = !track.reverse;
 }
 
 } // namespace racer::sim

@@ -664,10 +664,23 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
     } else if (session.wrongWay) {
         bannerText = "WRONG WAY!";
         bannerCol = {1.0f, 0.25f, 0.25f, 1.0f};
+    } else if (session.cutPenaltyTimerSec > 0.0f) {
+        bannerText = std::format("CUT PENALTY {:.1f}s", session.cutPenaltyTimerSec);
+        bannerCol = {1.0f, 0.35f, 0.20f, 1.0f};
+    } else if (session.currentLapInvalidated) {
+        bannerText = "LAP INVALIDATED (TRACK CUT)";
+        bannerCol = {1.0f, 0.30f, 0.25f, 1.0f};
+    } else if (session.cutWarningActive) {
+        bannerText = "TRACK LIMIT WARNING";
+        bannerCol = {1.0f, 0.78f, 0.20f, 1.0f};
     } else if (session.splitBannerTimerSec > 0.0f) {
         bannerText = std::format("SPLIT {:+.2f}s", session.lastSplitDeltaSec);
         bannerCol = (session.lastSplitDeltaSec <= 0.0) ? glm::vec4{0.25f, 0.95f, 0.45f, 1.0f}
                                                        : glm::vec4{1.0f, 0.35f, 0.30f, 1.0f};
+    } else if (extra.liveDeltaSec.has_value() && session.phase == sim::RacePhase::Racing && car.s > 25.0f) {
+        const float d{*extra.liveDeltaSec};
+        bannerText = std::format("PB {:+.2f}s", d);
+        bannerCol = (d <= 0.0f) ? glm::vec4{0.25f, 0.95f, 0.45f, 1.0f} : glm::vec4{1.0f, 0.38f, 0.32f, 1.0f};
     }
     if (bannerText.empty()) {
         centerBannerPanel_.SetVisible(false);
@@ -688,6 +701,18 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
         if (extra.gameMode == sim::GameMode::GrandPrix) {
             extraLine = std::format("\nGrand Prix Round {}  |  Total GP Points: {}", extra.grandPrixRound,
                                     extra.grandPrixPts);
+        }
+        if (!extra.standings.empty()) {
+            extraLine += "\n";
+            for (size_t i{0}; i < std::min<size_t>(6u, extra.standings.size()); ++i) {
+                const auto& st{extra.standings[i]};
+                if (extra.gameMode == sim::GameMode::GrandPrix) {
+                    extraLine += std::format("P{} {} ({} pts)  ", st.position, st.name, st.gpPoints);
+                } else {
+                    extraLine += std::format("P{} {} (+{:.1f}s)  ", st.position, st.name, st.gapSec);
+                }
+                if (i == 2u) extraLine += "\n";
+            }
         }
         finishBodyLbl_.SetText(std::format(
             "{}  [{}]\nTotal Time: {}\nLap 1: {}   Lap 2: {}   Lap 3: {}\nBest Time: {}\nDrift: {} PTS  |  Apex: {}  |  "

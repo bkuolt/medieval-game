@@ -9,7 +9,9 @@
     "lookBack": ["C"],
     "respawn": ["Backspace"],
     "restart": ["R"],
-    "pause": ["Tab", "P"]
+    "pause": ["Tab", "P"],
+    "shiftUp": ["E"],
+    "shiftDown": ["Q"]
   },
   "gamepad": {
     "steeringDeadzone": 0.12,

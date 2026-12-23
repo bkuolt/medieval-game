@@ -85,6 +85,8 @@ void RaceWorld::ResetRace() noexcept {
     bumpCooldownSec_ = 0.0f;
     rivals_.Reset(carConfig_, track_, totalLaps_);
     ghost_.ResetRecording();
+    session_.SetTimeTrialMode(gameMode_ == GameMode::TimeTrial);
+    session_.SetRollingStart(rollingStart_);
     session_.Reset(trackDef_.sectors, totalLaps_);
     const bool hasRivals{(gameMode_ != GameMode::TimeTrial && gameMode_ != GameMode::DriftAttack)};
     session_.SetRacePosition(hasRivals ? static_cast<int32_t>(AiRivalController::kNumRivals) + 1 : 1,
@@ -137,8 +139,14 @@ void RaceWorld::Step(float dt, const CarControlInput& input) {
         events_.push_back(SimEvent{.type = SimEventType::SlipstreamActive, .value0 = maxSlipstream});
     }
 
-    // 2. Step Player Car
-    car_.Step(dt, input, track_, session_.AreControlsLocked(), events_);
+    // 2. Step Player Car (apply cut penalty throttle/boost cap when active)
+    CarControlInput effInput{input};
+    if (session_.GetState().cutPenaltyTimerSec > 0.0f) {
+        effInput.throttle *= 0.80f;
+        effInput.boostPressed = false;
+        effInput.boostHeld = false;
+    }
+    car_.Step(dt, effInput, track_, session_.AreControlsLocked(), events_);
 
     // Update continuous player progress
     float deltaS{car_.GetState().s - prevS};
@@ -154,7 +162,7 @@ void RaceWorld::Step(float dt, const CarControlInput& input) {
         rivals_.Step(dt, track_, session_.AreControlsLocked(), playerProgressS_, car_.GetState().d, totalLaps_,
                      wetGripFactor_);
 
-        if (!session_.AreControlsLocked()) {
+        if (!session_.AreControlsLocked() && !IsStartGhostActive()) {
             auto& rivalVec{rivals_.GetRivalsMutable()};
             for (size_t i{0}; i < rivalVec.size(); ++i) {
                 bool hit{false};
@@ -210,18 +218,63 @@ void RaceWorld::Step(float dt, const CarControlInput& input) {
         session_.SetRacePosition(1, 1);
     }
 
-    // 5. Ghost Recording & Best-Lap Auto-Save
+    // 5. Ghost Recording & Best-Lap Auto-Save (skip when TimeTrial lap is invalidated by track cut)
     if (session_.GetState().phase == RacePhase::Racing) {
-        ghost_.RecordStep(dt, static_cast<float>(session_.GetState().currentLapTimeSec), car_.GetState());
+        ghost_.RecordStepWithS(dt, static_cast<float>(session_.GetState().currentLapTimeSec), car_.GetState().s,
+                               car_.GetState());
     }
     for (size_t i{sessionEvStart}; i < events_.size(); ++i) {
         if (events_[i].type == SimEventType::LapComplete || events_[i].type == SimEventType::RaceFinish) {
-            const double completedLapSec{static_cast<double>(events_[i].value0)};
-            if (ghost_.CommitLapIfBest(completedLapSec) && !trackDef_.id.empty()) {
-                (void)ghost_.SaveToFile(ghostDir_ / (trackDef_.id + ".ghost"));
+            if (session_.GetState().currentLapInvalidated) {
+                ghost_.ResetRecording();
+            } else {
+                const double completedLapSec{static_cast<double>(events_[i].value0)};
+                if (ghost_.CommitLapIfBest(completedLapSec) && !trackDef_.id.empty()) {
+                    (void)ghost_.SaveToFile(ghostDir_ / (trackDef_.id + ".ghost"));
+                }
             }
         }
     }
+}
+
+std::vector<RacerStandingEntry> RaceWorld::GetStandings() const {
+    const bool hasRivals{(gameMode_ != GameMode::TimeTrial && gameMode_ != GameMode::DriftAttack)};
+    std::vector<RacerStandingEntry> list{};
+    list.reserve(hasRivals ? (AiRivalController::kNumRivals + 1u) : 1u);
+    list.push_back(RacerStandingEntry{
+        .position = 1,
+        .name = "YOU",
+        .carClass = carConfig_.name,
+        .totalProgressS = playerProgressS_,
+        .gapSec = 0.0f,
+        .gpPoints = gpStandingsPts_[0],
+        .isPlayer = true,
+    });
+    if (hasRivals) {
+        for (const auto& rv : rivals_.GetRivals()) {
+            const size_t slot{static_cast<size_t>(std::clamp(rv.id + 1, 1, 5))};
+            list.push_back(RacerStandingEntry{
+                .position = 1,
+                .name = rv.profile.name,
+                .carClass = rv.profile.model,
+                .totalProgressS = rv.totalProgressS,
+                .gapSec = 0.0f,
+                .gpPoints = gpStandingsPts_[slot],
+                .isPlayer = false,
+            });
+        }
+    }
+    std::sort(list.begin(), list.end(),
+              [](const RacerStandingEntry& a, const RacerStandingEntry& b) {
+                  return a.totalProgressS > b.totalProgressS;
+              });
+    const double leaderS{list.empty() ? 0.0 : list.front().totalProgressS};
+    const float refSpeedMs{std::max(18.0f, car_.GetState().speedMs)};
+    for (size_t i{0}; i < list.size(); ++i) {
+        list[i].position = static_cast<int32_t>(i + 1u);
+        list[i].gapSec = static_cast<float>((leaderS - list[i].totalProgressS) / refSpeedMs);
+    }
+    return list;
 }
 
 } // namespace racer::sim

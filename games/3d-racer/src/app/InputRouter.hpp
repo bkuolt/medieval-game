@@ -24,6 +24,8 @@ struct ControlsConfig {
     std::vector<bgl::Key> respawn{bgl::Key::Backspace};
     std::vector<bgl::Key> restart{bgl::Key::R};
     std::vector<bgl::Key> pause{bgl::Key::Tab, bgl::Key::P};
+    std::vector<bgl::Key> shiftUp{bgl::Key::E};
+    std::vector<bgl::Key> shiftDown{bgl::Key::Q};
 
     float steeringDeadzone{0.12f};
     float steeringExpo{1.40f};
@@ -82,6 +84,8 @@ private:
     bool driftPressedLatch_{false};
     bool brakeTappedLatch_{false};
     float boostBufferSec_{0.0f};
+    bool shiftUpLatch_{false};
+    bool shiftDownLatch_{false};
     bool restartLatch_{false};
     bool pauseLatch_{false};
     bool uiBlocked_{false};

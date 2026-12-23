@@ -49,6 +49,8 @@ racer::app::RacerAppConfig ParseArgs(int argc, char** argv) {
             cfg.pauseOnFocusLost = false;
         } else if (arg == "--rt") {
             cfg.enableRayTracing = true;
+        } else if (arg == "--reverse") {
+            cfg.reverseTrack = true;
         } else if (arg == "--backend" && i + 1 < argc) {
             const std::string_view val{argv[++i]};
             if (val == "vulkan") {

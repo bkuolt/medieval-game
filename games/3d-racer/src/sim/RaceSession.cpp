@@ -45,6 +45,9 @@ void RaceSession::Step(float dt, float prevS, const ArcadeCarState& carState, co
         if (state_.countdownTimer <= 0.0f) {
             state_.phase = RacePhase::Racing;
             outEvents.push_back(SimEvent{.type = SimEventType::CountdownGo});
+            if (rollingStart_) {
+                car.ApplyStartBoostImpulse(36.0f);
+            }
             if (state_.startBoostAwarded) {
                 car.ApplyStartBoostImpulse(car.GetConfig().boost.startBoostImpulseKmh);
                 outEvents.push_back(
@@ -71,8 +74,31 @@ void RaceSession::Step(float dt, float prevS, const ArcadeCarState& carState, co
     const float L{track.GetTotalLength()};
     const float delta{track.SignedDeltaS(prevS, carState.s)};
 
-    // Wrong-Way detection: dot(ForwardXZ(psi), tangent) < -0.35 for > 0.60 s
     const TrackSample curSample{track.EvaluateAtS(carState.s)};
+    if (state_.cutPenaltyTimerSec > 0.0f) {
+        state_.cutPenaltyTimerSec = std::max(0.0f, state_.cutPenaltyTimerSec - dt);
+    }
+
+    // Track-limits & corner-cut detection (Beta-02)
+    const float halfRoad{curSample.width * 0.5f};
+    const bool offTrack{!carState.isAirborne && std::abs(carState.d) > (halfRoad + 1.35f) && carState.speedKmh > 60.0f};
+    const bool cuttingInside{offTrack && (carState.d * curSample.curvature > 0.0f)};
+    if (cuttingInside || (offTrack && std::abs(carState.d) > halfRoad + 1.4f)) {
+        state_.offTrackAccumSec += dt;
+        state_.cutWarningActive = true;
+        if (state_.offTrackAccumSec > 0.65f) {
+            if (isTimeTrial_) {
+                state_.currentLapInvalidated = true;
+            } else {
+                state_.cutPenaltyTimerSec = 2.0f;
+            }
+        }
+    } else {
+        state_.offTrackAccumSec = std::max(0.0f, state_.offTrackAccumSec - dt * 1.5f);
+        state_.cutWarningActive = false;
+    }
+
+    // Wrong-Way detection: dot(ForwardXZ(psi), tangent) < -0.35 for > 0.60 s
     const glm::vec3 fwd{ArcadeCar::ForwardXZ(carState.yawRad)};
     const glm::vec2 fwdXZ{fwd.x, fwd.z};
     const glm::vec2 tanXZ{curSample.tangent.x, curSample.tangent.z};
@@ -179,6 +205,9 @@ void RaceSession::Step(float dt, float prevS, const ArcadeCarState& carState, co
 
             ++state_.currentLap;
             state_.sectorMask = 0u;
+            state_.currentLapInvalidated = false;
+            state_.offTrackAccumSec = 0.0f;
+            state_.cutWarningActive = false;
             state_.currentLapTimeSec = finishCarrySec;
             state_.totalRaceTimeSec += finishCarrySec;
         }

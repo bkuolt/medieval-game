@@ -11,11 +11,13 @@
 #include "core/Types.hpp"
 #include "rhi/CommandList.hpp"
 #include "rhi/Device.hpp"
+#include "sim/RaceWorld.hpp"
 #include "sim/RacerTypes.hpp"
 #include "ui/UiContext.hpp"
 #include <cstdint>
 #include <functional>
 #include <glm/glm.hpp>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -31,6 +33,8 @@ struct RacerGapEntry {
 
 struct RacerHudExtra {
     std::span<const RacerGapEntry> gaps{};
+    std::span<const sim::RacerStandingEntry> standings{};
+    std::optional<float> liveDeltaSec{};
     sim::GameMode gameMode{sim::GameMode::ArcadeRace};
     const sim::TrackMedalsDef* medals{nullptr};
     int32_t grandPrixPts{0};

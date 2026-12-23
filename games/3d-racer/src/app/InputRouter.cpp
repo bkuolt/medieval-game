@@ -47,6 +47,10 @@ namespace {
         return bgl::Key::Tab;
     if (name == "P")
         return bgl::Key::P;
+    if (name == "E")
+        return bgl::Key::E;
+    if (name == "Q")
+        return bgl::Key::Q;
     if (name == "Escape")
         return bgl::Key::Escape;
     return bgl::Key::Unknown;
@@ -93,6 +97,8 @@ void InputRouter::LoadConfig(const std::filesystem::path& path) {
             ParseKeyList(kb, "respawn", config_.respawn);
             ParseKeyList(kb, "restart", config_.restart);
             ParseKeyList(kb, "pause", config_.pause);
+            ParseKeyList(kb, "shiftUp", config_.shiftUp);
+            ParseKeyList(kb, "shiftDown", config_.shiftDown);
         }
         if (j.contains("gamepad")) {
             const auto& gp = j.at("gamepad");
@@ -125,6 +131,8 @@ void InputRouter::ResetTransientInput() noexcept {
     prevPadBrakeAbove_ = false;
     driftPressedLatch_ = false;
     brakeTappedLatch_ = false;
+    shiftUpLatch_ = false;
+    shiftDownLatch_ = false;
     boostBufferSec_ = 0.0f;
 }
 
@@ -225,6 +233,12 @@ void InputRouter::LatchFrameInputs(float frameDt, const bgl::core::Gamepad& game
         (pad.connected && (gamepad.IsButtonPressed(GB::RightShoulder) || gamepad.IsButtonPressed(GB::South)))) {
         boostBufferSec_ = 0.10f;
     }
+    if (IsAnyKeyPressed(config_.shiftUp)) {
+        shiftUpLatch_ = true;
+    }
+    if (IsAnyKeyPressed(config_.shiftDown)) {
+        shiftDownLatch_ = true;
+    }
 }
 
 sim::CarControlInput InputRouter::ConsumeSubstepInput(float substepDt) noexcept {
@@ -277,9 +291,13 @@ sim::CarControlInput InputRouter::ConsumeSubstepInput(float substepDt) noexcept 
     out.boostHeld = heldBoost_;
     out.lookBack = heldLookBack_;
     out.respawnHeld = heldRespawn_;
+    out.shiftUpPressed = shiftUpLatch_;
+    out.shiftDownPressed = shiftDownLatch_;
 
     driftPressedLatch_ = false;
     brakeTappedLatch_ = false;
+    shiftUpLatch_ = false;
+    shiftDownLatch_ = false;
     if (out.boostPressed) {
         boostBufferSec_ = 0.0f;
     }

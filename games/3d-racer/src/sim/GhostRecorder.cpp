@@ -14,27 +14,50 @@ namespace racer::sim {
 namespace {
 
 constexpr uint32_t kGhostMagic{0x474C4742u}; // "BGLG"
-constexpr uint32_t kGhostVersion{1u};
+constexpr uint32_t kGhostVersionV1{1u};
+constexpr uint32_t kGhostVersion{2u};
 
 struct GhostFileHeader {
     uint32_t magic{kGhostMagic};
     uint32_t version{kGhostVersion};
     double bestLapTimeSec{0.0};
     uint32_t sampleCount{0};
-    uint32_t reserved{0};
+    uint32_t splitCount{0};
 };
 
 } // namespace
 
 void GhostRecorder::ResetRecording() noexcept {
     currentSamples_.clear();
+    currentSplitAt10m_.clear();
     sampleAccumSec_ = 0.0f;
 }
 
 void GhostRecorder::RecordStep(float dt, float lapTimeSec, const ArcadeCarState& carState) {
+    RecordStepWithS(dt, lapTimeSec, carState.s, carState);
+}
+
+void GhostRecorder::RecordStepWithS(float dt, float lapTimeSec, float trackS, const ArcadeCarState& carState) {
     if (!std::isfinite(dt) || dt <= 0.0f) {
         return;
     }
+    // Fill 10 m split-time bins monotonically as the car progresses forward along s
+    if (std::isfinite(trackS) && trackS >= 0.0f && std::isfinite(lapTimeSec) && lapTimeSec >= 0.0f) {
+        const size_t bin{static_cast<size_t>(std::floor(trackS / kSplitSpacingM))};
+        if (bin < 2000u) {
+            if (bin >= currentSplitAt10m_.size()) {
+                const float prevT{currentSplitAt10m_.empty() ? 0.0f : currentSplitAt10m_.back()};
+                const size_t oldSz{currentSplitAt10m_.size()};
+                currentSplitAt10m_.resize(bin + 1u, -1.0f);
+                const float span{static_cast<float>(std::max<size_t>(1u, bin + 1u - oldSz))};
+                for (size_t k{oldSz}; k <= bin; ++k) {
+                    const float frac{static_cast<float>(k + 1u - oldSz) / span};
+                    currentSplitAt10m_[k] = glm::mix(prevT, lapTimeSec, frac);
+                }
+            }
+        }
+    }
+
     sampleAccumSec_ += dt;
     if (currentSamples_.empty() || sampleAccumSec_ >= kSampleIntervalSec) {
         sampleAccumSec_ = std::fmod(sampleAccumSec_, kSampleIntervalSec);
@@ -57,6 +80,7 @@ bool GhostRecorder::CommitLapIfBest(double lapTimeSec) {
     if (bestSamples_.empty() || bestLapTimeSec_ <= 0.0 || lapTimeSec < bestLapTimeSec_) {
         bestLapTimeSec_ = lapTimeSec;
         bestSamples_ = currentSamples_;
+        splitTimeAt10m_ = currentSplitAt10m_;
         ResetRecording();
         return true;
     }
@@ -81,11 +105,15 @@ bool GhostRecorder::SaveToFile(const std::filesystem::path& path) const {
         .version = kGhostVersion,
         .bestLapTimeSec = bestLapTimeSec_,
         .sampleCount = static_cast<uint32_t>(bestSamples_.size()),
-        .reserved = 0u,
+        .splitCount = static_cast<uint32_t>(splitTimeAt10m_.size()),
     };
     ofs.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
     ofs.write(reinterpret_cast<const char*>(bestSamples_.data()),
               static_cast<std::streamsize>(bestSamples_.size() * sizeof(GhostSample)));
+    if (!splitTimeAt10m_.empty()) {
+        ofs.write(reinterpret_cast<const char*>(splitTimeAt10m_.data()),
+                  static_cast<std::streamsize>(splitTimeAt10m_.size() * sizeof(float)));
+    }
     return ofs.good();
 }
 
@@ -96,7 +124,8 @@ bool GhostRecorder::LoadFromFile(const std::filesystem::path& path) {
     }
     GhostFileHeader hdr{};
     ifs.read(reinterpret_cast<char*>(&hdr), sizeof(hdr));
-    if (!ifs.good() || hdr.magic != kGhostMagic || hdr.version != kGhostVersion || hdr.sampleCount == 0u ||
+    if (!ifs.good() || hdr.magic != kGhostMagic ||
+        (hdr.version != kGhostVersionV1 && hdr.version != kGhostVersion) || hdr.sampleCount == 0u ||
         hdr.sampleCount > 200000u) {
         return false;
     }
@@ -106,9 +135,38 @@ bool GhostRecorder::LoadFromFile(const std::filesystem::path& path) {
     if (!ifs.good()) {
         return false;
     }
+    std::vector<float> loadedSplits{};
+    if (hdr.version >= kGhostVersion && hdr.splitCount > 0u && hdr.splitCount <= 2000u) {
+        loadedSplits.resize(hdr.splitCount);
+        ifs.read(reinterpret_cast<char*>(loadedSplits.data()),
+                 static_cast<std::streamsize>(loadedSplits.size() * sizeof(float)));
+        if (!ifs.good()) {
+            loadedSplits.clear();
+        }
+    }
     bestLapTimeSec_ = hdr.bestLapTimeSec;
     bestSamples_ = std::move(loaded);
+    splitTimeAt10m_ = std::move(loadedSplits);
     return true;
+}
+
+std::optional<float> GhostRecorder::SampleTimeAtS(float s) const noexcept {
+    if (splitTimeAt10m_.empty() || !std::isfinite(s) || s < 0.0f) {
+        return std::nullopt;
+    }
+    const float fIdx{s / kSplitSpacingM};
+    const size_t i0{static_cast<size_t>(std::floor(fIdx))};
+    if (i0 >= splitTimeAt10m_.size()) {
+        return splitTimeAt10m_.back();
+    }
+    const size_t i1{std::min(i0 + 1u, splitTimeAt10m_.size() - 1u)};
+    const float frac{std::clamp(fIdx - static_cast<float>(i0), 0.0f, 1.0f)};
+    const float t0{splitTimeAt10m_[i0]};
+    const float t1{splitTimeAt10m_[i1]};
+    if (t0 < 0.0f || t1 < 0.0f) {
+        return std::nullopt;
+    }
+    return glm::mix(t0, t1, frac);
 }
 
 std::optional<GhostSample> GhostRecorder::SamplePlayback(float lapTimeSec) const noexcept {

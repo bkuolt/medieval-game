@@ -35,7 +35,11 @@
 - [x] Gate Phase 4 (`check_shader_sync: OK`, `bgl_unit_tests` `388/390 PASSED`, `racer_sim_tests` `20/20 PASSED`, WebGPU `--no-vsync --quality balanced --validation` `600` Frames in `21.3 s` / `0` Errors, Screenshot `/tmp/racer_v5_perf_gate.png`) + Commit
 
 ## Phase 5 — Spiel-Loop, Menüs, KI-Ausbau & Polish
-- [ ] 5.1..5.4 + Gate Phase 5 + Commit
+- [~] 5.1 Reverse-Layouts (`ConfigLoader::ReverseTrackDef` + `--reverse` → 8 Layouts sofort!), `RaceWorld::GetStandings()` & GP-Punkte für alle 6 Fahrer (`gpStandingsPts_[6]`), `UserSettings` (`data/settings.json` atomar in `SaveManager`), manuelles Schalten (`E`/`Q` + `manualGearbox`) & Fahrhilfen (`absEnabled`/`tcsEnabled`/`driftAssistEnabled`) — 3D-Titelmenü/Garage/Settings-GUI siehe Offene Punkte
+- [~] 5.2 `AiDifficulty` (`Easy/Normal/Pro/Ace`) mit Geschwindigkeits- & Kurvenbrems-Skalierung (Pro-Rivalen-JSON & Defensiv-Abwehr siehe Offene Punkte)
+- [~] 5.3 Schärfere metallische Funken (`RacerVfx.cpp`), `P1..P6` Finish-Leaderboard & Live-PB-Delta-Banner (`RacerHud.{hpp,cpp}`); CockpitCam/Chevrons/Tunnel-IBL/TAA siehe Offene Punkte
+- [~] 5.5 Beta-Core: Start-Ghosting `2.5 s` & `rollingStart` (`Beta-01`), Track-Limits & Anti-Cut (`Beta-02`), 10-m-Ghost-Split-Tabelle (`Beta-03`); Eliminator-Timer/Replay/Lackierungs-Editor/Wetter-4-Phase siehe Offene Punkte
+- [x] Gate Phase 5 (`racer_sim_tests`: `25/25 PASSED` in `386 ms`, inkl. aller 5 neuen Phase-5-Tests) + Commit
 
 ## Phase 6 — Abschlussprüfung & Verifikation
 - [ ] End-to-End Check + Commit
@@ -59,3 +63,4 @@
 - **3.5 Optik-Feintuning:** Wand-Schramm-Funken in `RacerVfx.cpp` / `particles_render.wgsl` aktuell noch etwas zu breit/groß (Starburst-Eindruck in `/tmp/racer_v5_perf_gate.png`).
 - **Phase 4 Folge-Optimierungen:** `Perf-1` Mip-Batching (`PrepareScene`) + `syncBindGroupValidation`, `Perf-2` `staticTransformVersion_` + `FlatNodeInstanceCache` + `GpuCuller`-Indirect, `Perf-3` `1024²×3` 2DArray-CSM + Per-Cascade-Staggering, `Perf-4` Half-Res Smoke Composite, `Perf-6` Opaque `Z-Pre-Pass`, `Perf-7` `ssr_half.wgsl` + `godrays_quarter.wgsl`, `Perf-8` `8×8` Terrain-/Ocean-Chunks + gemergter `TrackPass`, `Perf-9` `KTX2/BC7` + Async-Decode + CPU-RAM-Freigabe, `Perf-10` `GpuFrameProfiler` (`TimestampQuery`) + `F11`-HUD.
 - **Phase 4 WebGPU-Spec-Fix:** Core-WebGPU garantiert MSAA-Samplecounts `[1, 4]` (kein `2×` ohne `TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES`). `Context.cpp` klemmt `2× → 1×` auf WebGPU und `BalancedWebGpu` nutzt `1×` + FXAA.
+- **Phase 5 Folge-Items (Public-Beta-UI/Grafik):** 3D-Showcase-`TitleMenu`/`GarageSelect`/`Settings`-UI-Screens, `CockpitCam` & animierte Fahrer-Unterarme, Kurven-Chevrons & Startampel-Brücke, Tunnel-IBL-Dämpfung, `taa.wgsl` + Shader-Prewarm, `Eliminator`-Timer-Logik (Enum vorhanden, Zyklus bleibt bis dahin auf `% 4u`), `20 s` Instant-Replay, Lackierungs-Editor (`Beta-04`), `SkidmarkPass` Pfützen-Wellen & Kontakt-AO (`Beta-08..14`), `Beta-15..20` (Haptic-Texturierung, Minimap-Boost-Pads, Farbenblinden-Modi, GPU-Auto-Detect, `F9`-Report, Strecken-Musik).

@@ -118,7 +118,7 @@ void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu:
                                     glm::vec3{0.0f, 2.0f + 5.5f * NextRand01(), 0.0f}};
                 const float life{0.24f + 0.26f * NextRand01()};
                 addBatch_.push_back(bgl::gpu::GpuParticle{
-                    .posSize = {origin.x, origin.y + 0.28f, origin.z, 0.18f + 0.14f * NextRand01()},
+                    .posSize = {origin.x, origin.y + 0.28f, origin.z, 0.055f + 0.035f * NextRand01()},
                     .velLife = {vel.x, vel.y, vel.z, life},
                     .color = {4.2f, 1.85f, 0.42f, 1.0f},
                     .params = {life, 1.35f, 0.6f, car.trackGroundY + 0.04f},
@@ -221,7 +221,7 @@ void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu:
                                 carRight * ((NextRand01() - 0.5f) * 5.8f) +
                                 glm::vec3{0.0f, 1.4f + 3.2f * NextRand01(), 0.0f}};
             addBatch_.push_back(bgl::gpu::GpuParticle{
-                .posSize = {origin.x, origin.y + 0.12f, origin.z, 0.14f + 0.08f * NextRand01()},
+                .posSize = {origin.x, origin.y + 0.12f, origin.z, 0.045f + 0.025f * NextRand01()},
                 .velLife = {vel.x, vel.y, vel.z, life},
                 .color = {4.0f, 1.65f, 0.35f, 1.0f},
                 .params = {life, 1.35f, 0.45f, car.trackGroundY + 0.04f},

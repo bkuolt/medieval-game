@@ -17,6 +17,9 @@ class RaceSession {
 public:
     void Reset(const std::array<float, 2>& sectorFractions, int32_t totalLaps = 3) noexcept;
 
+    void SetTimeTrialMode(bool isTimeTrial) noexcept { isTimeTrial_ = isTimeTrial; }
+    void SetRollingStart(bool enabled) noexcept { rollingStart_ = enabled; }
+
     void Step(float dt, float prevS, const ArcadeCarState& carState, const CarControlInput& input,
               const TrackSpline& track, ArcadeCar& car, std::vector<SimEvent>& outEvents);
 
@@ -29,6 +32,8 @@ public:
 
 private:
     std::array<float, 2> sectorFractions_{0.33f, 0.66f};
+    bool isTimeTrial_{false};
+    bool rollingStart_{false};
     RaceSessionState state_{};
 };
 
