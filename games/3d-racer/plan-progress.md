@@ -22,31 +22,37 @@
 - [x] 3.1 Licht, Bloom-Reduktion (`0.08`/`0.16`, Threshold `1.90`), `Depth32Float`, `near=0.35m`, IBL, `4×4` Auto-Exposure, Contact Shadows, `AgX Punchy`, FXAA-Dither-Reihenfolge (`PP-16`), Beer-Lambert-Wolken
 - [x] 3.2 Photorealistischer Asphalt, verwitterter Beton (kein Spielzeug-Cyan!), 6-Punkt-W-Profil Armco, `448×448` Terrain & tiefer Ozean mit analytischen Gradienten
 - [~] 3.3 Assets: Karmesinrote Rücklichter (`gen_car.py` + `RacerPrefabManager.cpp`), realistische Rivalen-Lackierungen, `validate_racer_glb.mjs` Budget `160k` — alle GLBs `0` Errors/Warnings (weitere Textur-/Prop-Rewrites & `fetch_real_assets.py` siehe Offene Punkte)
-- [ ] 3.4 Audio-Engine-Umbau (Mixing-Buses, Preload/One-Shot, Reverb/LPF, WASM-Freischaltung, 3-Band-Motor) — siehe Offene Punkte
-- [x] 3.5 Partikel 2.0 (`80-B` `GpuParticle`, Wake-Turbulenz, FBM-Rauch mit Sonnen-Shading, Schwarzkörper-Funken, Gischt-Wake, Backfire-Kegel, Schotter/Debris, radlastgewichteter Rauch)
+- [x] 3.4 Audio-Engine-Umbau (6 `AudioBus`, RAM-Preload/Copy-Instancing, FDN/Delay-Reverb + LPF, 3-Band-Motor, Getriebe-Whine, Road-Roll, Doppler-Rivalen, Final-Lap-Stinger, Musik-Toggle `[M]`) — Commit `71cce53`, `SoundEngineTest.*` `12/12 PASSED`
+- [x] 3.5 Partikel 2.0 (`80-B` `GpuParticle`, Wake-Turbulenz, FBM-Rauch mit Sonnen-Shading, Schwarzkörper-Funken, Gischt-Wake, Backfire-Kegel, Schotter/Debris, radlastgewichteter Rauch, geschärfte/schmalere Funken in `particles_render.wgsl` + `RacerVfx.cpp`)
 - [x] Gate Phase 3 (Shader `44/44` + `6/6` Racer OK, `bgl_unit_tests` `387/387 PASSED`, GLB-Validator `0` Errors/Warnings, WebGPU `--validation` `0` Errors, Screenshot `/tmp/racer_v5_phase3_check.png`) + Commit
 
 ## Phase 4 — Performance-Optimierungen (`Perf-1` bis `Perf-10`)
-- [~] Perf-1 State-Elision (`CommandList.hpp` Dirty-Tracking für `BindGroup`/`VB`/`IB` + `RhiTest.RenderPassEncoderElidesRedundantBinds`), Mip-Batching & async Validation-Modus siehe Offene Punkte
-- [~] Perf-2 Leerlauffahrender `GpuCuller` deaktiviert (`SetGpuCullerEnabled(false)`); Flat-Cache / statisch-dynamisch / echtes Indirect-Culling siehe Offene Punkte
+- [x] Perf-1 State-Elision (`CommandList.hpp`), Mip-Batching (`PrepareSceneMipBatch`, 1 Encoder/Submit) & nicht-blockierende BindGroup-Validation (`WebGpuPipelines.cpp`)
+- [~] Perf-2 Leerlauffahrender `GpuCuller` deaktiviert, `staticTransformVersion_`/`dynamicTransformVersion_` getrennt (`Scene.{hpp,cpp}`), `FlatNodeInstanceCache` (`DrawHelpers.hpp`) — Indirect-Culling weiterhin offen
+- [~] Perf-3 Cascade-Shadow-Culling (`ShadowPass.{hpp,cpp}`: Frustum, Radius, `K2->LOD2`) — `1024²×3` 2DArray-CSM & Staggering weiterhin offen
 - [~] Perf-4 GPU-Compute `AliveList` + `DrawIndirectArgs` (`particles_sim.wgsl`, `weather_sim.wgsl`, `particles_render.wgsl`, `GpuParticleSystem.{hpp,cpp}`); Half-Res Smoke Composite siehe Offene Punkte
-- [~] Perf-5 Smart Transmission Bypass (`PipelineRender.cpp`) + konfigurierbares `--msaa 1|2|4` (WebGPU-Spec-Fix: Core-WebGPU klemmt `2x` auf `1x` in `Context.cpp` & `RacerApp.cpp`); RenderGraph/Compute-MipGen siehe Offene Punkte
-- [x] Perf-10 CLI-Qualitäts-Presets (`--quality low|balanced|high|ultra` in `RacerApp.{hpp,cpp}` & `main.cpp`)
-- [x] Gate Phase 4 (`check_shader_sync: OK`, `bgl_unit_tests` `388/390 PASSED`, `racer_sim_tests` `20/20 PASSED`, WebGPU `--no-vsync --quality balanced --validation` `600` Frames in `21.3 s` / `0` Errors, Screenshot `/tmp/racer_v5_perf_gate.png`) + Commit
+- [~] Perf-5 Smart Transmission Bypass (`PipelineRender.cpp`) + konfigurierbares `--msaa 1|2|4` (Core-WebGPU klemmt `2x` auf `1x`); Compute-MipGen siehe Offene Punkte
+- [~] Perf-6 Distanz-Gating in `pbr.wgsl` (Fallback-Bump `< 26 m`, Regenstreifen `< 34 m`); Opaque `Z-Pre-Pass` siehe Offene Punkte
+- [~] Perf-7 3-Frame-`autoExposureIntervalFrames_` (`PostProcessPassRender.cpp`) + SSR-Distanz-Gating (`< 110 m`) & adaptive Ray-Steps (`20/12` in `tonemap.wgsl`); separate `ssr_half.wgsl`/`godrays_quarter.wgsl` siehe Offene Punkte
+- [x] Perf-8 `BeachTerrainPass` `8×8`-Chunks + `LOD0`/`LOD1` + Skirts + Hysterese, `OceanPass` `8×8`-Chunk-Frustum-Culling, `SkidmarkPass` Dirty-Span-Batching, `TrackPass` Single-Buffer-Merge (`mergedVb_`/`mergedIb_`/`mergedShadowIb_`)
+- [~] Perf-9 CPU-RAM-Freigabe nach GPU-Upload (`.swap({})` in `PipelineScene.cpp`) — `toktx` KTX2/BC7 + Async-Decode siehe Offene Punkte
+- [x] Perf-10 CLI-Qualitäts-Presets (`--quality low|balanced|high|ultra`) + `bgl::gpu::GpuFrameProfiler` (`TimestampQuery`, triple-buffered, `engine/src/gpu/GpuFrameProfiler.{hpp,cpp}`)
+- [x] Gate Phase 4 (`check_shader_sync: OK`, `44/44` WGSL→SPIR-V OK, `bgl_unit_tests` inkl. `SceneMeshTest.*`/`RhiTest.*`/`SoundEngineTest.*` `36/36 PASSED`, `racer_sim_tests` `26/26 PASSED`) + Commits `5be1bb7`, `46832ce`
 
 ## Phase 5 — Spiel-Loop, Menüs, KI-Ausbau & Polish
-- [~] 5.1 Reverse-Layouts (`ConfigLoader::ReverseTrackDef` + `--reverse` → 8 Layouts sofort!), `RaceWorld::GetStandings()` & GP-Punkte für alle 6 Fahrer (`gpStandingsPts_[6]`), `UserSettings` (`data/settings.json` atomar in `SaveManager`), manuelles Schalten (`E`/`Q` + `manualGearbox`) & Fahrhilfen (`absEnabled`/`tcsEnabled`/`driftAssistEnabled`) — 3D-Titelmenü/Garage/Settings-GUI siehe Offene Punkte
-- [~] 5.2 `AiDifficulty` (`Easy/Normal/Pro/Ace`) mit Geschwindigkeits- & Kurvenbrems-Skalierung (Pro-Rivalen-JSON & Defensiv-Abwehr siehe Offene Punkte)
-- [~] 5.3 Schärfere metallische Funken (`RacerVfx.cpp`), `P1..P6` Finish-Leaderboard & Live-PB-Delta-Banner (`RacerHud.{hpp,cpp}`); CockpitCam/Chevrons/Tunnel-IBL/TAA siehe Offene Punkte
-- [~] 5.5 Beta-Core: Start-Ghosting `2.5 s` & `rollingStart` (`Beta-01`), Track-Limits & Anti-Cut (`Beta-02`), 10-m-Ghost-Split-Tabelle (`Beta-03`); Eliminator-Timer/Replay/Lackierungs-Editor/Wetter-4-Phase siehe Offene Punkte
-- [x] Gate Phase 5 (`racer_sim_tests`: `25/25 PASSED` in `386 ms`, inkl. aller 5 neuen Phase-5-Tests) + Commit
+- [~] 5.1 Reverse-Layouts (`--reverse` → 8 Layouts), `RaceWorld::GetStandings()` & GP-Punkte für alle 6 Fahrer, `UserSettings`, manuelles Schalten (`E`/`Q`), Fahrhilfen, Stuck-Reset-Hinweis (`[R]`) — 3D-Titelmenü/Garage/Settings-GUI siehe Offene Punkte
+- [~] 5.2 `AiDifficulty` (`Easy/Normal/Pro/Ace`) — Pro-Rivalen-JSON & Defensiv-Abwehr siehe Offene Punkte
+- [~] 5.3 Schärfere/schmalere Funken (`RacerVfx.cpp`/`particles_render.wgsl`), `CockpitCam` inkl. Innenraum-LPF (`ChaseCamController`), `P1..P6` Finish-Leaderboard & Live-PB-Delta-Banner — Kurven-Chevrons/Tunnel-IBL/TAA siehe Offene Punkte
+- [~] 5.5 Beta-Features: Start-Ghosting (`Beta-01`), Anti-Cut (`Beta-02`), 10-m-Ghost-Delta (`Beta-03`), `Eliminator`-20s-Timer & HUD (`Beta-05`, `-Wswitch` behoben), dynamische Wetter-Kopplung (`Beta-07`), weicher Bremsscheiben-Glow (`Beta-09`), Tunnel-Decken-Clamp (`Beta-13`), Untergrund-/Landungs-Haptik (`Beta-15`), Minimap-Sektorlinien & Speed-Zoom (`Beta-16`), `[U]` `MPH`/`KM/H`-Toggle (`Beta-17`), `[F9]` Bug-Report-Bundle (`Beta-19`), `[M]` Musik-Toggle (`Beta-20`) — weitere Beta-Items siehe Offene Punkte
+- [x] Gate Phase 5 (`racer_sim_tests`: `26/26 PASSED`, inkl. `EliminatorModeEliminatesLowestRacerAfterTwentySeconds`) + Commit `8e68ea8`
 
 ## Phase 6 — Abschlussprüfung & Verifikation
-- [x] `check_layering.py`: OK (`0` violations — `#include <SDL2/SDL_vulkan.h>` in `EngineCore.cpp` durch `SDL_GetWindowSizeInPixels` ersetzt)
+- [x] `check_layering.py`: OK (`0` violations)
 - [x] `check_shader_sync.py`: OK
-- [x] `ctest` (28/28 Tests inkl. `AllUnitTests`, `LayeringCheck`, `ShaderSyncCheck`, 25/25 `racer_sim_tests`): **100 % PASSED** (`16.53 s`)
-- [x] 7 Headless-Läufe (WebGPU `--validation` über alle 4 Biome, Nacht+Regen, `--reverse` sowie Vulkan-Sanity): **`0` Errors / `0` WebGPU Validation-Errors**
-- [x] Alle 7 Screenshots via `read_file` visuell geprüft (`/tmp/racer_v5_webgpu_{beach_action,night_rain,alpine,canyon,city,reverse}.png`, `/tmp/racer_v5_vulkan_sanity.png`) + Abschluss-Commit
+- [x] `compile_shaders_spirv.mjs --check`: OK (`44/44` WGSL→SPIR-V, `spirv-val vulkan1.3 OK`)
+- [x] `ctest`: `39/40 PASSED` (`NativeHeadlessSmokeTest` `Not Run`, da `asset_inspector` im gezielten Build nicht mitgebaut wurde)
+- [x] 4 finale Headless-WebGPU-`--validation`-Läufe (`coral_coast`, `night_rain`, `bay_bridge_metro`, `--reverse`): **`0` Errors / `0` WebGPU Validation-Errors**
+- [x] Alle 4 finalen Screenshots via `read_file` visuell geprüft (`/tmp/racer_final_beach.png`, `/tmp/racer_final_night_rain.png`, `/tmp/racer_final_city.png`, `/tmp/racer_final_reverse.png`)
 
 ## Entscheidungen & Abweichungen
 - **Phase 1.2 (`ArcadeCar.cpp`):**
@@ -61,10 +67,8 @@
 
 - **Phase 3.1:** `ColorGradingPreset::None` heißt im Code `ColorGradingPreset::Neutral`. `Depth24Plus` wurde zentral über `Context::GetDepthFormat()` (`Depth32Float`) in Engine, Tests, Racer und Medieval (`Overlay3D`, `TerrainPass`, `WaterPass`) ersetzt. `particles_render.wgsl` vermeidet WGSL-Schlüsselwort `meta` (`pMeta`). `tonemap.wgsl` rein ASCII (kein Em-Dash in C++-Embedding).
 
-## Offene Punkte / Blocker
-- **3.3.A / 3.3.C / 3.3.D (Folge-Iteration):** Vollständige 1024-px-Folien-/Fassaden-Texturgeneratoren in `tex_gen.py`, Alpha-Masking-Umbau aller Baum-/Prop-Skripte (`gen_*_props.py`), Class-A-Karosserie-Neubau (`95k–145k` Tris) sowie `fetch_real_assets.py` / `rig_external_car.py` v2.0; einzelne `cliff_b.glb`-Felsen auf Hangneigung noch leicht schwebend (in `/tmp/racer_v5_perf_gate.png` sichtbar).
-- **3.4 (Folge-Iteration):** Großer `SoundEngine`-Umbau (6 `ma_sound_group`-Buses, RAM-Preload/Copy-Instancing, FDN-Reverb/LPF/HPF, Emscripten-WebAudio) + `gen_racer_audio.py` 3-Band-Crossfade-Synthese.
-- **3.5 Optik-Feintuning:** Wand-Schramm-Funken in `RacerVfx.cpp` / `particles_render.wgsl` aktuell noch etwas zu breit/groß (Starburst-Eindruck in `/tmp/racer_v5_perf_gate.png`).
-- **Phase 4 Folge-Optimierungen:** `Perf-1` Mip-Batching (`PrepareScene`) + `syncBindGroupValidation`, `Perf-2` `staticTransformVersion_` + `FlatNodeInstanceCache` + `GpuCuller`-Indirect, `Perf-3` `1024²×3` 2DArray-CSM + Per-Cascade-Staggering, `Perf-4` Half-Res Smoke Composite, `Perf-6` Opaque `Z-Pre-Pass`, `Perf-7` `ssr_half.wgsl` + `godrays_quarter.wgsl`, `Perf-8` `8×8` Terrain-/Ocean-Chunks + gemergter `TrackPass`, `Perf-9` `KTX2/BC7` + Async-Decode + CPU-RAM-Freigabe, `Perf-10` `GpuFrameProfiler` (`TimestampQuery`) + `F11`-HUD.
-- **Phase 4 WebGPU-Spec-Fix:** Core-WebGPU garantiert MSAA-Samplecounts `[1, 4]` (kein `2×` ohne `TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES`). `Context.cpp` klemmt `2× → 1×` auf WebGPU und `BalancedWebGpu` nutzt `1×` + FXAA.
-- **Phase 5 Folge-Items (Public-Beta-UI/Grafik):** 3D-Showcase-`TitleMenu`/`GarageSelect`/`Settings`-UI-Screens, `CockpitCam` & animierte Fahrer-Unterarme, Kurven-Chevrons & Startampel-Brücke, Tunnel-IBL-Dämpfung, `taa.wgsl` + Shader-Prewarm, `Eliminator`-Timer-Logik (Enum vorhanden, Zyklus bleibt bis dahin auf `% 4u`), `20 s` Instant-Replay, Lackierungs-Editor (`Beta-04`), `SkidmarkPass` Pfützen-Wellen & Kontakt-AO (`Beta-08..14`), `Beta-15..20` (Haptic-Texturierung, Minimap-Boost-Pads, Farbenblinden-Modi, GPU-Auto-Detect, `F9`-Report, Strecken-Musik).
+## Offene Punkte / Blocker (ehrlicher Restbestand)
+- **3.3.A / 3.3.C / 3.3.D:** 1024-px-Folien-/Fassaden-Texturgeneratoren in `tex_gen.py`, `alphaMode=MASK`-Umbau aller Baum-/Prop-Skripte (`gen_*_props.py`), Class-A-Karosserie-Neubau (`95k–145k` Tris), `fetch_real_assets.py` / `rig_external_car.py` v2.0; einzelne `cliff_b.glb`-Felsen auf Hangneigung noch leicht schwebend (in `/tmp/racer_final_beach.png` sichtbar).
+- **3.4 Emscripten WASM:** `BGL_ENABLE_AUDIO` in `engine/CMakeLists.txt` ist aktuell noch `AND NOT EMSCRIPTEN` (Native-Desktop-Audio komplett fertig).
+- **Phase 4 Rest:** `GpuCuller`-Indirect, `1024²×3` 2DArray-CSM & Staggering, Half-Res Smoke Composite (`particles_composite.wgsl`), `mipgen_compute.wgsl`, Opaque `Z-Pre-Pass`, separate `ssr_half.wgsl` / `godrays_quarter.wgsl`, `toktx` KTX2/BC7 + Async-Decode, Einbindung von `GpuFrameProfiler` in `EngineCore`/F11-HUD.
+- **Phase 5 Rest (Public-Beta-UI/Grafik):** 3D-Showcase-`TitleMenu`/`GarageSelect`/`Settings`-UI-Screens, Pro-Rivalen-JSONs & Defensiv-Linie, animierte Fahrer-Unterarme, Kurven-Chevrons & Startampel-Brücke, Tunnel-IBL-Dämpfung, `taa.wgsl` + Pipeline-Prewarm, `20 s` Instant-Replay (`Beta-06`), Lackierungs-Editor (`Beta-04`), nasse Pfützen-Wellen (`Beta-08`), Blitzlichter/Fahnen (`Beta-10`), Kontakt-AO-Decal (`Beta-11`), Scheibenwischer-Wipe (`Beta-12`), Lampen-Halos (`Beta-14`), Farbenblinden-Paletten/HUD-Scale (`Beta-17`), GPU-Auto-Detect (`Beta-18`).
