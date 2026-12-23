@@ -68,6 +68,9 @@ public:
         return session_.GetState().phase == RacePhase::Racing && session_.GetState().totalRaceTimeSec < 2.5;
     }
     [[nodiscard]] GameMode GetGameMode() const noexcept { return gameMode_; }
+    [[nodiscard]] float GetEliminatorTimerSec() const noexcept { return eliminatorTimerSec_; }
+    [[nodiscard]] int32_t GetEliminatorActiveCount() const noexcept { return eliminatorActiveCount_; }
+    [[nodiscard]] bool IsPlayerEliminated() const noexcept { return playerEliminated_; }
     [[nodiscard]] int32_t GetGrandPrixPoints() const noexcept { return gpPoints_; }
     [[nodiscard]] int32_t GetGrandPrixRound() const noexcept { return gpRound_; }
     [[nodiscard]] const std::array<int32_t, 6>& GetGrandPrixAllPoints() const noexcept { return gpStandingsPts_; }
@@ -155,6 +158,10 @@ private:
     float weatherWetness_{0.0f};
     float targetWetness_{0.0f};
     float wetGripFactor_{1.0f};
+    float eliminatorTimerSec_{20.0f};
+    int32_t eliminatorActiveCount_{6};
+    bool playerEliminated_{false};
+    std::array<bool, AiRivalController::kNumRivals> rivalEliminated_{};
     double playerProgressS_{2.0};
     float bumpCooldownSec_{0.0f};
     std::vector<SimEvent> events_{};

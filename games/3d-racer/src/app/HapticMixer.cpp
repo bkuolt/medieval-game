@@ -41,6 +41,16 @@ void HapticMixer::Update(bgl::core::Gamepad& gamepad, const sim::ArcadeCarState&
             oneShotHigh_ = 0.85f;
             oneShotTimerSec_ = 0.14f;
             break;
+        case sim::SimEventType::AirborneLand:
+            oneShotLow_ = std::max(oneShotLow_, 0.72f);
+            oneShotHigh_ = std::max(oneShotHigh_, 0.42f);
+            oneShotTimerSec_ = std::max(oneShotTimerSec_, 0.12f);
+            break;
+        case sim::SimEventType::PuddleSplash:
+            oneShotLow_ = std::max(oneShotLow_, 0.30f);
+            oneShotHigh_ = std::max(oneShotHigh_, 0.48f);
+            oneShotTimerSec_ = std::max(oneShotTimerSec_, 0.09f);
+            break;
         default:
             break;
         }
@@ -68,6 +78,11 @@ void HapticMixer::Update(bgl::core::Gamepad& gamepad, const sim::ArcadeCarState&
         const float pulse{0.5f + 0.5f * std::sin(curbPulsePhase_ * 6.2831853f)};
         low = std::max(low, 0.28f * pulse);
         high = std::max(high, 0.18f * pulse);
+    } else if (!car.isAirborne && std::abs(car.d) > 6.7f && car.speedKmh > 30.0f) {
+        // Off-track gravel/shoulder surface texture rumble (Beta-15)
+        const float spd01{std::clamp(car.speedKmh / 160.0f, 0.0f, 1.0f)};
+        low = std::max(low, 0.14f + 0.18f * spd01);
+        high = std::max(high, 0.22f + 0.24f * spd01);
     }
 
     if (car.driftState == sim::DriftState::ActiveDrift) {

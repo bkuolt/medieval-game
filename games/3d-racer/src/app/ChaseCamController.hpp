@@ -18,6 +18,7 @@ enum class CameraViewMode : uint8_t {
     ChaseStandard = 0,
     ChaseFar,
     HoodCam,
+    CockpitCam,
     BumperCam,
 };
 
@@ -26,7 +27,7 @@ public:
     void Reset(const sim::ArcadeCarState& car, const sim::TrackSpline& track) noexcept;
 
     void CycleMode() noexcept {
-        mode_ = static_cast<CameraViewMode>((static_cast<uint8_t>(mode_) + 1u) % 4u);
+        mode_ = static_cast<CameraViewMode>((static_cast<uint8_t>(mode_) + 1u) % 5u);
     }
     [[nodiscard]] CameraViewMode GetMode() const noexcept { return mode_; }
     [[nodiscard]] const char* GetModeName() const noexcept {
@@ -37,6 +38,8 @@ public:
             return "CHASE FAR";
         case CameraViewMode::HoodCam:
             return "HOOD";
+        case CameraViewMode::CockpitCam:
+            return "COCKPIT";
         case CameraViewMode::BumperCam:
             return "BUMPER";
         }

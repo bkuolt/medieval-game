@@ -111,11 +111,11 @@ fn vs_particle(@builtin(vertex_index) vIdx : u32, @builtin(instance_index) instI
         let projLen = sqrt(vx * vx + vy * vy);
         if (projLen > 0.2) {
             let dir2 = vec2<f32>(vx, vy) / projLen;
-            let stretch = clamp(1.0 + speed * 0.24, 1.0, 5.5);
+            let stretch = clamp(1.0 + speed * 0.30, 1.0, 6.5);
             axisX = camR * dir2.x + camU * dir2.y;
             axisY = camR * (-dir2.y) + camU * dir2.x;
             scaleX = baseSize * stretch;
-            scaleY = baseSize * 0.14;
+            scaleY = baseSize * 0.09;
         }
     } else if ((typeId == 2u || typeId == 3u) && speed > 1.5) {
         let vx = dot(vel, camR);

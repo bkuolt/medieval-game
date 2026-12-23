@@ -223,6 +223,23 @@ bgl::core::Result<void> MinimapPass::RebuildGeometry(const sim::TrackSpline& tra
         indices.insert(indices.end(), {b, b + 1u, b + 2u, b, b + 2u, b + 3u});
     }
 
+    // 3c. Sector split lines S1/S2 in amber (Beta-16)
+    for (const float frac : trackDef.sectors) {
+        const sim::TrackSample smp{track.EvaluateAtS(frac * totalLen)};
+        const glm::vec2 c{smp.pos.x, smp.pos.z};
+        const glm::vec2 rn{smp.right.x, smp.right.z};
+        const glm::vec2 tn{smp.tangent.x, smp.tangent.z};
+        const float hw{12.5f};
+        const float hl{3.5f};
+        const uint32_t b{static_cast<uint32_t>(verts.size())};
+        const glm::vec4 amber{1.0f, 0.72f, 0.16f, 0.95f};
+        verts.push_back({c - rn * hw - tn * hl, amber, 2.0f});
+        verts.push_back({c + rn * hw - tn * hl, amber, 2.0f});
+        verts.push_back({c - rn * hw + tn * hl, amber, 2.0f});
+        verts.push_back({c + rn * hw + tn * hl, amber, 2.0f});
+        indices.insert(indices.end(), {b, b + 1u, b + 2u, b + 1u, b + 3u, b + 2u});
+    }
+
     // 4. Centered player arrow (mode = 3): dark outline + bright white chevron pointing UP (-Y)
     auto addArrow = [&](float scale, const glm::vec4& col) {
         const uint32_t b{static_cast<uint32_t>(verts.size())};
@@ -268,10 +285,11 @@ void MinimapPass::Render(bgl::rhi::RenderPassEncoder& swapchainPass, uint32_t vi
     const float cx{vpW - radiusPx - 26.0f};
     const float cy{radiusPx + 22.0f};
 
+    const float dynamicRangeM{180.0f + std::clamp(car.speedKmh / 260.0f, 0.0f, 1.0f) * 90.0f};
     const MinimapUniforms ubo{
         .centerRadiusPx = {cx, cy, radiusPx, 0.0f},
         .carPose = {car.worldPos.x, car.worldPos.z, std::sin(car.yawRad), std::cos(car.yawRad)},
-        .mapScale = {220.0f, vpW, vpH, 0.0f},
+        .mapScale = {dynamicRangeM, vpW, vpH, 0.0f},
         .borderColor = {0.96f, 0.98f, 1.0f, 0.96f},
     };
     device_->WriteBufferValue(uniformBuffer_.Get(), ubo);

@@ -157,6 +157,7 @@ private:
     float thunderDelayTimer_{-1.0f};
     float baseBloomIntensity_{0.28f};
     bool paused_{false};
+    bool useMph_{false};
     bool showTelemetry_{false};
     bool showTuning_{false};
     bool recordSubmittedForFinish_{false};

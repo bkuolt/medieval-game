@@ -247,3 +247,24 @@ TEST(H5FeaturesTest, GhostDeltaAt10mSamplesMonotonically) {
     EXPECT_LT(*t60, *t120);
 }
 
+TEST(H5FeaturesTest, EliminatorModeEliminatesLowestRacerAfterTwentySeconds) {
+    auto carCfg{ConfigLoader::LoadCarConfig("games/3d-racer/data/cars/coupe.json")};
+    auto trackDef{ConfigLoader::LoadTrackDef("games/3d-racer/data/tracks/coral_coast.json")};
+    ASSERT_TRUE(carCfg.has_value() && trackDef.has_value());
+
+    RaceWorld world{};
+    ASSERT_TRUE(world.Initialize(*carCfg, *trackDef, 3).has_value());
+    world.SetGameMode(GameMode::Eliminator);
+    world.ResetRace();
+    EXPECT_EQ(world.GetEliminatorActiveCount(), 6);
+    EXPECT_FALSE(world.IsPlayerEliminated());
+
+    // Advance 25 seconds of idle player input (3s countdown + 22s racing -> player is last & eliminated)
+    const CarControlInput idle{};
+    for (int i{0}; i < 25 * 60; ++i) {
+        world.Step(1.0f / 60.0f, idle);
+    }
+    EXPECT_EQ(world.GetEliminatorActiveCount(), 5);
+    EXPECT_TRUE(world.IsPlayerEliminated());
+}
+

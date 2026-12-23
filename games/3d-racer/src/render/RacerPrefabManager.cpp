@@ -556,7 +556,13 @@ void RacerPrefabManager::SyncCarPose(bgl::scene::Scene& targetScene, CarVisualRi
             rig.suspensionArms[i]->UpdateLocalTransform();
         }
         if (rig.brakeGlows[i]) {
-            rig.brakeGlows[i]->visible = (brakeHeat01 > 0.25f);
+            const float glow01{std::clamp((brakeHeat01 - 0.18f) / 0.72f, 0.0f, 1.0f)};
+            rig.brakeGlows[i]->visible = (glow01 > 0.01f);
+            if (glow01 > 0.01f) {
+                const float s{0.78f + 0.28f * glow01};
+                rig.brakeGlows[i]->scale = glm::vec3{s, s, s};
+                rig.brakeGlows[i]->UpdateLocalTransform();
+            }
         }
     }
 

@@ -83,6 +83,10 @@ void RaceWorld::ResetRace() noexcept {
     prevCarState_ = car_.GetState();
     playerProgressS_ = 2.0;
     bumpCooldownSec_ = 0.0f;
+    eliminatorTimerSec_ = 20.0f;
+    eliminatorActiveCount_ = static_cast<int32_t>(AiRivalController::kNumRivals) + 1;
+    playerEliminated_ = false;
+    rivalEliminated_.fill(false);
     rivals_.Reset(carConfig_, track_, totalLaps_);
     ghost_.ResetRecording();
     session_.SetTimeTrialMode(gameMode_ == GameMode::TimeTrial);
@@ -216,6 +220,29 @@ void RaceWorld::Step(float dt, const CarControlInput& input) {
         session_.SetRacePosition(pos, static_cast<int32_t>(AiRivalController::kNumRivals) + 1);
     } else {
         session_.SetRacePosition(1, 1);
+    }
+
+    // 4b. Eliminator countdown: every 20 s eliminate the lowest-progress active racer
+    if (gameMode_ == GameMode::Eliminator && session_.GetState().phase == RacePhase::Racing && !playerEliminated_ &&
+        eliminatorActiveCount_ > 1) {
+        eliminatorTimerSec_ -= dt;
+        if (eliminatorTimerSec_ <= 0.0f) {
+            eliminatorTimerSec_ = 20.0f;
+            int32_t worstIdx{-1}; // -1 = player, 0..4 = rival
+            double worstS{playerProgressS_};
+            for (size_t i{0}; i < rivals_.GetRivals().size(); ++i) {
+                if (!rivalEliminated_[i] && rivals_.GetRivals()[i].totalProgressS < worstS) {
+                    worstS = rivals_.GetRivals()[i].totalProgressS;
+                    worstIdx = static_cast<int32_t>(i);
+                }
+            }
+            if (worstIdx < 0) {
+                playerEliminated_ = true;
+            } else {
+                rivalEliminated_[static_cast<size_t>(worstIdx)] = true;
+            }
+            eliminatorActiveCount_ = std::max(1, eliminatorActiveCount_ - 1);
+        }
     }
 
     // 5. Ghost Recording & Best-Lap Auto-Save (skip when TimeTrial lap is invalidated by track cut)

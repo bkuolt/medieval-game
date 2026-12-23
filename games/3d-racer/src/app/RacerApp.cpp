@@ -541,16 +541,29 @@ void RacerApp::ResetRaceSession() {
 }
 
 void RacerApp::CycleGameMode() {
-    const uint8_t next{static_cast<uint8_t>((static_cast<uint8_t>(world_.GetGameMode()) + 1u) % 4u)};
+    const uint8_t next{static_cast<uint8_t>((static_cast<uint8_t>(world_.GetGameMode()) + 1u) % 5u)};
     const auto mode{static_cast<sim::GameMode>(next)};
     world_.SetGameMode(mode);
     world_.ResetGrandPrix();
     ResetRaceSession();
-    const char* name{(mode == sim::GameMode::ArcadeRace)
-                         ? "MODE: ARCADE RACE"
-                         : ((mode == sim::GameMode::TimeTrial)
-                                ? "MODE: TIME TRIAL"
-                                : ((mode == sim::GameMode::DriftAttack) ? "MODE: DRIFT ATTACK" : "MODE: GRAND PRIX"))};
+    const char* name{"MODE: ARCADE RACE"};
+    switch (mode) {
+    case sim::GameMode::ArcadeRace:
+        name = "MODE: ARCADE RACE";
+        break;
+    case sim::GameMode::TimeTrial:
+        name = "MODE: TIME TRIAL";
+        break;
+    case sim::GameMode::DriftAttack:
+        name = "MODE: DRIFT ATTACK";
+        break;
+    case sim::GameMode::GrandPrix:
+        name = "MODE: GRAND PRIX";
+        break;
+    case sim::GameMode::Eliminator:
+        name = "MODE: ELIMINATOR";
+        break;
+    }
     hud_.ShowModeToast(name);
 }
 
@@ -781,15 +794,49 @@ void RacerApp::PumpEventsAndInput(float rawDt) {
                     hud_.ShowModeToast(lbl);
                 } else if (ev.key.keysym.sym == SDLK_F7 && loadStage_ == LoadStage::Done) {
                     isRain_ = !isRain_;
+                    world_.SetDynamicWeather(true);
+                    world_.SetWetWeather(isRain_);
                     ApplyTrackLightingPreset(world_.GetTrackDef().theme);
-                    hud_.ShowModeToast(isRain_ ? "WEATHER: RAIN STORM" : "WEATHER: CLEAR");
+                    hud_.ShowModeToast(isRain_ ? "WEATHER: RAIN STORM" : "WEATHER: DRYING / CLEAR");
                 } else if (ev.key.keysym.sym == SDLK_F8 && loadStage_ == LoadStage::Done) {
                     const bool nextRt{!pipelineManager_.IsRayTracingEnabled()};
                     pipelineManager_.SetRayTracingEnabled(nextRt);
                     hud_.ShowModeToast(nextRt ? "RAY TRACING: ON" : "RAY TRACING: OFF");
+                } else if (ev.key.keysym.sym == SDLK_F9 && loadStage_ == LoadStage::Done) {
+                    const auto ts{std::chrono::duration_cast<std::chrono::seconds>(
+                                      std::chrono::system_clock::now().time_since_epoch())
+                                      .count()};
+                    const std::string dir{render::ResolveGamePath("bug_reports")};
+                    std::error_code ec{};
+                    std::filesystem::create_directories(dir, ec);
+                    const std::string shotPath{std::format("{}/report_{}.png", dir, ts)};
+                    const std::string jsonPath{std::format("{}/report_{}.json", dir, ts)};
+                    SaveScreenshotPng(shotPath);
+                    nlohmann::json rep{
+                        {"track", world_.GetTrackDef().id},
+                        {"reverse", world_.GetTrackDef().reverse},
+                        {"car", world_.GetCarConfig().name},
+                        {"mode", static_cast<int>(world_.GetGameMode())},
+                        {"timeMode", static_cast<int>(timeMode_)},
+                        {"isRain", isRain_},
+                        {"wetness", world_.GetWeatherWetness()},
+                        {"fps", smoothedFps_},
+                        {"speedKmh", world_.GetCarState().speedKmh},
+                        {"position", world_.GetSessionState().racePosition},
+                        {"lap", world_.GetSessionState().currentLap},
+                        {"s", world_.GetCarState().s},
+                        {"d", world_.GetCarState().d},
+                    };
+                    if (std::ofstream ofs{jsonPath}; ofs.is_open()) {
+                        ofs << rep.dump(2);
+                    }
+                    hud_.ShowModeToast("BUG REPORT SAVED [F9]");
                 } else if (ev.key.keysym.sym == SDLK_v && loadStage_ == LoadStage::Done) {
                     chaseCam_.CycleMode();
-                    hud_.ShowModeToast("CAMERA CHANGED");
+                    hud_.ShowModeToast(std::format("CAM: {}", chaseCam_.GetModeName()));
+                } else if (ev.key.keysym.sym == SDLK_u && loadStage_ == LoadStage::Done) {
+                    useMph_ = !useMph_;
+                    hud_.ShowModeToast(useMph_ ? "UNITS: MPH" : "UNITS: KM/H");
                 } else if (ev.key.keysym.sym == SDLK_m && loadStage_ == LoadStage::Done) {
                     audio_.SetMusicMuted(!audio_.IsMusicMuted());
                     hud_.ShowModeToast(audio_.IsMusicMuted() ? "MUSIC: OFF" : "MUSIC: ON");
@@ -1251,7 +1298,8 @@ int RacerApp::Run() {
             rivalPositions[i] = rs.worldPos;
             rivalVelocities[i] = glm::vec3{std::sin(rs.yawRad), 0.0f, -std::cos(rs.yawRad)} * rs.speedMs;
         }
-        const bool inInteriorCam{chaseCam_.GetMode() == CameraViewMode::HoodCam};
+        const bool inInteriorCam{chaseCam_.GetMode() == CameraViewMode::HoodCam ||
+                                 chaseCam_.GetMode() == CameraViewMode::CockpitCam};
         audio_.Update(world_.GetCarState(), world_.GetSessionState(), world_.GetLastEvents(), lastThrottleInput_,
                       paused_ || photoMode_, isRain_, world_.GetTrackDef().theme.hasOcean, rivalPositions, dtFloat,
                       inInteriorCam, rivalVelocities);
@@ -1312,6 +1360,10 @@ int RacerApp::Run() {
             .grandPrixPts = world_.GetGrandPrixPoints(),
             .grandPrixRound = world_.GetGrandPrixRound(),
             .photoMode = photoMode_,
+            .useMph = useMph_,
+            .eliminatorTimerSec = world_.GetEliminatorTimerSec(),
+            .eliminatorActiveCount = world_.GetEliminatorActiveCount(),
+            .playerEliminated = world_.IsPlayerEliminated(),
             .photoGradeName = bgl::gpu::PostProcessPass::GetColorGradingPresetName(
                 pipelineManager_.GetPostProcessPass().GetColorGradingPreset()),
         };

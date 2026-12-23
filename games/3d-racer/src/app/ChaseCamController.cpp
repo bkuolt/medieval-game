@@ -161,6 +161,14 @@ void ChaseCamController::Update(bgl::core::Camera& camera, const sim::CarCameraC
         lookSmoothTime = 0.005f;
         camPos_ = SmoothDampVec3(camPos_, desiredEye, camPosVel_, posSmoothTime, safeDt);
         camLookAt_ = SmoothDampVec3(camLookAt_, desiredTarget, camLookVel_, lookSmoothTime, safeDt);
+    } else if (mode_ == CameraViewMode::CockpitCam && !lookBack && session.phase != sim::RacePhase::Finished) {
+        const glm::vec3 cRight{sim::ArcadeCar::RightXZ(car.yawRad)};
+        desiredEye = car.worldPos - carFwd * 0.12f - cRight * 0.34f + glm::vec3{0.0f, 1.08f, 0.0f};
+        desiredTarget = desiredEye + carFwd * 22.0f + glm::vec3{0.0f, -0.22f, 0.0f};
+        posSmoothTime = 0.005f;
+        lookSmoothTime = 0.005f;
+        camPos_ = SmoothDampVec3(camPos_, desiredEye, camPosVel_, posSmoothTime, safeDt);
+        camLookAt_ = SmoothDampVec3(camLookAt_, desiredTarget, camLookVel_, lookSmoothTime, safeDt);
     } else if (mode_ == CameraViewMode::BumperCam && !lookBack && session.phase != sim::RacePhase::Finished) {
         desiredEye = car.worldPos + carFwd * 2.15f + glm::vec3{0.0f, 0.62f, 0.0f};
         desiredTarget = desiredEye + carFwd * 26.0f + glm::vec3{0.0f, -0.15f, 0.0f};
@@ -169,12 +177,18 @@ void ChaseCamController::Update(bgl::core::Camera& camera, const sim::CarCameraC
         camPos_ = SmoothDampVec3(camPos_, desiredEye, camPosVel_, posSmoothTime, safeDt);
         camLookAt_ = SmoothDampVec3(camLookAt_, desiredTarget, camLookVel_, lookSmoothTime, safeDt);
     } else {
-        desiredEye = car.worldPos - camFwd * (cfg.chaseDistM * distMult + longInertia_) + camRight * smoothLatSwing_;
-        desiredEye.y = car.worldPos.y + cfg.chaseHeightM * heightMult;
+        const float tunnelDistScale{car.inTunnel ? 0.80f : 1.0f};
+        desiredEye =
+            car.worldPos - camFwd * (cfg.chaseDistM * distMult * tunnelDistScale + longInertia_) + camRight * smoothLatSwing_;
+        desiredEye.y = car.worldPos.y + cfg.chaseHeightM * heightMult * (car.inTunnel ? 0.84f : 1.0f);
         // C^1 smooth floor clamp eliminates hard popping on hills/dips
         const float minFloorY{std::max(car.trackGroundY, floorSurfaceY) + 0.85f};
         const float diff{desiredEye.y - minFloorY};
         desiredEye.y = 0.5f * (desiredEye.y + minFloorY + std::sqrt(diff * diff + 0.20f));
+        // Tunnel ceiling camera clamp (Beta-13)
+        if (car.inTunnel) {
+            desiredEye.y = std::min(desiredEye.y, car.trackGroundY + 4.35f);
+        }
 
         desiredTarget = car.worldPos + camFwd * (lookBack ? 4.5f : cfg.lookAheadM) +
                         glm::vec3{0.0f, cfg.lookHeightM, 0.0f};

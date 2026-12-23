@@ -52,6 +52,8 @@ const char* GameModeName(sim::GameMode m) noexcept {
         return "Drift Attack";
     case sim::GameMode::GrandPrix:
         return "Grand Prix";
+    case sim::GameMode::Eliminator:
+        return "Eliminator";
     }
     return "Arcade Race";
 }
@@ -471,11 +473,15 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
     topLeftPanel_.SetVisible(true);
     bottomRightPanel_.SetVisible(true);
 
-    const int speedInt{static_cast<int>(std::lround(car.speedKmh))};
+    const int speedInt{
+        static_cast<int>(std::lround(extra.useMph ? (car.speedKmh * 0.621371f) : car.speedKmh))};
     if (extra.gameMode == sim::GameMode::DriftAttack) {
         posValLbl_.SetText(std::format("DRIFT {} PTS", car.totalDriftPts));
     } else if (extra.gameMode == sim::GameMode::TimeTrial) {
         posValLbl_.SetText("TIME TRIAL");
+    } else if (extra.gameMode == sim::GameMode::Eliminator) {
+        posValLbl_.SetText(std::format("ELIM {}/{}  {:.0f}s", extra.eliminatorActiveCount, session.totalRacers,
+                                       std::max(0.0f, extra.eliminatorTimerSec)));
     } else {
         posValLbl_.SetText(std::format("POS {}/{}", session.racePosition, session.totalRacers));
     }
@@ -498,7 +504,7 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
         gapTowerLbl_.SetVisible(false);
     }
 
-    speedValLbl_.SetText(std::format("{:03d} KM/H", speedInt));
+    speedValLbl_.SetText(std::format("{:03d} {}", speedInt, extra.useMph ? "MPH" : "KM/H"));
     if (car.isReversing) {
         gearLbl_.SetText("GEAR R");
         gearLbl_.SetColor({1.0f, 0.45f, 0.35f, 1.0f});
@@ -661,9 +667,15 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
         bannerText = session.startBoostAwarded ? "GO! START BOOST!" : "GO!";
         bannerCol =
             session.startBoostAwarded ? glm::vec4{0.15f, 0.95f, 1.0f, 1.0f} : glm::vec4{0.35f, 1.0f, 0.45f, 1.0f};
+    } else if (extra.playerEliminated) {
+        bannerText = "ELIMINATED!";
+        bannerCol = {1.0f, 0.22f, 0.20f, 1.0f};
     } else if (session.wrongWay) {
         bannerText = "WRONG WAY!";
         bannerCol = {1.0f, 0.25f, 0.25f, 1.0f};
+    } else if (session.phase == sim::RacePhase::Racing && session.totalRaceTimeSec > 6.0 && car.speedKmh < 8.0f) {
+        bannerText = "STUCK? PRESS [R] TO RESET";
+        bannerCol = {1.0f, 0.82f, 0.28f, 1.0f};
     } else if (session.cutPenaltyTimerSec > 0.0f) {
         bannerText = std::format("CUT PENALTY {:.1f}s", session.cutPenaltyTimerSec);
         bannerCol = {1.0f, 0.35f, 0.20f, 1.0f};

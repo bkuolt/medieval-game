@@ -40,6 +40,10 @@ struct RacerHudExtra {
     int32_t grandPrixPts{0};
     int32_t grandPrixRound{0};
     bool photoMode{false};
+    bool useMph{false};
+    float eliminatorTimerSec{20.0f};
+    int32_t eliminatorActiveCount{6};
+    bool playerEliminated{false};
     std::string_view photoGradeName{};
 };
 
