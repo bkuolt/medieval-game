@@ -61,6 +61,8 @@ private:
 
     uint32_t writeCursor_{0};
     uint32_t activeQuads_{0};
+    std::vector<SkidVertex> pendingVerts_{};
+    std::vector<uint32_t> pendingOffsets_{};
     std::array<bool, kMaxTrails> prevValid_{};
     std::array<glm::vec3, kMaxTrails> prevPos_{};
     std::array<glm::vec3, kMaxTrails> prevRight_{};

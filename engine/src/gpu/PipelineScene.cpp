@@ -527,8 +527,24 @@ void PipelineManager::PrepareScene(scene::Scene& scene) {
         }
     }
 
-    for (const auto& job : pendingMipGens) {
-        GenerateTextureMipsGpu(job.texture, job.mipLevels, job.isSrgb, job.isNormal);
+    if (!pendingMipGens.empty()) {
+        std::vector<std::tuple<rhi::TextureHandle, uint32_t, bool, bool>> mipBatch;
+        mipBatch.reserve(pendingMipGens.size());
+        for (const auto& job : pendingMipGens) {
+            mipBatch.emplace_back(job.texture, job.mipLevels, job.isSrgb, job.isNormal);
+        }
+        GenerateTextureMipsGpuBatch(mipBatch);
+    }
+
+    // Perf-9: release CPU-side decoded pixels once uploaded to GPU VRAM
+    for (size_t i{0}; i < scene.cpuImages.size(); ++i) {
+        if (i < scene.gpuTextures.size() && scene.gpuTextures[i].view != nullptr) {
+            std::vector<uint8_t>{}.swap(scene.cpuImages[i].rgba);
+            for (auto& m : scene.cpuImages[i].mipLevels) {
+                std::vector<uint8_t>{}.swap(m.data);
+            }
+            scene.cpuImages[i].mipLevels.clear();
+        }
     }
 
     // 2. Stage Multi-LOD indices, wireframe edges, and morph deltas across unique primitives

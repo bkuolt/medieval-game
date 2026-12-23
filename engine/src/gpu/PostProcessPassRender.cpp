@@ -331,8 +331,14 @@ void PostProcessPass::PrepareAutoExposurePass(rhi::CommandEncoder& encoder, rhi:
         }
     }
 
+    const uint32_t interval{std::max(1u, autoExposureIntervalFrames_)};
+    if ((autoExpFrameCounter_++ % interval) != 0u && autoExpBindGroup_) {
+        return;
+    }
     const AutoExposureUniformData aeData{
-        .params = glm::vec4{std::clamp(deltaTime, 0.001f, 0.25f), 2.5f, autoExposureMin_, autoExposureMax_},
+        .params =
+            glm::vec4{std::clamp(deltaTime * static_cast<float>(interval), 0.001f, 0.25f), 2.5f, autoExposureMin_,
+                      autoExposureMax_},
         .keyParams = glm::vec4{autoExposureKey_, enableAutoExposure_ ? 1.0f : 0.0f, exposure_, 0.0f},
     };
     device_->WriteBufferValue(autoExpUniformBuffer_.Get(), aeData, 0);

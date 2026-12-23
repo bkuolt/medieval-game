@@ -107,6 +107,8 @@ private:
         uint32_t instanceStart{0};
         uint32_t instanceCount{1};
         uint8_t lodLevel{1};
+        core::AABB worldBox{};
+        float boundingRadius{0.0f};
     };
 
     core::Result<void> CreatePipeline(bool validateScope);

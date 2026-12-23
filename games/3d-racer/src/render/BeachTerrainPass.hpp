@@ -11,9 +11,11 @@
 #include "rhi/CommandList.hpp"
 #include "rhi/Device.hpp"
 #include "sim/TrackSpline.hpp"
+#include <array>
 #include <cstdint>
 #include <glm/glm.hpp>
 #include <string_view>
+#include <vector>
 
 namespace racer::render {
 
@@ -62,7 +64,19 @@ private:
     bgl::gpu::BindGroupHandle group1Bg_{};
     bgl::gpu::BufferHandle vb_{};
     bgl::gpu::BufferHandle ib_{};
+    struct TerrainChunk {
+        bgl::core::AABB bounds{};
+        uint32_t lod0FirstIndex{0};
+        uint32_t lod0IndexCount{0};
+        uint32_t lod1FirstIndex{0};
+        uint32_t lod1IndexCount{0};
+        bool wasLod0{false};
+    };
+
+    static constexpr int kChunkCountPerSide{8};
+    std::vector<TerrainChunk> chunks_{};
     uint32_t indexCount_{0};
+    float lod0DistM_{320.0f};
     float oceanLevelY_{0.0f};
     float biomeId_{0.0f};
 };

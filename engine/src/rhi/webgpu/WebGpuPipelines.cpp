@@ -207,17 +207,8 @@ core::Result<BindGroupHandle> WebGpuBackend::CreateBindGroup(const BindGroupDesc
     bgDesc.entryCount = entries.size();
     bgDesc.entries = entries.empty() ? nullptr : entries.data();
 
-    if (enableValidation_) {
-        wgpuDevicePushErrorScope(device_.Get(), WGPUErrorFilter_Validation);
-    }
+    // Perf-1: async uncaptured error callback catches bind-group validation errors without a blocking GPU poll stall!
     WgpuBindGroup bg{wgpuDeviceCreateBindGroup(device_.Get(), &bgDesc)};
-    if (enableValidation_) {
-        const ScopedErrorResult scopeRes{PopValidationScopeBlocking(instance_.Get(), device_.Get())};
-        if (!scopeRes.ok) {
-            return std::unexpected(
-                std::format("WebGPU CreateBindGroup validation error for '{}': {}", desc.label, scopeRes.message));
-        }
-    }
     if (!bg) {
         return std::unexpected(std::format("WebGPU CreateBindGroup failed for '{}'", desc.label));
     }

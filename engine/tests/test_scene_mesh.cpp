@@ -204,4 +204,52 @@ TEST(SceneMeshTest, SceneHierarchyUpdateInstancingAndLookupWorkCleanly) {
     EXPECT_LE(scene.sceneAABB.minBound.x, 5.1f);
 }
 
+TEST(SceneMeshTest, FindByNameAttachChildAndDetachNode) {
+    Scene scene;
+    auto root = std::make_shared<SceneNode>();
+    root->name = "Root";
+    auto child = std::make_shared<SceneNode>();
+    child->name = "ChildSocket";
+    auto prop = std::make_shared<SceneNode>();
+    prop->name = "AttachedProp";
+
+    scene.rootNodes = {root, prop};
+    scene.allNodes = {root, child, prop};
+    SceneNode::AttachChild(root, child, &scene);
+    SceneNode::AttachChild(child, prop, &scene);
+
+    EXPECT_EQ(scene.rootNodes.size(), 1u);
+    EXPECT_EQ(SceneNode::FindByName(root, "AttachedProp"), prop);
+    EXPECT_EQ(SceneNode::FindByName(root, "Missing"), nullptr);
+
+    EXPECT_TRUE(scene.DetachNode(prop));
+    EXPECT_EQ(SceneNode::FindByName(root, "AttachedProp"), nullptr);
+    EXPECT_FALSE(scene.DetachNode(prop));
+}
+
+TEST(SceneMeshTest, SceneSplitsStaticAndDynamicTransformVersions) {
+    Scene scene;
+    auto staticNode = std::make_shared<SceneNode>();
+    staticNode->name = "StaticRock";
+    staticNode->isDynamic = false;
+    auto dynNode = std::make_shared<SceneNode>();
+    dynNode->name = "DynamicWheel";
+    dynNode->isDynamic = true;
+    scene.rootNodes = {staticNode, dynNode};
+    scene.allNodes = {staticNode, dynNode};
+    scene.Update();
+    const uint64_t sVer0 = scene.staticTransformVersion_;
+    const uint64_t dVer0 = scene.dynamicTransformVersion_;
+
+    dynNode->SetTranslation(glm::vec3{1.0f, 0.0f, 0.0f}, &scene);
+    scene.UpdateDirty();
+    EXPECT_EQ(scene.staticTransformVersion_, sVer0);
+    EXPECT_GT(scene.dynamicTransformVersion_, dVer0);
+
+    staticNode->SetTranslation(glm::vec3{0.0f, 2.0f, 0.0f}, &scene);
+    scene.UpdateDirty();
+    EXPECT_GT(scene.staticTransformVersion_, sVer0);
+    EXPECT_GT(scene.dynamicTransformVersion_, dVer0 + 1u);
+}
+
 } // namespace

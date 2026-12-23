@@ -286,6 +286,40 @@ struct InstanceSlice {
 };
 
 /**
+ * @brief O(1) allocation-free per-frame node instance slice cache replacing `std::unordered_map` in hot draw loops.
+ */
+struct FlatNodeInstanceCache {
+    std::vector<InstanceSlice> slices{};
+    std::vector<uint32_t> stamps{};
+    uint32_t frameToken{1u};
+
+    void BeginFrame(size_t maxNodes) {
+        if (slices.size() < maxNodes) {
+            slices.resize(maxNodes);
+            stamps.resize(maxNodes, 0u);
+        }
+        if (++frameToken == 0u) {
+            std::fill(stamps.begin(), stamps.end(), 0u);
+            frameToken = 1u;
+        }
+    }
+
+    [[nodiscard]] const InstanceSlice* Find(int32_t nodeIdx) const noexcept {
+        if (nodeIdx < 0 || static_cast<size_t>(nodeIdx) >= stamps.size()) {
+            return nullptr;
+        }
+        return (stamps[static_cast<size_t>(nodeIdx)] == frameToken) ? &slices[static_cast<size_t>(nodeIdx)] : nullptr;
+    }
+
+    void Insert(int32_t nodeIdx, InstanceSlice slice) noexcept {
+        if (nodeIdx >= 0 && static_cast<size_t>(nodeIdx) < stamps.size()) {
+            slices[static_cast<size_t>(nodeIdx)] = slice;
+            stamps[static_cast<size_t>(nodeIdx)] = frameToken;
+        }
+    }
+};
+
+/**
  * @brief Appends a node's hardware-instanced transforms to `outTransforms` (caching per-node slice offsets when
  *        `nodeCache` is provided) and returns `{instanceStart, instanceCount}` for vertex-stream indexing.
  */

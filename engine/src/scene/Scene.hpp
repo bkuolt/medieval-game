@@ -339,6 +339,11 @@ public:
     void UpdateLocalTransform() noexcept;
     void ApplyMorphWeights();
     void UpdateTransforms(const glm::mat4& parentTransform = glm::mat4{1.0f});
+    [[nodiscard]] glm::vec3 WorldPosition() const noexcept { return glm::vec3{worldTransform[3]}; }
+    [[nodiscard]] static std::shared_ptr<SceneNode> FindByName(const std::shared_ptr<SceneNode>& root,
+                                                               std::string_view targetName) noexcept;
+    static void AttachChild(const std::shared_ptr<SceneNode>& parent, const std::shared_ptr<SceneNode>& child,
+                            Scene* ownerScene = nullptr);
     void MarkDirty(uint8_t flags, Scene* ownerScene = nullptr) noexcept;
     void SetTranslation(const glm::vec3& t, Scene* ownerScene = nullptr) noexcept {
         translation = t;
@@ -377,6 +382,8 @@ struct Scene {
     float animationTime{0.0f};
     bool animationPlaying{true};
     uint64_t transformVersion_{0};
+    uint64_t staticTransformVersion_{0};
+    uint64_t dynamicTransformVersion_{0};
     core::AABB sceneAABB{};
 
     ~Scene();
@@ -388,6 +395,7 @@ struct Scene {
     void SetAnimation(int index) noexcept;
     size_t AddAnimator(int initialAnim = -1, bool loop = true);
     void CrossfadeAnimator(size_t animatorIdx, int targetAnimIndex, float durationSec);
+    bool DetachNode(const std::shared_ptr<SceneNode>& node);
 };
 
 } // namespace bgl::scene

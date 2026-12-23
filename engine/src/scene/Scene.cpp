@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <unordered_set>
 #include <utility>
 
@@ -125,6 +126,58 @@ void SceneNode::UpdateLocalTransform() noexcept {
     const glm::mat4 rMat{glm::mat4_cast(rotation)};
     const glm::mat4 sMat{glm::scale(glm::mat4(1.0f), scale)};
     localTransform = tMat * rMat * sMat;
+}
+
+std::shared_ptr<SceneNode> SceneNode::FindByName(const std::shared_ptr<SceneNode>& root,
+                                                 std::string_view targetName) noexcept {
+    if (!root) {
+        return nullptr;
+    }
+    if (root->name == targetName) {
+        return root;
+    }
+    for (const auto& child : root->children) {
+        if (auto hit{FindByName(child, targetName)}) {
+            return hit;
+        }
+    }
+    return nullptr;
+}
+
+void SceneNode::AttachChild(const std::shared_ptr<SceneNode>& parent, const std::shared_ptr<SceneNode>& child,
+                            Scene* ownerScene) {
+    if (!parent || !child || parent == child) {
+        return;
+    }
+    if (ownerScene) {
+        ownerScene->DetachNode(child);
+    } else if (auto oldParent{child->parent.lock()}) {
+        std::erase(oldParent->children, child);
+    }
+    if (std::find(parent->children.begin(), parent->children.end(), child) == parent->children.end()) {
+        parent->children.push_back(child);
+    }
+    child->parent = parent;
+    child->hierarchyDepth = static_cast<uint16_t>(std::min<size_t>(static_cast<size_t>(parent->hierarchyDepth) + 1u,
+                                                                   std::numeric_limits<uint16_t>::max()));
+    child->MarkDirty(static_cast<uint8_t>(NodeDirtyFlags::All), ownerScene);
+}
+
+bool Scene::DetachNode(const std::shared_ptr<SceneNode>& node) {
+    if (!node) {
+        return false;
+    }
+    bool removed{false};
+    if (auto p{node->parent.lock()}) {
+        const auto erased{std::erase(p->children, node)};
+        removed = (erased > 0);
+        node->parent.reset();
+    }
+    const auto rootErased{std::erase(rootNodes, node)};
+    if (rootErased > 0) {
+        removed = true;
+    }
+    return removed;
 }
 
 void SceneNode::ApplyMorphWeights() {
@@ -299,11 +352,20 @@ void Scene::Update() {
         }
     }
     ++transformVersion_;
+    ++staticTransformVersion_;
+    ++dynamicTransformVersion_;
 }
 
 void Scene::UpdateDirty() {
     if (dirtyNodesScratch_.empty()) {
         return;
+    }
+    bool anyStaticNode{false};
+    for (SceneNode* node : dirtyNodesScratch_) {
+        if (node && !node->isDynamic) {
+            anyStaticNode = true;
+            break;
+        }
     }
     std::sort(dirtyNodesScratch_.begin(), dirtyNodesScratch_.end(), [](const SceneNode* a, const SceneNode* b) {
         return a->hierarchyDepth < b->hierarchyDepth;
@@ -354,6 +416,10 @@ void Scene::UpdateDirty() {
         }
     }
     ++transformVersion_;
+    ++dynamicTransformVersion_;
+    if (anyStaticNode) {
+        ++staticTransformVersion_;
+    }
 }
 
 void Scene::UpdateAnimation(float deltaTime) {

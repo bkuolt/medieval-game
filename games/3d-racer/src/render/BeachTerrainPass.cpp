@@ -159,6 +159,7 @@ bgl::core::Result<void> BeachTerrainPass::RebuildGeometry(const sim::TrackSpline
                                                           std::string_view biome) {
     vb_.Reset();
     ib_.Reset();
+    chunks_.clear();
     indexCount_ = 0;
     oceanLevelY_ = oceanLevelY;
     biomeId_ = static_cast<float>(BiomeNameToId(biome));
@@ -166,8 +167,9 @@ bgl::core::Result<void> BeachTerrainPass::RebuildGeometry(const sim::TrackSpline
         return {};
     }
 
-    // High-resolution non-linearly warped 448x448 grid (~1.8 m cell size around corridor)
+    // High-resolution non-linearly warped 448x448 grid split into 8x8 chunks (56x56 cells/chunk) with LOD0 + LOD1
     constexpr int kGridN{448};
+    constexpr int kChunkCells{kGridN / kChunkCountPerSide}; // 56 (even -> LOD1 = 28x28)
     constexpr float kCenterX{165.0f};
     constexpr float kCenterZ{-165.0f};
     constexpr float kInnerHalf{460.0f};
@@ -233,19 +235,90 @@ bgl::core::Result<void> BeachTerrainPass::RebuildGeometry(const sim::TrackSpline
     }
 
     std::vector<uint32_t> indices{};
-    indices.reserve(static_cast<size_t>(kGridN) * static_cast<size_t>(kGridN) * 6u);
-    for (int iz{0}; iz < kGridN; ++iz) {
-        for (int ix{0}; ix < kGridN; ++ix) {
-            const uint32_t i00{static_cast<uint32_t>(static_cast<size_t>(iz) * stride + static_cast<size_t>(ix))};
-            const uint32_t i10{i00 + 1u};
-            const uint32_t i01{i00 + static_cast<uint32_t>(stride)};
-            const uint32_t i11{i01 + 1u};
-            indices.push_back(i00);
-            indices.push_back(i01);
-            indices.push_back(i10);
-            indices.push_back(i10);
-            indices.push_back(i01);
-            indices.push_back(i11);
+    indices.reserve(static_cast<size_t>(kGridN) * static_cast<size_t>(kGridN) * 8u);
+    chunks_.reserve(static_cast<size_t>(kChunkCountPerSide * kChunkCountPerSide));
+
+    auto gridIdx = [stride](int ix, int iz) -> uint32_t {
+        return static_cast<uint32_t>(static_cast<size_t>(iz) * stride + static_cast<size_t>(ix));
+    };
+
+    for (int cz{0}; cz < kChunkCountPerSide; ++cz) {
+        const int z0{cz * kChunkCells};
+        const int z1{z0 + kChunkCells};
+        for (int cx{0}; cx < kChunkCountPerSide; ++cx) {
+            const int x0{cx * kChunkCells};
+            const int x1{x0 + kChunkCells};
+
+            TerrainChunk chunk{};
+            for (int iz{z0}; iz <= z1; ++iz) {
+                for (int ix{x0}; ix <= x1; ++ix) {
+                    chunk.bounds.Expand(verts[gridIdx(ix, iz)].position);
+                }
+            }
+            chunk.bounds.minBound.y -= 1.5f;
+
+            // LOD0: full 56x56 quads
+            chunk.lod0FirstIndex = static_cast<uint32_t>(indices.size());
+            for (int iz{z0}; iz < z1; ++iz) {
+                for (int ix{x0}; ix < x1; ++ix) {
+                    const uint32_t i00{gridIdx(ix, iz)};
+                    const uint32_t i10{i00 + 1u};
+                    const uint32_t i01{i00 + static_cast<uint32_t>(stride)};
+                    const uint32_t i11{i01 + 1u};
+                    indices.push_back(i00);
+                    indices.push_back(i01);
+                    indices.push_back(i10);
+                    indices.push_back(i10);
+                    indices.push_back(i01);
+                    indices.push_back(i11);
+                }
+            }
+            chunk.lod0IndexCount = static_cast<uint32_t>(indices.size()) - chunk.lod0FirstIndex;
+
+            // LOD1: 28x28 quads + watertight perimeter skirts dropping -1.5 m to hide LOD0/LOD1 seam cracks
+            chunk.lod1FirstIndex = static_cast<uint32_t>(indices.size());
+            for (int iz{z0}; iz < z1; iz += 2) {
+                for (int ix{x0}; ix < x1; ix += 2) {
+                    const uint32_t i00{gridIdx(ix, iz)};
+                    const uint32_t i10{gridIdx(ix + 2, iz)};
+                    const uint32_t i01{gridIdx(ix, iz + 2)};
+                    const uint32_t i11{gridIdx(ix + 2, iz + 2)};
+                    indices.push_back(i00);
+                    indices.push_back(i01);
+                    indices.push_back(i10);
+                    indices.push_back(i10);
+                    indices.push_back(i01);
+                    indices.push_back(i11);
+                }
+            }
+            auto addEdgeSkirt = [&](int ax, int az, int bx, int bz) {
+                const uint32_t topA{gridIdx(ax, az)};
+                const uint32_t topB{gridIdx(bx, bz)};
+                TerrainVertex botVA{verts[topA]};
+                TerrainVertex botVB{verts[topB]};
+                botVA.position.y -= 1.5f;
+                botVB.position.y -= 1.5f;
+                const uint32_t botA{static_cast<uint32_t>(verts.size())};
+                verts.push_back(botVA);
+                const uint32_t botB{static_cast<uint32_t>(verts.size())};
+                verts.push_back(botVB);
+                indices.push_back(topA);
+                indices.push_back(botA);
+                indices.push_back(topB);
+                indices.push_back(topB);
+                indices.push_back(botA);
+                indices.push_back(botB);
+            };
+            for (int ix{x0}; ix < x1; ix += 2) {
+                addEdgeSkirt(ix, z0, ix + 2, z0);
+                addEdgeSkirt(ix + 2, z1, ix, z1);
+            }
+            for (int iz{z0}; iz < z1; iz += 2) {
+                addEdgeSkirt(x0, iz + 2, x0, iz);
+                addEdgeSkirt(x1, iz, x1, iz + 2);
+            }
+            chunk.lod1IndexCount = static_cast<uint32_t>(indices.size()) - chunk.lod1FirstIndex;
+            chunks_.push_back(chunk);
         }
     }
 
@@ -289,10 +362,27 @@ void BeachTerrainPass::Render(bgl::rhi::RenderPassEncoder& hdrPass, const bgl::g
     hdrPass.SetBindGroup(1, group1Bg_.Get());
     hdrPass.SetVertexBuffer(0, vb_.Get());
     hdrPass.SetIndexBuffer(ib_.Get(), bgl::rhi::IndexFormat::Uint32);
-    hdrPass.DrawIndexed(indexCount_);
+
+    // Perf-8: per-chunk frustum culling + LOD0/LOD1 with 25 m hysteresis
+    const bgl::core::Frustum frustum{bgl::core::Frustum::FromViewProjection(frameView.viewProj)};
+    for (auto& chunk : chunks_) {
+        if (!frustum.IntersectsAABB(chunk.bounds)) {
+            continue;
+        }
+        const float dist{glm::distance(frameView.cameraPos, chunk.bounds.Center())};
+        const float radius{glm::length(chunk.bounds.Extents())};
+        const float threshold{chunk.wasLod0 ? (lod0DistM_ + 25.0f) : lod0DistM_};
+        chunk.wasLod0 = ((dist - radius) < threshold);
+        if (chunk.wasLod0) {
+            hdrPass.DrawIndexed(chunk.lod0IndexCount, 1u, chunk.lod0FirstIndex, 0, 0);
+        } else {
+            hdrPass.DrawIndexed(chunk.lod1IndexCount, 1u, chunk.lod1FirstIndex, 0, 0);
+        }
+    }
 }
 
 void BeachTerrainPass::Shutdown() noexcept {
+    chunks_.clear();
     ib_.Reset();
     vb_.Reset();
     indexCount_ = 0;

@@ -678,7 +678,8 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
         let normTex = textureSampleGrad(normalTexture, defaultSampler, uvNorm, duvNorm1, duvNorm2).xyz * 2.0 - 1.0;
         let scaledNorm = safeNormalize(vec3<f32>(normTex.xy * matUbo.normalScale, normTex.z), vec3<f32>(0.0, 0.0, 1.0));
         N = safeNormalize(tbn * scaledNorm, geomN);
-    } else if ((flags & 1024u) != 0u && ((flags & 1u) != 0u || (flags & 16u) != 0u)) {
+    } else if ((flags & 1024u) != 0u && ((flags & 1u) != 0u || (flags & 16u) != 0u) && lodLevel == 0u &&
+               length(sceneLighting.cameraPos.xyz - in.worldPos) < 26.0) {
         let texDims = vec2<f32>(textureDimensions(baseColorTexture, 0));
         let texelStep = 1.0 / clamp(texDims, vec2<f32>(64.0), vec2<f32>(2048.0));
         let lumaWeights = vec3<f32>(0.299, 0.587, 0.114);
@@ -1044,7 +1045,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     let hazeBase = select(sceneLighting.horizonFogColor.rgb, vec3<f32>(0.48, 0.54, 0.62), weatherMode == 1.0);
     finalColor = mix(finalColor, hazeBase * max(diurnalAmbientScale, vec3<f32>(0.35)), horizonFog);
 
-    if (weatherMode == 1.0 && weatherIntensity > 0.001) {
+    if (weatherMode == 1.0 && weatherIntensity > 0.001 && horizonDist < 34.0) {
         finalColor = finalColor + calculateRainStreaks(in.worldPos, camPosW, weatherTime, windStrength, weatherIntensity);
     } else if (weatherMode == 2.0 && weatherIntensity > 0.001) {
         finalColor = finalColor + calculateSnowFlakes(in.worldPos, camPosW, weatherTime, windStrength, weatherIntensity);

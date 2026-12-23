@@ -179,8 +179,8 @@ void SkidmarkPass::EmitWheelTrail(int wheelIdx, const glm::vec3& contactPos, con
         {contactPos - rightDir * kHalfWidth, {0.0f, 1.0f}, alpha},
         {contactPos + rightDir * kHalfWidth, {1.0f, 1.0f}, alpha},
     }};
-    const uint64_t byteOffset{static_cast<uint64_t>(writeCursor_) * 4u * sizeof(SkidVertex)};
-    device_->WriteBuffer(vb_.Get(), std::span<const SkidVertex>{quad}, byteOffset);
+    pendingOffsets_.push_back(writeCursor_);
+    pendingVerts_.insert(pendingVerts_.end(), quad.begin(), quad.end());
 
     writeCursor_ = (writeCursor_ + 1u) % kMaxQuads;
     activeQuads_ = std::min(kMaxQuads, activeQuads_ + 1u);
@@ -191,6 +191,8 @@ void SkidmarkPass::EmitWheelTrail(int wheelIdx, const glm::vec3& contactPos, con
 void SkidmarkPass::Clear() noexcept {
     writeCursor_ = 0;
     activeQuads_ = 0;
+    pendingVerts_.clear();
+    pendingOffsets_.clear();
     prevValid_.fill(false);
     prevPos_.fill(glm::vec3{0.0f});
     prevRight_.fill(glm::vec3{1.0f, 0.0f, 0.0f});
@@ -199,6 +201,23 @@ void SkidmarkPass::Clear() noexcept {
 void SkidmarkPass::Render(bgl::rhi::RenderPassEncoder& transparentPass, const bgl::gpu::FrameView& frameView) {
     if (!pipeline_ || !bindGroup_ || !vb_ || !ib_ || activeQuads_ == 0u) {
         return;
+    }
+    // Perf-8: flush queued skidmark quads in coalesced spans before drawing (1 write per contiguous span)
+    if (!pendingOffsets_.empty()) {
+        size_t i{0};
+        while (i < pendingOffsets_.size()) {
+            size_t runEnd{i + 1u};
+            while (runEnd < pendingOffsets_.size() && pendingOffsets_[runEnd] == pendingOffsets_[runEnd - 1u] + 1u) {
+                ++runEnd;
+            }
+            const uint64_t byteOffset{static_cast<uint64_t>(pendingOffsets_[i]) * 4u * sizeof(SkidVertex)};
+            device_->WriteBuffer(vb_.Get(),
+                                 std::span<const SkidVertex>{pendingVerts_.data() + i * 4u, (runEnd - i) * 4u},
+                                 byteOffset);
+            i = runEnd;
+        }
+        pendingOffsets_.clear();
+        pendingVerts_.clear();
     }
     const SkidUniforms ubo{.viewProj = frameView.viewProj};
     device_->WriteBufferValue(uniformBuffer_.Get(), ubo);

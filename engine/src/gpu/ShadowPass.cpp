@@ -328,17 +328,15 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
         }
         // Keep constant shadow LOD1 inside focus frustum so trees/roofs never pop/flicker on camera pan
         constexpr uint8_t shadowLod{1u};
-        if (cullRadius > 1.0f) {
-            const core::AABB wb{
-                knownWorldBox
-                    ? *knownWorldBox
-                    : (!node.instanceTransforms.empty() ? node.worldAABB : prim.boundingBox.Transformed(worldMat))};
-            if (wb.IsValid()) {
-                const float rad{glm::length(wb.Extents())};
-                const float distFocus{glm::distance(focusCenter_, wb.Center())};
-                if (distFocus > cullRadius + rad + 10.0f) {
-                    return;
-                }
+        const core::AABB wb{
+            knownWorldBox
+                ? *knownWorldBox
+                : (!node.instanceTransforms.empty() ? node.worldAABB : prim.boundingBox.Transformed(worldMat))};
+        const float rad{wb.IsValid() ? glm::length(wb.Extents()) : 10.0f};
+        if (cullRadius > 1.0f && wb.IsValid()) {
+            const float distFocus{glm::distance(focusCenter_, wb.Center())};
+            if (distFocus > cullRadius + rad + 10.0f) {
+                return;
             }
         }
         if (!node.instanceTransforms.empty() && !hasInstanced) {
@@ -365,6 +363,8 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
             .instanceStart = slice.start,
             .instanceCount = slice.count,
             .lodLevel = shadowLod,
+            .worldBox = wb,
+            .boundingRadius = rad,
         });
     };
 
@@ -448,7 +448,7 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
     }
 
     const rhi::BufferHandle instBuf{instanceBuffer_.GetBuffer()};
-    auto encodeShadowDraws = [&](uint32_t cascadeByteOffset) {
+    auto encodeShadowDraws = [&](uint32_t cascadeByteOffset, int cascadeIdx, const core::Frustum* cascadeFrustum) {
         if (drawItemsScratch_.empty() || !perDrawBg || !instBuf) {
             return;
         }
@@ -461,8 +461,18 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
         uint32_t boundInstStart{std::numeric_limits<uint32_t>::max()};
         uint32_t boundInstCount{0};
 
+        // Perf-3: per-cascade frustum, size & LOD culling (cuts cascade 1/2 shadow triangles drastically)
+        const float minRadius{(cascadeIdx == 2) ? 1.8f : ((cascadeIdx == 1) ? 0.35f : 0.0f)};
         for (size_t i{0}; i < drawItemsScratch_.size(); ++i) {
             const auto& draw{drawItemsScratch_[i]};
+            if (cascadeIdx >= 0 && draw.worldBox.IsValid()) {
+                if (draw.boundingRadius < minRadius) {
+                    continue;
+                }
+                if (cascadeFrustum && !cascadeFrustum->IntersectsAABB(draw.worldBox)) {
+                    continue;
+                }
+            }
             const uint32_t dynOff{cascadeByteOffset + draw.dynamicOffset};
             pass.SetBindGroup(0, perDrawBg, std::span<const uint32_t, 1>{&dynOff, 1});
             const scene::MeshPrimitive* prim{draw.prim};
@@ -486,7 +496,8 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
             }
 
             if (prim->gpuIndexBuffer && !prim->indices.empty()) {
-                const auto slice{prim->GetLodSlice(draw.lodLevel)};
+                const uint8_t effLod{(cascadeIdx == 2) ? static_cast<uint8_t>(2u) : draw.lodLevel};
+                const auto slice{prim->GetLodSlice(effLod)};
                 if (prim->gpuIndexBuffer.Get() != boundIb) {
                     pass.SetIndexBuffer(prim->gpuIndexBuffer.Get(), prim->indexFormat, 0, prim->gpuIndexBufferSize);
                     boundIb = prim->gpuIndexBuffer.Get();
@@ -505,17 +516,19 @@ void ShadowPass::Render(rhi::CommandEncoder& encoder, scene::Scene& scene, const
             {0.0f, 1024.0f},
         }};
         for (size_t c{0}; c < 3u; ++c) {
+            const core::Frustum cFrustum{core::Frustum::FromViewProjection(cascadeViewProj_[c])};
             pass.SetViewport(kQuadOrigins[c][0], kQuadOrigins[c][1], 1024.0f, 1024.0f, 0.0f, 1.0f);
             pass.SetScissorRect(static_cast<uint32_t>(kQuadOrigins[c][0]), static_cast<uint32_t>(kQuadOrigins[c][1]),
                                 1024u, 1024u);
-            encodeShadowDraws(static_cast<uint32_t>(c * nDraws * sizeof(PerDrawUniforms)));
+            encodeShadowDraws(static_cast<uint32_t>(c * nDraws * sizeof(PerDrawUniforms)), static_cast<int>(c),
+                              &cFrustum);
             if (extraCasters) {
                 extraCasters(pass, cascadeViewProj_[c]);
             }
         }
         lightViewProj_ = cascadeViewProj_[0];
     } else {
-        encodeShadowDraws(0u);
+        encodeShadowDraws(0u, -1, nullptr);
         if (extraCasters) {
             extraCasters(pass, lightViewProj_);
         }

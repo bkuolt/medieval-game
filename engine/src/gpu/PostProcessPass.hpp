@@ -305,6 +305,8 @@ private:
     bool suppressSsr_{false};
 
     float exposure_{1.0f};
+    uint32_t autoExposureIntervalFrames_{3u};
+    uint32_t autoExpFrameCounter_{0u};
     bool enableAutoExposure_{false};
     ToneMapOperator toneMapOp_{ToneMapOperator::KhronosPbrNeutral};
     ColorGradingPreset colorGradingPreset_{ColorGradingPreset::Neutral};

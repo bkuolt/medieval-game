@@ -722,6 +722,7 @@ private:
     core::Result<void> CreateMainRenderPipelines(bool validateScope);
     core::Result<void> CreateMipGenPipelines(bool validateScope);
     void GenerateTextureMipsGpu(rhi::TextureHandle texture, uint32_t mipLevels, bool isSrgb, bool isNormalMap);
+    void GenerateTextureMipsGpuBatch(std::span<const std::tuple<rhi::TextureHandle, uint32_t, bool, bool>> jobs);
     void DispatchBrdfLutCompute();
     void BuildEnvironmentFromHdrFaces(const std::array<std::vector<float>, 6>& hdrFaces, uint32_t faceSize);
     void RebuildSceneGlobalsBindGroup();

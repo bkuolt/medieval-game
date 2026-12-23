@@ -24,20 +24,18 @@ using namespace detail;
 
 namespace {
 
-void EncodeGpuMipChain(rhi::Device* device, rhi::BindGroupLayoutHandle mipGenBgl, rhi::TextureHandle texture,
-                       uint32_t mipLevels, rhi::Format fmt, rhi::RenderPipelineHandle pipeline,
-                       std::string_view passLabel) {
+struct MipTransientPool {
+    std::vector<rhi::UniqueTextureView> views;
+    std::vector<rhi::UniqueBindGroup> bindGroups;
+};
+
+void RecordTextureMipsGpu(rhi::CommandEncoder& batchEnc, rhi::Device* device, rhi::BindGroupLayoutHandle mipGenBgl,
+                          rhi::TextureHandle texture, uint32_t mipLevels, rhi::Format fmt,
+                          rhi::RenderPipelineHandle pipeline, MipTransientPool& pool, std::string_view passLabel) {
     if (!device || !device->IsValid() || !mipGenBgl || !pipeline || !texture || mipLevels <= 1) {
         return;
     }
 
-    std::vector<rhi::UniqueTextureView> transientViews;
-    std::vector<rhi::UniqueBindGroup> transientBgs;
-    transientViews.reserve((mipLevels - 1u) * 2u);
-    transientBgs.reserve(mipLevels - 1u);
-
-    rhi::CommandEncoder batchEnc{passLabel};
-    // Record all per-mip downsample passes into a single command encoder.
     for (uint32_t level{1}; level < mipLevels; ++level) {
         auto srcViewRes = device->CreateTextureView(texture, {
                                                                  .label = "MipGen_SrcView",
@@ -89,10 +87,23 @@ void EncodeGpuMipChain(rhi::Device* device, rhi::BindGroupLayoutHandle mipGenBgl
             pass.Draw(3, 1, 0, 0);
             pass.End();
         }
-        transientViews.push_back(std::move(*srcViewRes));
-        transientViews.push_back(std::move(*dstViewRes));
-        transientBgs.push_back(std::move(*srcBgRes));
+        pool.views.push_back(std::move(*srcViewRes));
+        pool.views.push_back(std::move(*dstViewRes));
+        pool.bindGroups.push_back(std::move(*srcBgRes));
     }
+}
+
+void EncodeGpuMipChain(rhi::Device* device, rhi::BindGroupLayoutHandle mipGenBgl, rhi::TextureHandle texture,
+                       uint32_t mipLevels, rhi::Format fmt, rhi::RenderPipelineHandle pipeline,
+                       std::string_view passLabel) {
+    if (!device || !device->IsValid() || !mipGenBgl || !pipeline || !texture || mipLevels <= 1) {
+        return;
+    }
+    MipTransientPool pool{};
+    pool.views.reserve((mipLevels - 1u) * 2u);
+    pool.bindGroups.reserve(mipLevels - 1u);
+    rhi::CommandEncoder batchEnc{passLabel};
+    RecordTextureMipsGpu(batchEnc, device, mipGenBgl, texture, mipLevels, fmt, pipeline, pool, passLabel);
     if (!batchEnc.Empty()) {
         device->Submit(batchEnc);
     }
@@ -243,6 +254,43 @@ core::Result<void> PipelineManager::CreateMipGenPipelines(bool validateScope) {
     mipGenNormalPipeline_ = std::move(nextNormal);
     mipGenHdrPipeline_ = std::move(nextHdr);
     return {};
+}
+
+void PipelineManager::GenerateTextureMipsGpuBatch(
+    std::span<const std::tuple<rhi::TextureHandle, uint32_t, bool, bool>> jobs) {
+    if (!device_ || !device_->IsValid() || !mipGenBgl_ || jobs.empty()) {
+        return;
+    }
+    size_t totalMips{0};
+    for (const auto& [tex, mips, isSrgb, isNorm] : jobs) {
+        (void)isSrgb;
+        (void)isNorm;
+        if (tex && mips > 1u) {
+            totalMips += static_cast<size_t>(mips - 1u);
+        }
+    }
+    if (totalMips == 0u) {
+        return;
+    }
+    MipTransientPool pool{};
+    pool.views.reserve(totalMips * 2u);
+    pool.bindGroups.reserve(totalMips);
+    rhi::CommandEncoder batchEnc{"PrepareSceneMipBatch"};
+    for (const auto& [tex, mips, isSrgb, isNorm] : jobs) {
+        if (!tex || mips <= 1u) {
+            continue;
+        }
+        const rhi::RenderPipelineHandle pipeline =
+            isNorm ? mipGenNormalPipeline_.Get() : (isSrgb ? mipGenSrgbPipeline_.Get() : mipGenUnormPipeline_.Get());
+        if (!pipeline) {
+            continue;
+        }
+        const rhi::Format fmt{isSrgb ? rhi::Format::RGBA8UnormSrgb : rhi::Format::RGBA8Unorm};
+        RecordTextureMipsGpu(batchEnc, device_, mipGenBgl_.Get(), tex, mips, fmt, pipeline, pool, "GpuMipGenBatch");
+    }
+    if (!batchEnc.Empty()) {
+        device_->Submit(batchEnc);
+    }
 }
 
 void PipelineManager::GenerateTextureMipsGpu(rhi::TextureHandle texture, uint32_t mipLevels, bool isSrgb,
