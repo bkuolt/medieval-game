@@ -239,6 +239,7 @@ add_library(bgl_core ${BGL_LIB_TYPE}
     src/core/MemoryTracker.cpp
     src/core/Sprite.cpp
     src/core/EventBus.cpp
+    src/core/FileWatcher.cpp
     src/core/Vfs.cpp
 )
 target_include_directories(bgl_core PUBLIC
@@ -383,6 +384,7 @@ add_library(bgl_gpu ${BGL_LIB_TYPE}
     src/gpu/AabbRenderer.cpp
     src/gpu/ShadowPass.cpp
     src/gpu/RenderGraph.cpp
+    src/gpu/GpuFrameProfiler.cpp
     src/gpu/GpuParticleSystem.cpp
     src/gpu/PostProcessPass.cpp
     src/gpu/PostProcessPassRender.cpp

@@ -201,7 +201,7 @@ fn fs_tonemap(in : VsOut) -> @location(0) vec4<f32> {
     }
 
     // 3. Hi-Z View-Space Screen-Space Reflections (SSR) on smooth upward / grazing surfaces
-    if (fxUbo.ssrParams.x > 0.5 && !isSky) {
+    if (fxUbo.ssrParams.x > 0.5 && !isSky && centerZ < 110.0) {
         let depthDims = vec2<i32>(textureDimensions(linearDepthTex));
         let pixCoord = clamp(vec2<i32>(uv * vec2<f32>(depthDims)), vec2<i32>(1), depthDims - vec2<i32>(2));
         let zL = textureLoad(linearDepthTex, pixCoord + vec2<i32>(-1, 0), 0).r;
@@ -231,7 +231,7 @@ fn fs_tonemap(in : VsOut) -> @location(0) vec4<f32> {
             let reflDir = select(vec3<f32>(0.0, 1.0, 0.0), rawRefl * inverseSqrt(reflLenSq), reflLenSq > 1e-10);
             let maxDist = clamp(fxUbo.ssrParams.z, 2.0, 48.0);
             let thickness = clamp(fxUbo.ssrParams.w, 0.05, 1.8);
-            let kSteps = 24;
+            let kSteps = select(20, 12, centerZ > 36.0);
             let stepLen = maxDist / f32(kSteps);
             var hitFound = false;
             var hitUv = vec2<f32>(0.0);

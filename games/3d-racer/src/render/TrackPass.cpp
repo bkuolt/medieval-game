@@ -223,6 +223,9 @@ bgl::core::Result<void> TrackPass::Initialize(bgl::rhi::Device* device, bgl::rhi
 bgl::core::Result<void> TrackPass::RebuildGeometry(const sim::TrackSpline& track,
                                                    const std::vector<sim::BoostPadDef>& boostPads) {
     chunks_.clear();
+    mergedVb_.Reset();
+    mergedIb_.Reset();
+    mergedShadowIb_.Reset();
     if (!device_ || !device_->IsValid() || !track.IsBuilt()) {
         return {};
     }
@@ -231,53 +234,87 @@ bgl::core::Result<void> TrackPass::RebuildGeometry(const sim::TrackSpline& track
     const auto cpuChunks{TrackMeshBuilder::Build(track, boostPads)};
     chunks_.reserve(cpuChunks.size());
 
+    std::vector<TrackVertex> allVerts{};
+    std::vector<uint32_t> allIndices{};
+    std::vector<uint32_t> allShadowIndices{};
+    size_t totalV{0};
+    size_t totalI{0};
+    size_t totalSI{0};
+    for (const auto& c : cpuChunks) {
+        totalV += c.vertices.size();
+        totalI += c.indices.size();
+        totalSI += c.shadowIndices.size();
+    }
+    allVerts.reserve(totalV);
+    allIndices.reserve(totalI);
+    allShadowIndices.reserve(totalSI);
+
     for (const auto& c : cpuChunks) {
         if (c.vertices.empty() || c.indices.empty()) {
             continue;
         }
-        auto vb{device_->CreateBuffer({
-            .label = "TrackChunkVB",
-            .size = c.vertices.size() * sizeof(TrackVertex),
-            .usage = bgl::rhi::BufferUsage::Vertex | bgl::rhi::BufferUsage::CopyDst,
-        })};
-        auto ib{device_->CreateBuffer({
-            .label = "TrackChunkIB",
-            .size = c.indices.size() * sizeof(uint32_t),
-            .usage = bgl::rhi::BufferUsage::Index | bgl::rhi::BufferUsage::CopyDst,
-        })};
-        if (!vb || !ib) {
-            return std::unexpected("Failed to allocate TrackChunk GPU buffers");
-        }
-        device_->WriteBuffer(vb->Get(), std::span<const TrackVertex>{c.vertices});
-        device_->WriteBuffer(ib->Get(), std::span<const uint32_t>{c.indices});
+        const uint32_t baseVertex{static_cast<uint32_t>(allVerts.size())};
+        const uint32_t firstIndex{static_cast<uint32_t>(allIndices.size())};
+        const uint32_t shadowFirstIndex{static_cast<uint32_t>(allShadowIndices.size())};
 
-        GpuChunk gc{};
-        gc.bounds = c.bounds;
-        gc.vb = std::move(*vb);
-        gc.ib = std::move(*ib);
-        gc.indexCount = static_cast<uint32_t>(c.indices.size());
-
-        if (!c.shadowIndices.empty()) {
-            auto sib{device_->CreateBuffer({
-                .label = "TrackChunkShadowIB",
-                .size = c.shadowIndices.size() * sizeof(uint32_t),
-                .usage = bgl::rhi::BufferUsage::Index | bgl::rhi::BufferUsage::CopyDst,
-            })};
-            if (sib) {
-                gc.shadowIb = std::move(*sib);
-                gc.shadowIndexCount = static_cast<uint32_t>(c.shadowIndices.size());
-                device_->WriteBuffer(gc.shadowIb.Get(), std::span<const uint32_t>{c.shadowIndices});
-            }
+        allVerts.insert(allVerts.end(), c.vertices.begin(), c.vertices.end());
+        for (const uint32_t idx : c.indices) {
+            allIndices.push_back(baseVertex + idx);
         }
-        chunks_.push_back(std::move(gc));
+        for (const uint32_t idx : c.shadowIndices) {
+            allShadowIndices.push_back(baseVertex + idx);
+        }
+
+        chunks_.push_back(ChunkRange{
+            .bounds = c.bounds,
+            .firstIndex = firstIndex,
+            .indexCount = static_cast<uint32_t>(c.indices.size()),
+            .shadowFirstIndex = shadowFirstIndex,
+            .shadowIndexCount = static_cast<uint32_t>(c.shadowIndices.size()),
+        });
     }
 
-    BGL_LOG_INFO("TrackPass built {} procedural chunks.", chunks_.size());
+    if (allVerts.empty() || allIndices.empty()) {
+        return {};
+    }
+
+    auto vb{device_->CreateBuffer({
+        .label = "TrackMergedVB",
+        .size = allVerts.size() * sizeof(TrackVertex),
+        .usage = bgl::rhi::BufferUsage::Vertex | bgl::rhi::BufferUsage::CopyDst,
+    })};
+    auto ib{device_->CreateBuffer({
+        .label = "TrackMergedIB",
+        .size = allIndices.size() * sizeof(uint32_t),
+        .usage = bgl::rhi::BufferUsage::Index | bgl::rhi::BufferUsage::CopyDst,
+    })};
+    if (!vb || !ib) {
+        return std::unexpected("Failed to allocate merged Track GPU buffers");
+    }
+    device_->WriteBuffer(vb->Get(), std::span<const TrackVertex>{allVerts});
+    device_->WriteBuffer(ib->Get(), std::span<const uint32_t>{allIndices});
+    mergedVb_ = std::move(*vb);
+    mergedIb_ = std::move(*ib);
+
+    if (!allShadowIndices.empty()) {
+        auto sib{device_->CreateBuffer({
+            .label = "TrackMergedShadowIB",
+            .size = allShadowIndices.size() * sizeof(uint32_t),
+            .usage = bgl::rhi::BufferUsage::Index | bgl::rhi::BufferUsage::CopyDst,
+        })};
+        if (sib) {
+            device_->WriteBuffer(sib->Get(), std::span<const uint32_t>{allShadowIndices});
+            mergedShadowIb_ = std::move(*sib);
+        }
+    }
+
+    BGL_LOG_INFO("TrackPass built {} merged chunks ({} verts, {} tris).", chunks_.size(), allVerts.size(),
+                 allIndices.size() / 3u);
     return {};
 }
 
 void TrackPass::RenderShadow(bgl::rhi::RenderPassEncoder& shadowPass, const glm::mat4& lightViewProj) {
-    if (!shadowPipeline_ || !shadowBgSlots_[0] || chunks_.empty()) {
+    if (!shadowPipeline_ || !shadowBgSlots_[0] || !mergedVb_ || !mergedShadowIb_ || chunks_.empty()) {
         return;
     }
     const uint32_t slot{shadowUboSlot_++ & 3u};
@@ -287,24 +324,24 @@ void TrackPass::RenderShadow(bgl::rhi::RenderPassEncoder& shadowPass, const glm:
     const bgl::core::Frustum frustum{bgl::core::Frustum::FromViewProjection(lightViewProj)};
     shadowPass.SetPipeline(shadowPipeline_.Get());
     shadowPass.SetBindGroup(0, shadowBgSlots_[slot].Get());
+    shadowPass.SetVertexBuffer(0, mergedVb_.Get());
+    shadowPass.SetIndexBuffer(mergedShadowIb_.Get(), bgl::rhi::IndexFormat::Uint32);
 
     for (const auto& c : chunks_) {
-        if (!c.vb || !c.shadowIb || c.shadowIndexCount == 0u) {
+        if (c.shadowIndexCount == 0u) {
             continue;
         }
         if (c.bounds.IsValid() && !frustum.IntersectsAABB(c.bounds)) {
             continue;
         }
-        shadowPass.SetVertexBuffer(0, c.vb.Get());
-        shadowPass.SetIndexBuffer(c.shadowIb.Get(), bgl::rhi::IndexFormat::Uint32);
-        shadowPass.DrawIndexed(c.shadowIndexCount);
+        shadowPass.DrawIndexed(c.shadowIndexCount, 1u, c.shadowFirstIndex, 0, 0u);
     }
 }
 
 void TrackPass::Render(bgl::rhi::RenderPassEncoder& hdrPass, const bgl::gpu::FrameView& frameView,
                        bgl::rhi::BindGroupHandle sceneGlobalsBg, const glm::mat4& lightViewProj, float timeSec,
                        bool isNight) {
-    if (!pipeline_ || !sceneGlobalsBg || !group1Bg_ || chunks_.empty()) {
+    if (!pipeline_ || !sceneGlobalsBg || !group1Bg_ || !mergedVb_ || !mergedIb_ || chunks_.empty()) {
         return;
     }
     const TrackUniforms ubo{
@@ -318,22 +355,25 @@ void TrackPass::Render(bgl::rhi::RenderPassEncoder& hdrPass, const bgl::gpu::Fra
     hdrPass.SetPipeline(pipeline_.Get());
     hdrPass.SetBindGroup(0, sceneGlobalsBg);
     hdrPass.SetBindGroup(1, group1Bg_.Get());
+    hdrPass.SetVertexBuffer(0, mergedVb_.Get());
+    hdrPass.SetIndexBuffer(mergedIb_.Get(), bgl::rhi::IndexFormat::Uint32);
 
     for (const auto& c : chunks_) {
-        if (!c.vb || !c.ib || c.indexCount == 0u) {
+        if (c.indexCount == 0u) {
             continue;
         }
         if (c.bounds.IsValid() && !frustum.IntersectsAABB(c.bounds)) {
             continue;
         }
-        hdrPass.SetVertexBuffer(0, c.vb.Get());
-        hdrPass.SetIndexBuffer(c.ib.Get(), bgl::rhi::IndexFormat::Uint32);
-        hdrPass.DrawIndexed(c.indexCount);
+        hdrPass.DrawIndexed(c.indexCount, 1u, c.firstIndex, 0, 0u);
     }
 }
 
 void TrackPass::Shutdown() noexcept {
     chunks_.clear();
+    mergedShadowIb_.Reset();
+    mergedIb_.Reset();
+    mergedVb_.Reset();
     for (auto& bg : shadowBgSlots_) {
         bg.Reset();
     }

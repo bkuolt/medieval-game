@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <glm/glm.hpp>
 #include <string_view>
+#include <vector>
 
 namespace racer::render {
 
@@ -65,8 +66,15 @@ private:
     bgl::gpu::BindGroupHandle bindGroup_{};
     bgl::rhi::TextureViewHandle envView_{};
     bgl::rhi::SamplerHandle envSampler_{};
+    struct OceanChunk {
+        bgl::core::AABB bounds{};
+        uint32_t firstIndex{0};
+        uint32_t indexCount{0};
+    };
+
     bgl::gpu::BufferHandle vb_{};
     bgl::gpu::BufferHandle ib_{};
+    std::vector<OceanChunk> chunks_{};
     uint32_t indexCount_{0};
     float oceanLevelY_{0.0f};
 };

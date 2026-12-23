@@ -56,12 +56,11 @@ public:
     void Shutdown() noexcept;
 
 private:
-    struct GpuChunk {
+    struct ChunkRange {
         bgl::core::AABB bounds{};
-        bgl::gpu::BufferHandle vb{};
-        bgl::gpu::BufferHandle ib{};
-        bgl::gpu::BufferHandle shadowIb{};
+        uint32_t firstIndex{0};
         uint32_t indexCount{0};
+        uint32_t shadowFirstIndex{0};
         uint32_t shadowIndexCount{0};
     };
 
@@ -82,7 +81,10 @@ private:
     std::array<bgl::gpu::BindGroupHandle, 4> shadowBgSlots_{};
     uint32_t shadowUboSlot_{0};
 
-    std::vector<GpuChunk> chunks_{};
+    bgl::gpu::BufferHandle mergedVb_{};
+    bgl::gpu::BufferHandle mergedIb_{};
+    bgl::gpu::BufferHandle mergedShadowIb_{};
+    std::vector<ChunkRange> chunks_{};
     float nominalWidthM_{14.0f};
 };
 

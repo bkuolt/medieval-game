@@ -145,6 +145,7 @@ void OceanPass::SetEnvironmentCubemap(bgl::rhi::TextureViewHandle envView, bgl::
 
 bgl::core::Result<void> OceanPass::RebuildGeometry(const sim::TrackSpline& track, float oceanLevelY,
                                                    std::string_view biome) {
+    chunks_.clear();
     vb_.Reset();
     ib_.Reset();
     indexCount_ = 0;
@@ -154,6 +155,8 @@ bgl::core::Result<void> OceanPass::RebuildGeometry(const sim::TrackSpline& track
     }
 
     constexpr int kGridN{256};
+    constexpr int kChunkCount{8};
+    constexpr int kCellsPerChunk{kGridN / kChunkCount};
     constexpr float kCenterX{260.0f};
     constexpr float kCenterZ{-320.0f};
     constexpr float kInnerHalf{520.0f};
@@ -185,23 +188,44 @@ bgl::core::Result<void> OceanPass::RebuildGeometry(const sim::TrackSpline& track
 
     std::vector<uint32_t> indices{};
     indices.reserve(static_cast<size_t>(kGridN) * static_cast<size_t>(kGridN) * 6u);
-    for (int iz{0}; iz < kGridN; ++iz) {
-        for (int ix{0}; ix < kGridN; ++ix) {
-            const uint32_t i00{static_cast<uint32_t>(static_cast<size_t>(iz) * stride + static_cast<size_t>(ix))};
-            const uint32_t i10{i00 + 1u};
-            const uint32_t i01{i00 + static_cast<uint32_t>(stride)};
-            const uint32_t i11{i01 + 1u};
-            // Skip quads completely buried inland above ocean level
-            if (terrainYs[i00] > oceanLevelY_ + 0.8f && terrainYs[i10] > oceanLevelY_ + 0.8f &&
-                terrainYs[i01] > oceanLevelY_ + 0.8f && terrainYs[i11] > oceanLevelY_ + 0.8f) {
-                continue;
+    chunks_.reserve(static_cast<size_t>(kChunkCount * kChunkCount));
+
+    for (int cz{0}; cz < kChunkCount; ++cz) {
+        const int z0{cz * kCellsPerChunk};
+        const int z1{z0 + kCellsPerChunk};
+        for (int cx{0}; cx < kChunkCount; ++cx) {
+            const int x0{cx * kCellsPerChunk};
+            const int x1{x0 + kCellsPerChunk};
+            const uint32_t firstIndex{static_cast<uint32_t>(indices.size())};
+            for (int iz{z0}; iz < z1; ++iz) {
+                for (int ix{x0}; ix < x1; ++ix) {
+                    const uint32_t i00{
+                        static_cast<uint32_t>(static_cast<size_t>(iz) * stride + static_cast<size_t>(ix))};
+                    const uint32_t i10{i00 + 1u};
+                    const uint32_t i01{i00 + static_cast<uint32_t>(stride)};
+                    const uint32_t i11{i01 + 1u};
+                    // Skip quads completely buried inland above ocean level
+                    if (terrainYs[i00] > oceanLevelY_ + 0.8f && terrainYs[i10] > oceanLevelY_ + 0.8f &&
+                        terrainYs[i01] > oceanLevelY_ + 0.8f && terrainYs[i11] > oceanLevelY_ + 0.8f) {
+                        continue;
+                    }
+                    indices.push_back(i00);
+                    indices.push_back(i01);
+                    indices.push_back(i10);
+                    indices.push_back(i10);
+                    indices.push_back(i01);
+                    indices.push_back(i11);
+                }
             }
-            indices.push_back(i00);
-            indices.push_back(i01);
-            indices.push_back(i10);
-            indices.push_back(i10);
-            indices.push_back(i01);
-            indices.push_back(i11);
+            const uint32_t count{static_cast<uint32_t>(indices.size()) - firstIndex};
+            if (count > 0u) {
+                OceanChunk oc{};
+                oc.firstIndex = firstIndex;
+                oc.indexCount = count;
+                oc.bounds.minBound = {xs[static_cast<size_t>(x0)], oceanLevelY_ - 1.5f, zs[static_cast<size_t>(z0)]};
+                oc.bounds.maxBound = {xs[static_cast<size_t>(x1)], oceanLevelY_ + 2.5f, zs[static_cast<size_t>(z1)]};
+                chunks_.push_back(oc);
+            }
         }
     }
 
@@ -224,14 +248,14 @@ bgl::core::Result<void> OceanPass::RebuildGeometry(const sim::TrackSpline& track
     ib_ = std::move(*ibRes);
     indexCount_ = static_cast<uint32_t>(indices.size());
 
-    BGL_LOG_INFO("OceanPass built {} ocean triangles.", indexCount_ / 3u);
+    BGL_LOG_INFO("OceanPass built {} ocean triangles across {} active chunks.", indexCount_ / 3u, chunks_.size());
     return {};
 }
 
 void OceanPass::Render(bgl::rhi::RenderPassEncoder& transparentPass, const bgl::gpu::FrameView& frameView,
                        const glm::vec3& sunDir, float solarElev, const bgl::gpu::PipelineManager::HorizonFogConfig& fog,
                        float timeSec, float rainIntensity) {
-    if (!pipeline_ || !bindGroup_ || !vb_ || !ib_ || indexCount_ == 0u) {
+    if (!pipeline_ || !bindGroup_ || !vb_ || !ib_ || indexCount_ == 0u || chunks_.empty()) {
         return;
     }
     const OceanUniforms ubo{
@@ -244,14 +268,21 @@ void OceanPass::Render(bgl::rhi::RenderPassEncoder& transparentPass, const bgl::
     };
     device_->WriteBufferValue(uniformBuffer_.Get(), ubo);
 
+    const bgl::core::Frustum frustum{bgl::core::Frustum::FromViewProjection(frameView.viewProj)};
     transparentPass.SetPipeline(pipeline_.Get());
     transparentPass.SetBindGroup(0, bindGroup_.Get());
     transparentPass.SetVertexBuffer(0, vb_.Get());
     transparentPass.SetIndexBuffer(ib_.Get(), bgl::rhi::IndexFormat::Uint32);
-    transparentPass.DrawIndexed(indexCount_);
+    for (const auto& c : chunks_) {
+        if (!frustum.IntersectsAABB(c.bounds)) {
+            continue;
+        }
+        transparentPass.DrawIndexed(c.indexCount, 1u, c.firstIndex, 0, 0u);
+    }
 }
 
 void OceanPass::Shutdown() noexcept {
+    chunks_.clear();
     ib_.Reset();
     vb_.Reset();
     indexCount_ = 0;
