@@ -287,18 +287,25 @@ fn fs_track(in : TrackVsOut) -> @location(0) vec4<f32> {
     var emissive = vec3<f32>(0.0);
 
     if (surfaceId == 0) {
-        // Clean bilinear asphalt grain with smooth distance roll-off (zero moire!)
-        let grainRollOff = 1.0 - smoothstep(16.0, 55.0, camDist);
-        let grainBil = valueNoise2D(vec2<f32>(u * 68.0, s * 2.2));
+        // Dark anthracite photorealistic asphalt with 2-scale aggregate grain + longitudinal tar seam
+        let grainRollOff = 1.0 - smoothstep(16.0, 58.0, camDist);
+        let aggMacro = fbm2D(in.worldPos.xz * 3.8);
+        let aggMicro = valueNoise2D(in.worldPos.xz * 26.0);
         let macroTone = valueNoise2D(vec2<f32>(u * 4.5, s * 0.08));
-        albedo = vec3<f32>(0.145, 0.156, 0.178) * (0.95 + 0.06 * (grainBil - 0.5) * grainRollOff + 0.05 * macroTone);
+        albedo = vec3<f32>(0.072, 0.075, 0.081) *
+                 (0.90 + 0.12 * (aggMacro - 0.5) + 0.10 * (aggMicro - 0.5) * grainRollOff + 0.08 * macroTone);
 
-        // Ideal racing line rubber groove + worn white markings
+        // Subtle longitudinal tar joint near road centerline
+        let tarWobble = sin(s * 0.35) * 0.0025;
+        let tarSeam = 1.0 - smoothstep(0.004, 0.009, abs(u - 0.5 + tarWobble));
+        albedo = mix(albedo, vec3<f32>(0.025, 0.026, 0.028), tarSeam * 0.55);
+
+        // Ideal racing line + braking zone rubber build-up before corners
         let idealU = 0.5 - clamp(in.attrs.y * 8.5, -0.34, 0.34);
-        let curveWeight = smoothstep(0.0025, 0.013, abs(in.attrs.y));
+        let curveWeight = smoothstep(0.005, 0.014, abs(in.attrs.y));
         let lineDist = abs(u - idealU);
-        let rubberMask = (1.0 - smoothstep(0.05, 0.22, lineDist)) * (0.28 + 0.58 * curveWeight);
-        albedo = mix(albedo, vec3<f32>(0.082, 0.090, 0.106), rubberMask);
+        let rubberMask = (1.0 - smoothstep(0.05, 0.22, lineDist)) * (0.28 + 0.62 * curveWeight);
+        albedo = mix(albedo, vec3<f32>(0.036, 0.038, 0.042), rubberMask);
 
         let leftEdge = 1.0 - smoothstep(0.022 - fwU, 0.022 + fwU, abs(u - 0.032));
         let rightEdge = 1.0 - smoothstep(0.022 - fwU, 0.022 + fwU, abs(u - 0.968));
@@ -306,9 +313,9 @@ fn fs_track(in : TrackVsOut) -> @location(0) vec4<f32> {
         let dashPhase = fract(s / 9.0);
         let centerDash = (1.0 - smoothstep(0.42 - fwS * 0.05, 0.42 + fwS * 0.05, dashPhase)) *
                          smoothstep(0.0, 0.04, dashPhase);
-        let paintWear = 0.86 + 0.14 * valueNoise2D(vec2<f32>(u * 18.0, s * 0.55));
+        let paintWear = 0.62 + 0.26 * valueNoise2D(vec2<f32>(u * 18.0, s * 0.55));
         let paintMask = clamp(leftEdge + rightEdge + centerU * centerDash, 0.0, 1.0) * paintWear;
-        albedo = mix(albedo, vec3<f32>(0.92, 0.94, 0.96), paintMask * 0.92);
+        albedo = mix(albedo, vec3<f32>(0.84, 0.85, 0.86), paintMask);
 
         // Reflective road cat's-eyes every 12 m along edge lanes
         let studPhase = abs(fract(s / 12.0) - 0.5);
@@ -332,38 +339,51 @@ fn fs_track(in : TrackVsOut) -> @location(0) vec4<f32> {
             albedo = mix(albedo, chkCol, inBand * 0.92);
         }
 
-        baseRoughness = mix(0.76, 0.54, rubberMask);
+        baseRoughness = mix(mix(0.80, 0.56, rubberMask), 0.52, paintMask);
     } else if (surfaceId == 1) {
-        // Zero-aliasing 3D Red/White Curbs via fwidth-filtered aaStripe
+        // Desaturated weathered concrete curbs with tire scuffs & 1.8 m joints
         let stripe = aaStripe(s, 3.6);
-        let redCol = vec3<f32>(0.88, 0.16, 0.14);
-        let whiteCol = vec3<f32>(0.94, 0.94, 0.93);
-        albedo = mix(redCol, whiteCol, stripe);
-        baseRoughness = 0.52;
+        let redCol = vec3<f32>(0.54, 0.11, 0.10);
+        let whiteCol = vec3<f32>(0.68, 0.67, 0.64);
+        let curbWeather = 0.88 + 0.16 * valueNoise2D(vec2<f32>(u * 12.0, s * 0.8));
+        let curbJoint = 1.0 - smoothstep(0.015, 0.035, fract(s / 1.8));
+        let scuff = smoothstep(0.65, 0.90, valueNoise2D(vec2<f32>(u * 6.0, s * 0.35))) * 0.25;
+        albedo = mix(redCol, whiteCol, stripe) * curbWeather * (1.0 - scuff);
+        albedo = mix(albedo, vec3<f32>(0.10, 0.10, 0.11), curbJoint * 0.55);
+        baseRoughness = 0.68;
     } else if (surfaceId == 2) {
-        // Chamfered ConcreteCyanWhite NJ Barrier (fwidth-filtered alternating blocks + Night-Neon cat-eyes)
-        let pairPhase = aaStripe(s, 6.0);
+        // Weathered cast-in-place NJ Concrete Barrier (no toy cyan!)
         let blockPhase = fract(s / 3.0);
-        let cyanCol = vec3<f32>(0.06, 0.74, 0.78);
-        let whiteCol = vec3<f32>(0.93, 0.95, 0.97);
-        let topFace = smoothstep(0.48, 0.78, u);
-        albedo = mix(cyanCol, whiteCol, pairPhase) * mix(0.88, 1.06, topFace);
-        let seam = 1.0 - smoothstep(0.018, 0.050, blockPhase);
-        albedo = mix(albedo, vec3<f32>(0.15, 0.19, 0.22), seam * 0.65);
-        baseRoughness = 0.46;
+        let macroTone = valueNoise2D(vec2<f32>(s * 0.28, u * 4.2));
+        let microGrit = valueNoise2D(vec2<f32>(s * 2.4, u * 18.0));
+        var concCol = mix(vec3<f32>(0.30, 0.31, 0.32), vec3<f32>(0.40, 0.41, 0.42), macroTone);
+        concCol *= (0.94 + 0.10 * microGrit);
+        // Dark splash/grime plinth at bottom (u < 0.25)
+        let plinthDirt = 1.0 - smoothstep(0.04, 0.25, u);
+        concCol = mix(concCol, vec3<f32>(0.13, 0.13, 0.12), plinthDirt * 0.65);
+        // Black rubber tire-rubbing scuffs along mid band (u in [0.25, 0.55])
+        let rubBand = smoothstep(0.24, 0.32, u) * (1.0 - smoothstep(0.48, 0.58, u));
+        let rubMask = rubBand * smoothstep(0.62, 0.88, valueNoise2D(vec2<f32>(s * 0.55, u * 7.0)));
+        concCol = mix(concCol, vec3<f32>(0.06, 0.06, 0.07), rubMask * 0.55);
+        // 3 m expansion joints
+        let seam = 1.0 - smoothstep(0.012, 0.036, blockPhase);
+        albedo = mix(concCol, vec3<f32>(0.08, 0.09, 0.10), seam * 0.72);
+        baseRoughness = mix(0.82, 0.68, rubMask);
 
-        // Night-Neon reflective curve cat-eyes along barriers
+        // Night-Neon subtle amber/white delineator reflectors along concrete barriers
         if (trackUbo.params.z > 0.5) {
             let catPhase = abs(fract(s / 6.0) - 0.5);
-            let catMask = (1.0 - smoothstep(0.02, 0.06, catPhase)) * (1.0 - smoothstep(0.06, 0.14, abs(u - 0.36)));
-            let catCol = select(vec3<f32>(0.12, 1.95, 2.40), vec3<f32>(2.40, 0.55, 0.18), abs(in.attrs.y) > 0.008);
+            let catMask = (1.0 - smoothstep(0.02, 0.055, catPhase)) * (1.0 - smoothstep(0.06, 0.13, abs(u - 0.38)));
+            let catCol = select(vec3<f32>(1.65, 1.55, 1.35), vec3<f32>(2.10, 0.78, 0.12), abs(in.attrs.y) > 0.008);
             emissive += catCol * catMask;
         }
     } else if (surfaceId == 3) {
-        // Metallic Guardrail
-        albedo = vec3<f32>(0.68, 0.73, 0.78);
-        baseRoughness = 0.26;
-        metallic = 0.85;
+        // Galvanized W-beam Armco Guardrail with 4 m support post joints
+        let steelNoise = valueNoise2D(vec2<f32>(s * 0.4, u * 6.0));
+        let postJoint = 1.0 - smoothstep(0.015, 0.038, abs(fract(s / 4.0) - 0.5));
+        albedo = vec3<f32>(0.56, 0.59, 0.62) * (0.90 + 0.14 * steelNoise) * mix(1.0, 0.58, postJoint);
+        baseRoughness = 0.34;
+        metallic = 0.86;
     } else if (surfaceId == 4) {
         // Clean verge/shoulder
         let grit = valueNoise2D(in.worldPos.xz * 0.45);

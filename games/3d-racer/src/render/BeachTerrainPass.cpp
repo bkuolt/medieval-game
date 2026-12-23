@@ -93,7 +93,7 @@ bgl::core::Result<void> BeachTerrainPass::Initialize(bgl::rhi::Device* device,
         },
     }};
     const bgl::rhi::DepthStencilState depthState{
-        .format = bgl::rhi::Format::Depth24Plus,
+        .format = bgl::rhi::Format::Depth32Float,
         .depthWriteEnabled = true,
         .depthCompare = bgl::rhi::CompareOp::Less,
     };
@@ -166,9 +166,8 @@ bgl::core::Result<void> BeachTerrainPass::RebuildGeometry(const sim::TrackSpline
         return {};
     }
 
-    // High-resolution non-linearly warped 320x320 grid: ~2.8 m cell size around corridor,
-    // expanding smoothly to +-1600 m without seams or LOD cracks.
-    constexpr int kGridN{320};
+    // High-resolution non-linearly warped 448x448 grid (~1.8 m cell size around corridor)
+    constexpr int kGridN{448};
     constexpr float kCenterX{165.0f};
     constexpr float kCenterZ{-165.0f};
     constexpr float kInnerHalf{460.0f};

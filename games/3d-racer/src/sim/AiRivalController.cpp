@@ -21,11 +21,11 @@ void AiRivalController::Reset(const CarConfig& baseConfig, const TrackSpline& tr
     scratchEvents_.reserve(16);
 
     static const std::array<AiRivalProfile, kNumRivals> kProfiles{{
-        {"Valkyrie", "assets/models/car/phantom_r.glb", {1.00f, 0.28f, 0.30f}, 0.96f, -2.6f, 0.8f},
-        {"Solaris", "assets/models/car/apex_s.glb", {1.00f, 0.80f, 0.16f}, 0.94f, 2.6f, 0.6f},
-        {"Cobalt", "assets/models/car/coupe.glb", {0.18f, 0.68f, 1.00f}, 0.91f, -2.4f, 0.5f},
-        {"Emerald", "assets/models/car/apex_s.glb", {0.22f, 0.88f, 0.45f}, 0.89f, 2.4f, 0.4f},
-        {"Violet", "assets/models/car/coupe.glb", {0.76f, 0.34f, 0.96f}, 0.87f, -2.0f, 0.3f},
+        {"Valkyrie", "assets/models/car/phantom_r.glb", {0.65f, 0.05f, 0.05f}, 0.96f, -2.6f, 0.8f},
+        {"Solaris", "assets/models/car/apex_s.glb", {0.84f, 0.60f, 0.06f}, 0.94f, 2.6f, 0.6f},
+        {"Cobalt", "assets/models/car/coupe.glb", {0.62f, 0.65f, 0.69f}, 0.91f, -2.4f, 0.5f},
+        {"Emerald", "assets/models/car/apex_s.glb", {0.05f, 0.22f, 0.10f}, 0.89f, 2.4f, 0.4f},
+        {"Violet", "assets/models/car/coupe.glb", {0.06f, 0.15f, 0.40f}, 0.87f, -2.0f, 0.3f},
     }};
 
     for (size_t i{0}; i < kNumRivals; ++i) {

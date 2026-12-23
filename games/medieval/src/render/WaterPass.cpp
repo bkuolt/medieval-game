@@ -105,7 +105,7 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
         },
     }};
     const bgl::rhi::DepthStencilState depthState{
-        .format = bgl::rhi::Format::Depth24Plus,
+        .format = bgl::rhi::Format::Depth32Float,
         .depthWriteEnabled = false,
         .depthCompare = bgl::rhi::CompareOp::LessEqual,
     };

@@ -128,7 +128,7 @@ core::Result<void> GpuParticleSystem::Initialize(rhi::Device* device, rhi::Forma
          .writeMask = rhi::ColorWriteMask::All},
     }};
     const rhi::DepthStencilState depthStencil{
-        .format = rhi::Format::Depth24Plus,
+        .format = rhi::Format::Depth32Float,
         .depthWriteEnabled = false,
         .depthCompare = rhi::CompareOp::LessEqual,
     };
@@ -196,7 +196,11 @@ void GpuParticleSystem::Simulate(rhi::CommandEncoder& encoder, float dt) {
         return;
     }
     elapsedSec_ += dt;
-    const SimUniforms ubo{.simParams = glm::vec4{dt, static_cast<float>(maxParticles_), elapsedSec_, 0.0f}};
+    const SimUniforms ubo{
+        .simParams = glm::vec4{dt, static_cast<float>(maxParticles_), elapsedSec_, 0.0f},
+        .carWakePosRadius = carWakePosRadius_,
+        .carWakeVelSpeed = carWakeVelSpeed_,
+    };
     device_->WriteBufferValue(simUniformBuffer_.Get(), ubo, 0);
 
     auto pass{encoder.BeginComputePass({.label = "GpuParticleSimPass"})};
@@ -271,6 +275,10 @@ void GpuParticleSystem::Render(rhi::RenderPassEncoder& pass, const glm::mat4& vi
         .camRight = glm::vec4{camRight, 0.0f},
         .camUp = glm::vec4{camUp, 0.0f},
         .renderParams = glm::vec4{additiveBlend_ ? 1.0f : 0.0f, 0.65f, elapsedSec_, 0.0f},
+        .sunDirIntensity = sunDirIntensity_,
+        .sunColor = sunColor_,
+        .ambientSkyColor = ambientSkyColor_,
+        .headlightPosDir = headlightPosDir_,
     };
     device_->WriteBufferValue(renderUniformBuffer_.Get(), ubo, 0);
 

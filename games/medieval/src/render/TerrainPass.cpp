@@ -228,7 +228,7 @@ bgl::core::Result<void> TerrainPass::Initialize(bgl::rhi::Device* device,
         },
     }};
     const bgl::rhi::DepthStencilState depthState{
-        .format = bgl::rhi::Format::Depth24Plus,
+        .format = bgl::rhi::Format::Depth32Float,
         .depthWriteEnabled = true,
         .depthCompare = bgl::rhi::CompareOp::Less,
     };

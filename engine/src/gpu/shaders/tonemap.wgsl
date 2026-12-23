@@ -88,7 +88,10 @@ fn tonemapAgX(color : vec3<f32>) -> vec3<f32> {
         vec3<f32>(-0.0980209, 1.1519031, -0.0980435),
         vec3<f32>(-0.0990297, -0.0989612, 1.1510737));
     let outLin = max(invMat * poly, vec3<f32>(0.0));
-    return clamp(pow(outLin, vec3<f32>(2.2)), vec3<f32>(0.0), vec3<f32>(1.0));
+    // AgX Punchy contrast & subtle saturation lift
+    let luma = dot(outLin, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let punchy = max(mix(vec3<f32>(luma), outLin, 1.12), vec3<f32>(0.0));
+    return clamp(pow(punchy, vec3<f32>(2.28)), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 fn tonemapACES(color : vec3<f32>) -> vec3<f32> {
@@ -285,6 +288,35 @@ fn fs_tonemap(in : VsOut) -> @location(0) vec4<f32> {
         }
     }
 
+    // 3b. Short Screen-Space Contact Shadows (anchors tires, skirts, guardrails & grass to asphalt)
+    if (!isSky && centerZ < 45.0 && ubo.sunScreenPos.z > 0.01) {
+        let csBase = uvDepthToViewPos(uv, centerZ);
+        let sunScreenDelta = ubo.sunScreenPos.xy - uv;
+        let sdLen = length(sunScreenDelta);
+        if (sdLen > 1e-4) {
+            let stepDir = (sunScreenDelta / sdLen) * 0.018;
+            var occ = 0.0;
+            for (var ci = 1; ci <= 6; ci = ci + 1) {
+                let frac = f32(ci) / 6.0;
+                let rayUv = uv + stepDir * frac;
+                if (rayUv.x < 0.0 || rayUv.x > 1.0 || rayUv.y < 0.0 || rayUv.y > 1.0) {
+                    break;
+                }
+                let tapZ = loadLinearDepth(rayUv);
+                let dz = (centerZ - frac * 0.08) - tapZ;
+                if (dz > 0.035 && dz < 0.38) {
+                    occ = max(occ, 1.0 - frac * 0.55);
+                }
+            }
+            let csFade = 1.0 - smoothstep(28.0, 45.0, centerZ);
+            let peakHdrCs = max(hdrColor.r, max(hdrColor.g, hdrColor.b));
+            let emissiveGuard = 1.0 - smoothstep(1.2, 3.0, peakHdrCs);
+            hdrColor *= mix(1.0, 0.72, occ * csFade * emissiveGuard);
+        }
+        let _keepCs = csBase.z;
+        _ = _keepCs;
+    }
+
     // 4. Multi-Mip Physically Based Bloom
     if (ubo.bloomParams.w > 0.5) {
         let bloomColor = textureSampleLevel(bloomTex, srcSampler, uv, 0.0).rgb;
@@ -429,16 +461,19 @@ fn fs_tonemap(in : VsOut) -> @location(0) vec4<f32> {
         mapped *= vign;
     }
 
-    // Animated triangular-PDF film grain + 8-bit dither in sRGB space for parity across Unorm/UnormSrgb surfaces
-    let noiseT = fract(fxUbo.screenParams.z * 11.73);
-    let n1 = interleavedNoise(in.pos.xy + vec2<f32>(noiseT * 137.0, noiseT * 293.0));
-    let n2 = interleavedNoise(in.pos.xy + vec2<f32>(noiseT * 71.0, noiseT * 419.0));
-    let triNoise = (n1 + n2) - 1.0;
-    let grainScale = (1.0 / 255.0) * 0.85 + fxUbo.gradingParams.w * 0.032;
-    let srgbDithered = clamp(linearToSrgb(clamp(mapped, vec3<f32>(0.0), vec3<f32>(1.0))) + vec3<f32>(triNoise * grainScale),
-                             vec3<f32>(0.0), vec3<f32>(1.0));
-    let linBack = select(srgbDithered / 12.92, pow((srgbDithered + 0.055) / 1.055, vec3<f32>(2.4)),
-                         srgbDithered > vec3<f32>(0.04045));
-    let outColor = select(srgbDithered, linBack, ubo.isSrgbSurface == 1u);
+    // Animated triangular-PDF film grain + 8-bit dither (skipped when FXAA runs next so AA never reacts to noise - PP-16)
+    let fxaaFollows = fxUbo.extraEffects.w > 0.5;
+    var srgbOut = linearToSrgb(clamp(mapped, vec3<f32>(0.0), vec3<f32>(1.0)));
+    if (!fxaaFollows) {
+        let noiseT = fract(fxUbo.screenParams.z * 11.73);
+        let n1 = interleavedNoise(in.pos.xy + vec2<f32>(noiseT * 137.0, noiseT * 293.0));
+        let n2 = interleavedNoise(in.pos.xy + vec2<f32>(noiseT * 71.0, noiseT * 419.0));
+        let triNoise = (n1 + n2) - 1.0;
+        let grainScale = (1.0 / 255.0) * 0.85 + fxUbo.gradingParams.w * 0.032;
+        srgbOut = clamp(srgbOut + vec3<f32>(triNoise * grainScale), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    let linBack = select(srgbOut / 12.92, pow((srgbOut + 0.055) / 1.055, vec3<f32>(2.4)),
+                         srgbOut > vec3<f32>(0.04045));
+    let outColor = select(srgbOut, linBack, ubo.isSrgbSurface == 1u);
     return vec4<f32>(outColor, 1.0);
 }

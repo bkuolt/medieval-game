@@ -172,9 +172,9 @@ void RacerApp::ApplyTrackLightingPreset(const sim::TrackThemeDef& theme) {
                                          pipelineManager_.GetDefaultSampler());
     }
 
-    // 3-Cascade CSM (28 m / 105 m / 360 m) + per-frame car-forward focus region
+    // 3-Cascade CSM (16 m / 68 m / 320 m) + per-frame car-forward focus region
     SetShadowFocusRadius(0.0f);
-    pipelineManager_.GetShadowPass().SetCascadeSplits({28.0f, 105.0f, 360.0f}, true);
+    pipelineManager_.GetShadowPass().SetCascadeSplits({16.0f, 68.0f, 320.0f}, true);
 
     pipelineManager_.SetToneMapOperator(bgl::gpu::ToneMapOperator::AgX);
     pipelineManager_.SetExposure(isNight ? 0.85f : (isSunset ? 0.72f : 0.62f));
@@ -183,42 +183,48 @@ void RacerApp::ApplyTrackLightingPreset(const sim::TrackThemeDef& theme) {
 
     pipelineManager_.SetHorizonFog({
         .color = fogCol,
-        .startDistance = isRain_ ? (theme.fogStartM * 0.65f) : std::max(theme.fogStartM, 230.0f),
-        .density = isRain_ ? (theme.fogDensity * 1.45f) : theme.fogDensity,
-        .maxBlend = theme.fogMaxBlend,
+        .startDistance = isRain_ ? (theme.fogStartM * 0.65f) : std::max(theme.fogStartM, 260.0f),
+        .density = isRain_ ? (theme.fogDensity * 1.30f) : (theme.fogDensity * 0.78f),
+        .maxBlend = isRain_ ? 0.85f : std::min(theme.fogMaxBlend, 0.74f),
         .heightFadeTop = 36.0f,
         .heightFadeEnabled = (theme.biome != "canyon"),
     });
     pipelineManager_.SetStyleConfig({
-        .daytimeEmissiveScale = isNight ? 1.55f : 1.0f,
-        .rimLightStrength = 0.34f,
+        .daytimeEmissiveScale = isNight ? 1.45f : 1.0f,
+        .rimLightStrength = 0.0f,
         .foliageWindScale = isRain_ ? 7.5f : 4.5f,
-        .shadowFillBoost = isNight ? 0.06f : 0.12f,
+        .shadowFillBoost = 0.0f,
     });
 
-    baseBloomIntensity_ = isNight ? 0.42f : 0.28f;
+    baseBloomIntensity_ = isNight ? 0.16f : 0.08f;
     auto& pp{pipelineManager_.GetPostProcessPass()};
-    pp.SetAutoExposureEnabled(false);
-    pp.SetAutoExposureParams(0.24f, 0.35f, 1.80f);
+    pp.SetAutoExposureEnabled(true);
+    if (isNight) {
+        pp.SetAutoExposureParams(0.12f, 0.65f, 1.85f);
+    } else if (isSunset) {
+        pp.SetAutoExposureParams(0.16f, 0.52f, 1.40f);
+    } else {
+        pp.SetAutoExposureParams(0.18f, 0.48f, 1.25f);
+    }
     pp.SetFxaaEnabled(true);
     pp.SetSsrEnabled(isRain_);
-    pp.SetSsrIntensity(isRain_ ? 0.56f : 0.0f);
-    pp.SetColorGradingPreset(bgl::gpu::ColorGradingPreset::WarmCinema);
+    pp.SetSsrIntensity(isRain_ ? 0.68f : 0.22f);
+    pp.SetColorGradingPreset(bgl::gpu::ColorGradingPreset::Neutral);
     pp.SetFilmGrainIntensity(0.0f);
     pp.SetChromaticAberration(0.0f);
     pp.SetVignetteIntensity(0.06f);
     pp.SetBloomEnabled(true);
-    pp.SetBloomThreshold(1.30f);
-    pp.SetBloomSoftKnee(0.82f);
-    pp.SetBloomScatter(1.95f);
+    pp.SetBloomThreshold(1.90f);
+    pp.SetBloomSoftKnee(0.50f);
+    pp.SetBloomScatter(1.35f);
     pp.SetBloomIntensity(baseBloomIntensity_);
     pp.SetSsaoEnabled(true);
-    pp.SetSsaoIntensity(0.62f);
-    pp.SetSsaoRadius(0.028f);
+    pp.SetSsaoIntensity(0.90f);
+    pp.SetSsaoRadius(0.048f);
     pp.SetLensFlareEnabled(!isNight && !isRain_);
-    pp.SetLensFlareIntensity(0.24f);
+    pp.SetLensFlareIntensity(0.14f);
     pp.SetGodRaysEnabled(!isNight && !isRain_);
-    pp.SetGodRaysIntensity(isSunset ? 0.40f : 0.26f);
+    pp.SetGodRaysIntensity(isSunset ? 0.28f : 0.16f);
     pp.SetMotionBlurIntensity(0.0f);
     pp.SetRainLensIntensity(isRain_ ? 0.85f : 0.0f);
     pp.SetLightningFlash(0.0f);
@@ -482,7 +488,7 @@ bgl::core::Result<void> RacerApp::StepLoadingStage() {
         showBoundingBoxes_ = false;
         showSelectionBoundingBox_ = false;
         pipelineManager_.SetRayTracingEnabled(appConfig_.enableRayTracing);
-        GetCamera().SetClipPlanes(0.25f, 2500.0f, 0.25f);
+        GetCamera().SetClipPlanes(0.35f, 2500.0f, 0.35f);
         ApplyTrackLightingPreset(world_.GetTrackDef().theme);
 
         chaseCam_.Reset(world_.GetCarState(), world_.GetTrack());
@@ -1004,7 +1010,21 @@ void RacerApp::OnBeforeGpuSimulate(bgl::rhi::CommandEncoder& encoder, float dt) 
     if (paused_ || photoMode_) {
         return;
     }
+    const auto& cs{world_.GetCarState()};
+    const glm::vec3 carFwd{std::sin(cs.yawRad), 0.0f, -std::cos(cs.yawRad)};
+    const glm::vec3 carVel{carFwd * cs.speedMs};
+    const bool isNight{timeMode_ == TimeOfDayMode::NightNeon};
+    const glm::vec3 sunDir{GetSunDirection()};
+    const glm::vec3 sunCol{isNight ? glm::vec3{0.22f, 0.30f, 0.50f} : glm::vec3{1.0f, 0.95f, 0.86f}};
+    const glm::vec3 ambCol{isNight ? glm::vec3{0.08f, 0.11f, 0.20f} : glm::vec3{0.34f, 0.44f, 0.58f}};
+    const glm::vec4 hlParam{cs.worldPos + carFwd * 2.1f + glm::vec3{0.0f, 0.65f, 0.0f}, isNight ? 1.0f : 0.0f};
+    if (GetGpuParticleSystem().IsInitialized()) {
+        GetGpuParticleSystem().SetCarWake(cs.worldPos, carVel, cs.speedMs);
+        GetGpuParticleSystem().SetParticleLighting(sunDir, isNight ? 0.35f : 1.0f, sunCol, ambCol, hlParam);
+    }
     if (gpuSmokeParticles_.IsInitialized()) {
+        gpuSmokeParticles_.SetCarWake(cs.worldPos, carVel, cs.speedMs);
+        gpuSmokeParticles_.SetParticleLighting(sunDir, isNight ? 0.35f : 1.0f, sunCol, ambCol, hlParam);
         gpuSmokeParticles_.Simulate(encoder, dt);
     }
     if (weatherParticles_.IsInitialized()) {
@@ -1160,7 +1180,7 @@ int RacerApp::Run() {
             const float boostActive01{
                 (car.boostActive || car.isOverdrive || car.exitBoostTimer > 0.0f || car.boostPadTimer > 0.0f) ? 1.0f
                                                                                                                : 0.0f};
-            pp.SetBloomIntensity(baseBloomIntensity_ + 0.14f * boostActive01);
+            pp.SetBloomIntensity(baseBloomIntensity_ + 0.05f * boostActive01);
             pp.SetChromaticAberration(0.15f * boostActive01);
             pp.SetVignetteIntensity(0.06f + 0.22f * boostActive01);
             const float mb01{std::clamp((car.speedKmh - 150.0f) / 145.0f, 0.0f, 0.65f) + 0.30f * boostActive01};

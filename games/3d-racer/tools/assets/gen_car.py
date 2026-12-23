@@ -559,7 +559,7 @@ def build_car(variant_name):
     mat_visor = make_pbr_mat("Helmet_Visor_Tint", "#121A26", roughness=0.04, metallic=0.65)
     mat_dash_led = make_pbr_mat("Dashboard_Glow", "#28D8FF", roughness=0.20, emissive_hex="#28D8FF", emissive_strength=1.6)
     mat_headlight = make_textured_pbr_mat("Headlight_DRL_LED", led_tex, normal_strength=1.2, emissive_strength=2.6, uv_scale=2.0)
-    mat_taillight = make_pbr_mat("LED_Taillight_Cyan", "#1AE8FF", roughness=0.12, emissive_hex="#1CEBFF", emissive_strength=1.85)
+    mat_taillight = make_pbr_mat("LED_Taillight_Cyan", "#D81014", roughness=0.12, emissive_hex="#FF1418", emissive_strength=1.60)
     mat_brakelight = make_pbr_mat("LED_Brakelight_Red", "#FF1E2D", roughness=0.12, emissive_hex="#FF1E2D", emissive_strength=1.65)
     mat_brake_glow = make_pbr_mat("Brake_Thermal_Glow", "#FF5514", roughness=0.30, emissive_hex="#FF4408", emissive_strength=4.2)
     mat_plate = make_pbr_mat("Plate_White", "#E6EAF0", roughness=0.35)

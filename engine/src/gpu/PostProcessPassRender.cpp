@@ -70,7 +70,8 @@ void PostProcessPass::UploadTonemapUniforms(const glm::mat4& viewProj, const glm
         .screenParams =
             glm::vec4{static_cast<float>(std::max(1u, viewportW)), static_cast<float>(std::max(1u, viewportH)),
                       elapsedTime_, enableAutoExposure_ ? 1.0f : 0.0f},
-        .extraEffects = glm::vec4{rainLensIntensity_, motionBlurIntensity_, lightningFlash_, 0.0f},
+        .extraEffects = glm::vec4{rainLensIntensity_, motionBlurIntensity_, lightningFlash_,
+                                  enableFxaa_ ? 1.0f : 0.0f},
     };
     device_->WriteBufferValue(extraUniformBuffer_.Get(), fxUniforms, 0);
 }

@@ -33,6 +33,11 @@ fn karisAverage(c : vec3<f32>) -> f32 {
     return 1.0 / (1.0 + luminance(finiteC));
 }
 
+fn clampBloomTap(v : vec3<f32>) -> vec3<f32> {
+    let finite = select(vec3<f32>(0.0), v, all(v >= vec3<f32>(0.0)) && all(v < vec3<f32>(65504.0)));
+    return min(finite, vec3<f32>(64.0));
+}
+
 fn prefilterSoftThreshold(hdr : vec3<f32>, threshold : f32, knee : f32) -> vec3<f32> {
     let finiteHdr = select(vec3<f32>(0.0), hdr, all(hdr >= vec3<f32>(0.0)) && all(hdr < vec3<f32>(65504.0)));
     let clamped = min(finiteHdr, vec3<f32>(64.0));
@@ -84,10 +89,10 @@ fn fs_bloom_downsample(in : VsOut) -> @location(0) vec4<f32> {
         let w4 = karisAverage(g4) * 0.125;
         down = (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) / max(w0 + w1 + w2 + w3 + w4, 1e-5);
     } else {
-        down  = e * 0.125 + D * 0.125 + i * 0.125 + j * 0.125;
-        down += (a + c + k + m) * 0.03125;
-        down += (b + f + h + l) * 0.0625;
-        down += g * 0.125;
+        down  = (clampBloomTap(e) + clampBloomTap(D) + clampBloomTap(i) + clampBloomTap(j)) * 0.125;
+        down += (clampBloomTap(a) + clampBloomTap(c) + clampBloomTap(k) + clampBloomTap(m)) * 0.03125;
+        down += (clampBloomTap(b) + clampBloomTap(f) + clampBloomTap(h) + clampBloomTap(l)) * 0.0625;
+        down += clampBloomTap(g) * 0.125;
     }
 
     return vec4<f32>(max(down, vec3<f32>(0.0)), 1.0);
@@ -113,5 +118,5 @@ fn fs_bloom_upsample(in : VsOut) -> @location(0) vec4<f32> {
     var up = e * 4.0 + (b + d + f + h) * 2.0 + (a + c + g + i);
     up *= (1.0 / 16.0);
     let safeUp = select(vec3<f32>(0.0), up, all(up >= vec3<f32>(0.0)) && all(up < vec3<f32>(65504.0)));
-    return vec4<f32>(safeUp, 1.0);
+    return vec4<f32>(safeUp * 0.26, 1.0);
 }

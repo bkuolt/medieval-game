@@ -45,7 +45,7 @@ core::Result<void> Skybox::CreateRenderPipeline(rhi::ShaderHandle shaderModule) 
     }};
 
     const rhi::DepthStencilState depthStencil{
-        .format = rhi::Format::Depth24Plus,
+        .format = rhi::Format::Depth32Float,
         .depthWriteEnabled = false,
         .depthCompare = rhi::CompareOp::LessEqual,
     };

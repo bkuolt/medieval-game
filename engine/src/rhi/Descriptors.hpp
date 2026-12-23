@@ -309,7 +309,7 @@ struct ColorTargetState {
 
 /** @brief Depth test, write, and depth-bias state for a graphics pipeline. */
 struct DepthStencilState {
-    Format format{Format::Depth24Plus};
+    Format format{Format::Depth32Float};
     bool depthWriteEnabled{true};
     CompareOp depthCompare{CompareOp::Less};
     int32_t depthBias{0};

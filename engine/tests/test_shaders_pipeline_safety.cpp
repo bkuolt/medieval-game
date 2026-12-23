@@ -544,7 +544,7 @@ void RunOffscreenPipelineAndGpuCullerTest(rhi::BackendType backend) {
             .mipLevelCount = 1,
             .sampleCount = 1,
             .dimension = rhi::TextureDimension::Tex2D,
-            .format = rhi::Format::Depth24Plus,
+            .format = rhi::Format::Depth32Float,
             .usage = rhi::TextureUsage::RenderAttachment | rhi::TextureUsage::TextureBinding,
         })};
         gpu::TextureHandle offDepTex{offDepTexRes ? std::move(*offDepTexRes) : gpu::TextureHandle{}};
@@ -552,7 +552,7 @@ void RunOffscreenPipelineAndGpuCullerTest(rhi::BackendType backend) {
         if (offDepTex) {
             if (auto dvRes{device.CreateTextureView(offDepTex.Get(), {
                                                                          .label = "TestOffDepView",
-                                                                         .format = rhi::Format::Depth24Plus,
+                                                                         .format = rhi::Format::Depth32Float,
                                                                          .dimension = rhi::TextureViewDimension::View2D,
                                                                          .mipLevelCount = 1,
                                                                          .arrayLayerCount = 1,

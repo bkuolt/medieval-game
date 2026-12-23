@@ -61,7 +61,7 @@ public:
      * @brief Initializes shader pipelines, samplers, fallback 1x1 white texture, and per-pass dynamic GPU buffers.
      */
     core::Result<void> Initialize(rhi::Device* device, rhi::Format hdrFormat, rhi::Format swapchainFormat,
-                                  uint32_t hdrSampleCount = 4, rhi::Format depthFormat = rhi::Format::Depth24Plus);
+                                  uint32_t hdrSampleCount = 4, rhi::Format depthFormat = rhi::Format::Depth32Float);
 
     /** @brief Hot-reloads `sprite.wgsl` and recreates render pipelines. */
     core::Result<void> ReloadShader();
@@ -156,7 +156,7 @@ private:
     rhi::Format hdrFormat_{rhi::Format::RGBA16Float};
     rhi::Format swapchainFormat_{rhi::Format::BGRA8Unorm};
     uint32_t hdrSampleCount_{4};
-    rhi::Format depthFormat_{rhi::Format::Depth24Plus};
+    rhi::Format depthFormat_{rhi::Format::Depth32Float};
     bool gpuInitialized_{false};
 
     BindGroupLayoutHandle uboBgl_{};

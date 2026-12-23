@@ -85,10 +85,11 @@ void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu:
                                         carRight * (sideSgn * (3.5f + 4.5f * NextRand01())) +
                                         glm::vec3{0.0f, 3.2f + 4.0f * NextRand01(), 0.0f}};
                     addBatch_.push_back(bgl::gpu::GpuParticle{
-                        .posSize = {wp.x, car.trackGroundY + 0.14f, wp.z, 0.28f},
+                        .posSize = {wp.x, car.trackGroundY + 0.14f, wp.z, 0.30f},
                         .velLife = {vel.x, vel.y, vel.z, 0.42f},
-                        .color = {0.86f, 0.96f, 1.15f, 0.58f},
+                        .color = {0.86f, 0.94f, 1.02f, 0.50f},
                         .params = {0.42f, 1.1f, 1.2f, car.trackGroundY + 0.04f},
+                        .misc = {2.0f, NextRand01() * 6.28f, (NextRand01() - 0.5f) * 2.0f, 0.4f},
                     });
                 }
             }
@@ -121,6 +122,7 @@ void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu:
                     .velLife = {vel.x, vel.y, vel.z, life},
                     .color = {4.2f, 1.85f, 0.42f, 1.0f},
                     .params = {life, 1.35f, 0.6f, car.trackGroundY + 0.04f},
+                    .misc = {1.0f, 0.0f, 0.0f, 1.0f},
                 });
             }
         } else if (ev.type == sim::SimEventType::BoostPad) {
@@ -187,24 +189,30 @@ void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu:
         smokeAccum_ += safeDt * (90.0f * driftInt);
         while (smokeAccum_ >= 1.0f) {
             smokeAccum_ -= 1.0f;
-            for (const glm::vec3& origin : {smokeRL, smokeRR}) {
+            const std::array<glm::vec3, 2> rearPos{smokeRL, smokeRR};
+            for (size_t ri{0}; ri < 2u; ++ri) {
+                const glm::vec3& origin{rearPos[ri]};
+                // Wheel-load-weighted smoke: outside loaded rear tire smokes much denser than unloaded inside tire!
+                const float loadWeight{std::clamp(car.wheelLoadN[2u + ri] / 4200.0f, 0.35f, 1.65f)};
                 const float life{0.55f + 0.38f * NextRand01()};
                 const glm::vec3 vel{-carFwd * (2.5f + 3.5f * NextRand01()) +
                                     carRight * ((NextRand01() - 0.5f) * 2.2f) +
                                     glm::vec3{0.0f, 1.0f + 1.1f * NextRand01(), 0.0f}};
-                const glm::vec4 smokeCol{(biome == "canyon") ? glm::vec4{0.82f, 0.66f, 0.52f, 0.48f * driftInt}
-                                                             : glm::vec4{0.92f, 0.94f, 0.98f, 0.52f * driftInt}};
+                const glm::vec4 smokeCol{(biome == "canyon")
+                                             ? glm::vec4{0.82f, 0.66f, 0.52f, 0.44f * driftInt * loadWeight}
+                                             : glm::vec4{0.92f, 0.94f, 0.96f, 0.48f * driftInt * loadWeight}};
                 smokeBatch_.push_back(bgl::gpu::GpuParticle{
                     .posSize = {origin.x + (NextRand01() - 0.5f) * 0.24f, std::max(origin.y, car.trackGroundY + 0.18f),
-                                origin.z + (NextRand01() - 0.5f) * 0.24f, 0.72f + 0.55f * NextRand01()},
+                                origin.z + (NextRand01() - 0.5f) * 0.24f, (0.68f + 0.48f * NextRand01()) * (0.75f + 0.25f * loadWeight)},
                     .velLife = {vel.x, vel.y, vel.z, life},
                     .color = smokeCol,
                     .params = {life, -0.10f, 1.3f, car.trackGroundY + 0.15f},
+                    .misc = {0.0f, NextRand01() * 6.28f, (NextRand01() - 0.5f) * 1.4f, 0.7f},
                 });
             }
         }
 
-        sparkAccum_ += safeDt * (110.0f * driftInt);
+        sparkAccum_ += safeDt * (90.0f * driftInt);
         while (sparkAccum_ >= 1.0f) {
             sparkAccum_ -= 1.0f;
             const glm::vec3& origin{(NextRand01() < 0.5f) ? smokeRL : smokeRR};
@@ -217,6 +225,54 @@ void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu:
                 .velLife = {vel.x, vel.y, vel.z, life},
                 .color = {4.0f, 1.65f, 0.35f, 1.0f},
                 .params = {life, 1.35f, 0.45f, car.trackGroundY + 0.04f},
+                .misc = {1.0f, 0.0f, 0.0f, 1.0f},
+            });
+        }
+    }
+
+    // 2b. High-speed carbon brake dust & occasional orange brake sparks
+    if (!car.isAirborne && car.isBraking && car.speedKmh > 175.0f && car.brakeHeat01 > 0.65f) {
+        for (const glm::vec3& wp : {wheelFL, wheelFR}) {
+            if (NextRand01() < safeDt * 24.0f) {
+                smokeBatch_.push_back(bgl::gpu::GpuParticle{
+                    .posSize = {wp.x, car.trackGroundY + 0.24f, wp.z, 0.36f},
+                    .velLife = {-carFwd.x * 4.5f, 0.4f, -carFwd.z * 4.5f, 0.35f},
+                    .color = {0.22f, 0.21f, 0.20f, 0.32f},
+                    .params = {0.35f, 0.05f, 1.8f, car.trackGroundY + 0.08f},
+                    .misc = {0.0f, NextRand01() * 6.28f, 1.1f, 0.4f},
+                });
+            }
+            if (NextRand01() < safeDt * 18.0f) {
+                addBatch_.push_back(bgl::gpu::GpuParticle{
+                    .posSize = {wp.x, car.trackGroundY + 0.18f, wp.z, 0.11f},
+                    .velLife = {-carFwd.x * 12.0f + (NextRand01() - 0.5f) * 3.0f, 0.9f + NextRand01() * 1.8f,
+                                -carFwd.z * 12.0f + (NextRand01() - 0.5f) * 3.0f, 0.18f},
+                    .color = {4.4f, 1.7f, 0.3f, 0.95f},
+                    .params = {0.18f, 1.4f, 0.6f, car.trackGroundY + 0.04f},
+                    .misc = {1.0f, 0.0f, 0.0f, 1.0f},
+                });
+            }
+        }
+    }
+
+    // 2c. Gravel / runoff dust & kicked-up pebbles (typeId=4)
+    if (!car.isAirborne && std::abs(car.d) > 6.7f && car.speedKmh > 40.0f) {
+        const glm::vec3& edgeWheel{(car.d >= 0.0f) ? smokeRR : smokeRL};
+        if (NextRand01() < safeDt * 45.0f) {
+            smokeBatch_.push_back(bgl::gpu::GpuParticle{
+                .posSize = {edgeWheel.x, car.trackGroundY + 0.22f, edgeWheel.z, 0.62f + 0.35f * NextRand01()},
+                .velLife = {-carFwd.x * 3.8f, 0.8f + NextRand01() * 1.1f, -carFwd.z * 3.8f, 0.55f},
+                .color = {0.48f, 0.39f, 0.28f, 0.38f},
+                .params = {0.55f, 0.15f, 1.4f, car.trackGroundY + 0.08f},
+                .misc = {0.0f, NextRand01() * 6.28f, (NextRand01() - 0.5f) * 2.0f, 0.65f},
+            });
+            addBatch_.push_back(bgl::gpu::GpuParticle{
+                .posSize = {edgeWheel.x, car.trackGroundY + 0.16f, edgeWheel.z, 0.08f + 0.06f * NextRand01()},
+                .velLife = {-carFwd.x * 6.5f + (NextRand01() - 0.5f) * 3.5f, 2.2f + NextRand01() * 2.8f,
+                            -carFwd.z * 6.5f + (NextRand01() - 0.5f) * 3.5f, 0.48f},
+                .color = {0.32f, 0.26f, 0.20f, 0.95f},
+                .params = {0.48f, 1.4f, 0.5f, car.trackGroundY + 0.04f},
+                .misc = {4.0f, NextRand01() * 6.28f, (NextRand01() - 0.5f) * 8.0f, 0.0f},
             });
         }
     }
@@ -235,7 +291,7 @@ void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu:
                                     : (nitroOn ? glm::vec4{0.45f, 2.8f, 4.6f, 0.95f}
                                                : glm::vec4{4.2f, 1.45f, 0.25f, 0.95f})};
             for (const glm::vec3& origin : {exhL, exhR}) {
-                const float life{nitroOn ? 0.13f : 0.09f};
+                const float life{nitroOn ? 0.09f : 0.065f};
                 const glm::vec3 vel{-carFwd * (nitroOn ? 18.0f : 9.5f) +
                                     carRight * ((NextRand01() - 0.5f) * 1.2f) + glm::vec3{0.0f, 0.2f, 0.0f}};
                 addBatch_.push_back(bgl::gpu::GpuParticle{
@@ -243,6 +299,7 @@ void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu:
                     .velLife = {vel.x, vel.y, vel.z, life},
                     .color = col,
                     .params = {life, 0.0f, 1.5f, car.trackGroundY + 0.05f},
+                    .misc = {3.0f, 0.0f, 0.0f, 1.0f},
                 });
             }
         }
@@ -278,8 +335,21 @@ void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu:
                 addBatch_.push_back(bgl::gpu::GpuParticle{
                     .posSize = {wp.x, car.trackGroundY + 0.12f, wp.z, 0.18f},
                     .velLife = {vel.x, vel.y, vel.z, life},
-                    .color = {0.85f, 0.94f, 1.05f, 0.45f},
+                    .color = {0.85f, 0.92f, 0.98f, 0.38f},
                     .params = {life, 0.85f, 1.4f, car.trackGroundY + 0.05f},
+                    .misc = {2.0f, NextRand01() * 6.28f, (NextRand01() - 0.5f) * 1.5f, 0.4f},
+                });
+            }
+            // Wide illuminated diffuser mist wake plume behind car
+            if (car.speedKmh > 55.0f && NextRand01() < 0.45f) {
+                const glm::vec3 midRear{0.5f * (exhL + exhR) + carRight * ((NextRand01() - 0.5f) * 1.1f)};
+                const float mistLife{0.42f + 0.22f * NextRand01()};
+                smokeBatch_.push_back(bgl::gpu::GpuParticle{
+                    .posSize = {midRear.x, car.trackGroundY + 0.45f, midRear.z, 0.78f + 0.45f * NextRand01()},
+                    .velLife = {-carFwd.x * 4.5f, 0.6f + 0.7f * NextRand01(), -carFwd.z * 4.5f, mistLife},
+                    .color = {0.85f, 0.88f, 0.92f, 0.18f},
+                    .params = {mistLife, -0.05f, 1.6f, car.trackGroundY + 0.15f},
+                    .misc = {2.0f, NextRand01() * 6.28f, (NextRand01() - 0.5f) * 1.0f, 0.6f},
                 });
             }
         }
@@ -340,7 +410,7 @@ void RacerVfx::UpdateAndEmit(bgl::gpu::GpuParticleSystem& additiveGpu, bgl::gpu:
         tailHalo.texture = haloTex_;
         tailHalo.position = tailPos - carFwd * 0.06f;
         tailHalo.size = car.isBraking ? glm::vec2{1.05f, 0.30f} : glm::vec2{0.82f, 0.22f};
-        tailHalo.color = car.isBraking ? glm::vec4{1.45f, 0.16f, 0.18f, 0.24f} : glm::vec4{0.16f, 0.85f, 1.05f, 0.16f};
+        tailHalo.color = car.isBraking ? glm::vec4{1.45f, 0.12f, 0.10f, 0.26f} : glm::vec4{0.98f, 0.10f, 0.08f, 0.18f};
         tailHalo.mode = bgl::core::BillboardMode::Spherical;
         tailHalo.blend = bgl::core::SpriteBlendMode::Alpha;
         tailHalo.depthTest = true;

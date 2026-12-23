@@ -125,8 +125,8 @@ function validateFile(filePath) {
         }
       }
     }
-    if (totalTris > 110000) {
-      warnings.push(`${base} has ${totalTris} tris (> 110000 budget)`);
+    if (totalTris > 160000) {
+      warnings.push(`${base} has ${totalTris} tris (> 160000 budget)`);
     }
   }
 

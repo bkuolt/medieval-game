@@ -120,7 +120,7 @@ void VerifyAabbMultiFlushIsolation(bgl::rhi::BackendType backend) {
     auto depthTexRes{dev.CreateTexture({
         .label = "AabbTestDepth",
         .size = {kWidth, kHeight, 1},
-        .format = bgl::rhi::Format::Depth24Plus,
+        .format = bgl::rhi::Format::Depth32Float,
         .usage = bgl::rhi::TextureUsage::RenderAttachment,
     })};
     ASSERT_TRUE(depthTexRes.has_value()) << depthTexRes.error();
@@ -128,7 +128,7 @@ void VerifyAabbMultiFlushIsolation(bgl::rhi::BackendType backend) {
     ASSERT_TRUE(depthViewRes.has_value()) << depthViewRes.error();
 
     bgl::gpu::AabbRenderer aabb;
-    auto initRes{aabb.Initialize(&dev, bgl::rhi::Format::RGBA8Unorm, 1, bgl::rhi::Format::Depth24Plus)};
+    auto initRes{aabb.Initialize(&dev, bgl::rhi::Format::RGBA8Unorm, 1, bgl::rhi::Format::Depth32Float)};
     ASSERT_TRUE(initRes.has_value()) << initRes.error();
     aabb.ResetFrameOffset();
 

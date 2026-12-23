@@ -123,10 +123,15 @@ fn fs_sky(in : VertexOutput) -> @location(0) vec4<f32> {
             let cloudDensity = smoothstep(coverageBias, coverageBias + 0.34, f0 * 0.78 + detail * 0.22);
             let horizonCloudFade = smoothstep(0.015, 0.22, rawDir.y);
 
+            // Beer-Lambert cloud self-shadowing toward the sun (darker bellies, crisp sunlit rims)
+            let fSun = skyFbmClouds((cloudProj + sunVector.xz * 0.045) * 1.35 + vec2<f32>(0.03, 0.015));
+            let sunDens = smoothstep(coverageBias, coverageBias + 0.34, fSun * 0.78 + detail * 0.22);
+            let transmittance = exp(-sunDens * 2.1);
             let forwardGlow = pow(clamp(cosSun * 0.5 + 0.5, 0.0, 1.0), 6.0);
-            let baseCloudLit = mix(vec3<f32>(0.42, 0.47, 0.56), vec3<f32>(0.98, 0.97, 0.96), max(dayFactor, 0.15));
+            let cloudShadow = mix(vec3<f32>(0.34, 0.40, 0.50), vec3<f32>(0.98, 0.97, 0.95), transmittance);
+            let baseCloudLit = mix(vec3<f32>(0.30, 0.35, 0.44), cloudShadow, max(dayFactor, 0.15));
             let cloudSunBoost = mix(vec3<f32>(1.0, 0.92, 0.78), vec3<f32>(1.35, 0.62, 0.28), twilight);
-            var cloudColor = baseCloudLit * diurnalScale + cloudSunBoost * forwardGlow * (0.45 * dayFactor);
+            var cloudColor = baseCloudLit * diurnalScale + cloudSunBoost * (forwardGlow * transmittance) * (0.48 * dayFactor);
             if (weatherMode == 1.0 || weatherMode == 2.0) {
                 cloudColor *= mix(1.0, 0.45, clamp(weatherIntensity, 0.0, 1.0));
             }

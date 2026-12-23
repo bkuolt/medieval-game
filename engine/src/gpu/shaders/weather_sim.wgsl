@@ -5,6 +5,7 @@ struct GpuParticle {
     velLife : vec4<f32>,
     color : vec4<f32>,
     params : vec4<f32>, // x = maxLife, y = gravityScale, z = drag, w = floorY
+    misc : vec4<f32>,   // x = typeId, y = rotRad, z = angularVel, w = growthOrHeat
 };
 
 struct WeatherSimUniforms {
@@ -84,5 +85,6 @@ fn cs_weather(@builtin(global_invocation_id) gid : vec3<u32>) {
 
     p.velLife.w = 1.0;
     p.params = vec4<f32>(1.0, 0.0, 0.0, -9999.0);
+    p.misc = vec4<f32>(select(2.0, 4.0, isSnow), fi * 0.37, select(0.0, 0.8, isSnow), 0.3);
     particles[idx] = p;
 }

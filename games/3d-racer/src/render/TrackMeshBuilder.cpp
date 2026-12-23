@@ -173,11 +173,14 @@ void EmitBarrierSide(TrackChunkGeometry& chunk, const std::vector<sim::TrackSamp
     if (type == sim::BarrierType::MetalGuardrail || type == sim::BarrierType::ConcreteWithRail) {
         const float baseOff{(type == sim::BarrierType::ConcreteWithRail) ? 0.36f : 0.20f};
         const float baseY{(type == sim::BarrierType::ConcreteWithRail) ? 0.92f : 0.35f};
+        // 6-point W-beam Armco guardrail profile (two corrugation crests + central valley)
         std::vector<ProfileNode> railProf{
-            {0.0f, baseY, 0.0f, 0.80f},
-            {0.0f, baseY + 0.34f, 0.5f, 1.0f},
-            {0.12f * sign, baseY + 0.34f, 0.75f, 1.0f},
-            {0.12f * sign, baseY, 1.0f, 0.80f},
+            {0.0f, baseY, 0.00f, 0.78f},
+            {0.09f * sign, baseY + 0.06f, 0.22f, 0.96f},
+            {0.02f * sign, baseY + 0.17f, 0.50f, 0.76f},
+            {0.09f * sign, baseY + 0.28f, 0.78f, 0.98f},
+            {0.0f, baseY + 0.34f, 0.92f, 0.85f},
+            {0.0f, baseY, 1.00f, 0.72f},
         };
         if (!isRightSide) {
             std::reverse(railProf.begin(), railProf.end());

@@ -49,7 +49,7 @@ public:
 
     /** @brief Creates wireframe pipeline, uniform ring, and initial dynamic vertex buffer. */
     core::Result<void> Initialize(rhi::Device* device, rhi::Format colorFormat, uint32_t sampleCount,
-                                  rhi::Format depthFormat = rhi::Format::Depth24Plus);
+                                  rhi::Format depthFormat = rhi::Format::Depth32Float);
     /** @brief Hot-reloads `aabb.wgsl` and rebuilds the wireframe pipeline. */
     core::Result<void> ReloadShader();
     /** @brief Releases all owned RHI buffers, layouts, and pipeline handles. */
@@ -83,7 +83,7 @@ private:
     rhi::Device* device_{nullptr};
     rhi::Format colorFormat_{rhi::Format::RGBA16Float};
     uint32_t sampleCount_{4};
-    rhi::Format depthFormat_{rhi::Format::Depth24Plus};
+    rhi::Format depthFormat_{rhi::Format::Depth32Float};
 
     PipelineLayoutHandle aabbPipelineLayout_{};
     RenderPipelineHandle aabbPipeline_{};

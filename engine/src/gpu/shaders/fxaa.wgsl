@@ -132,6 +132,13 @@ fn fs_fxaa(in : VsOut) -> @location(0) vec4<f32> {
         }
     }
 
+    // Apply 8-bit triangular dither AFTER FXAA so AA never reacts to dither noise (PP-16)
+    let dPx = in.pos.xy;
+    let n1 = fract(52.9829189 * fract(dot(dPx, vec2<f32>(0.06711056, 0.00583715))));
+    let n2 = fract(52.9829189 * fract(dot(dPx + vec2<f32>(17.0, 31.0), vec2<f32>(0.06711056, 0.00583715))));
+    let triDither = ((n1 + n2) - 1.0) * (1.0 / 255.0) * 0.85;
+    resultRgb = clamp(resultRgb + vec3<f32>(triDither), vec3<f32>(0.0), vec3<f32>(1.0));
+
     if (ubo.flags.x > 0.5) {
         resultRgb = srgbToLinear(resultRgb);
     }

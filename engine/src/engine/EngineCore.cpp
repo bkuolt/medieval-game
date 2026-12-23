@@ -134,7 +134,7 @@ core::Result<void> EngineCore::Initialize(const EngineCoreConfig& config) {
 
     if (auto spriteRes = spriteRenderer_.Initialize(gpuContext_.GetDevicePtr(), gpu::Context::GetHdrFormat(),
                                                     gpuContext_.GetPreferredFormat(), gpuContext_.GetSampleCount(),
-                                                    rhi::Format::Depth24Plus);
+                                                    gpu::Context::GetDepthFormat());
         !spriteRes) {
         BGL_LOG_WARN("Could not initialize SpriteRenderer: {}", spriteRes.error());
     }

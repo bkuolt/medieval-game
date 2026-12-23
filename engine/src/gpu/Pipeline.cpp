@@ -429,7 +429,7 @@ core::Result<void> PipelineManager::Initialize(rhi::Device* device, rhi::Format 
         (opaquePipeline_ != nullptr && blendPipeline_ != nullptr && postProcessPass_.IsInitialized() &&
          shadowPass_.IsInitialized() && sceneGlobalsBindGroup_ != nullptr && instanceBuffer_.GetBuffer() != nullptr);
 
-    if (auto res{aabbRenderer_.Initialize(device_, hdrFormat_, sampleCount_, rhi::Format::Depth24Plus)}; !res) {
+    if (auto res{aabbRenderer_.Initialize(device_, hdrFormat_, sampleCount_, rhi::Format::Depth32Float)}; !res) {
         BGL_LOG_WARN("Failed to initialize AabbRenderer: {}", res.error());
     }
 
@@ -527,7 +527,7 @@ core::Result<void> PipelineManager::CreateMainRenderPipelines(bool validateScope
         },
     }};
     const rhi::DepthStencilState opaqueDepth{
-        .format = rhi::Format::Depth24Plus,
+        .format = rhi::Format::Depth32Float,
         .depthWriteEnabled = true,
         .depthCompare = rhi::CompareOp::LessEqual,
     };
@@ -561,7 +561,7 @@ core::Result<void> PipelineManager::CreateMainRenderPipelines(bool validateScope
         },
     }};
     const rhi::DepthStencilState blendDepth{
-        .format = rhi::Format::Depth24Plus,
+        .format = rhi::Format::Depth32Float,
         .depthWriteEnabled = false,
         .depthCompare = rhi::CompareOp::LessEqual,
     };

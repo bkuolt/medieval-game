@@ -62,6 +62,7 @@ public:
     [[nodiscard]] std::string_view GetAdapterName() const noexcept { return device_.GetAdapterName(); }
     [[nodiscard]] rhi::Format GetPreferredFormat() const noexcept { return format_; }
     [[nodiscard]] static constexpr rhi::Format GetHdrFormat() noexcept { return rhi::Format::RGBA16Float; }
+    [[nodiscard]] static constexpr rhi::Format GetDepthFormat() noexcept { return rhi::Format::Depth32Float; }
     [[nodiscard]] rhi::TextureViewHandle GetHdrResolveView() const noexcept { return hdrResolveView_.Get(); }
     [[nodiscard]] rhi::TextureHandle GetHdrResolveTexture() const noexcept { return hdrResolveTexture_.Get(); }
     [[nodiscard]] rhi::TextureViewHandle GetDepthReadView() const noexcept { return depthReadView_.Get(); }

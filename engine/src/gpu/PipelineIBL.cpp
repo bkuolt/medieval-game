@@ -79,24 +79,24 @@ std::vector<float> PipelineManager::GenerateProceduralHdrCubemapFace(uint32_t fa
     const glm::vec3 baseSun{glm::length(sunDir) > 1e-5f ? glm::normalize(sunDir)
                                                         : glm::normalize(glm::vec3{0.35f, 1.0f, 0.25f})};
 
-    glm::vec3 zenith{0.16f, 0.42f, 0.92f};
-    glm::vec3 horizon{0.85f, 0.96f, 1.15f};
-    glm::vec3 ground{0.32f, 0.26f, 0.21f};
-    glm::vec3 bounce{0.48f, 0.38f, 0.28f};
+    glm::vec3 zenith{0.10f, 0.34f, 0.88f};
+    glm::vec3 horizon{0.62f, 0.78f, 0.96f};
+    glm::vec3 ground{0.14f, 0.13f, 0.12f};
+    glm::vec3 bounce{0.20f, 0.18f, 0.16f};
     glm::vec3 sunColor{12.0f, 11.2f, 9.6f};
     glm::vec3 keyDir{baseSun};
     glm::vec3 fillDir{glm::normalize(glm::vec3{-baseSun.x, 0.5f, -baseSun.z})};
-    glm::vec3 fillColor{1.2f, 1.5f, 2.1f};
+    glm::vec3 fillColor{0.0f, 0.0f, 0.0f}; // Natural Rayleigh/Mie sky + ground bounce without artificial fill blob
 
     switch (preset) {
     case EnvironmentPreset::SunsetStudio:
-        zenith = glm::vec3{0.18f, 0.14f, 0.42f};
-        horizon = glm::vec3{2.10f, 0.82f, 0.34f};
-        ground = glm::vec3{0.22f, 0.14f, 0.12f};
-        bounce = glm::vec3{0.65f, 0.30f, 0.18f};
+        zenith = glm::vec3{0.14f, 0.15f, 0.42f};
+        horizon = glm::vec3{1.85f, 0.74f, 0.30f};
+        ground = glm::vec3{0.14f, 0.13f, 0.12f};
+        bounce = glm::vec3{0.28f, 0.18f, 0.13f};
         keyDir = (glm::length(sunDir) > 1e-5f) ? baseSun : glm::normalize(glm::vec3{0.78f, 0.28f, 0.55f});
         sunColor = glm::vec3{18.0f, 7.5f, 2.8f};
-        fillColor = glm::vec3{0.55f, 0.85f, 1.85f};
+        fillColor = glm::vec3{0.0f, 0.0f, 0.0f};
         break;
     case EnvironmentPreset::OvercastAtelier:
         zenith = glm::vec3{1.35f, 1.42f, 1.50f};

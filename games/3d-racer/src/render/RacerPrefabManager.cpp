@@ -398,7 +398,7 @@ bgl::core::Result<CarVisualRig> RacerPrefabManager::SpawnCarInternal(std::string
         bgl::scene::PunctualLight tail{};
         tail.name = "PlayerTaillight";
         tail.type = bgl::scene::LightType::Point;
-        tail.color = {0.18f, 0.85f, 1.0f};
+        tail.color = {0.95f, 0.08f, 0.08f};
         tail.intensity = 1.1f;
         tail.range = 6.5f;
         rig.taillightLightIdx = attachLightNode(rig.taillightCenter, glm::vec3{0.0f, 0.0f, 0.40f},
@@ -572,7 +572,7 @@ void RacerPrefabManager::SyncCarPose(bgl::scene::Scene& targetScene, CarVisualRi
     }
     if (rig.taillightLightIdx >= 0 && static_cast<size_t>(rig.taillightLightIdx) < targetScene.lights.size()) {
         auto& l{targetScene.lights[static_cast<size_t>(rig.taillightLightIdx)]};
-        l.color = isBraking ? glm::vec3{1.0f, 0.14f, 0.16f} : glm::vec3{0.14f, 0.88f, 1.0f};
+        l.color = isBraking ? glm::vec3{1.0f, 0.12f, 0.10f} : glm::vec3{0.95f, 0.08f, 0.08f};
         l.intensity = isBraking ? (isNight ? 6.5f : 3.0f) : (isNight ? 2.4f : 0.85f);
     }
 

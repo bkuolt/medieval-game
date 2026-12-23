@@ -15,13 +15,23 @@ var<workgroup> sharedLogLum : array<f32, 64>;
 fn cs_auto_exposure(@builtin(local_invocation_id) lid : vec3<u32>,
                     @builtin(local_invocation_index) lidx : u32) {
     let dims = textureDimensions(hdrSrcTex);
-    let stepPos = vec2<f32>(vec2<u32>(lid.x, lid.y)) + vec2<f32>(0.5);
-    let sampleCoord = clamp(vec2<i32>((stepPos / 8.0) * vec2<f32>(dims)), vec2<i32>(0), vec2<i32>(dims) - vec2<i32>(1));
-    let rawCol = textureLoad(hdrSrcTex, sampleCoord, 0).rgb;
-    let isFiniteCol = all(rawCol >= vec3<f32>(0.0)) && all(rawCol < vec3<f32>(65504.0));
-    let col = select(vec3<f32>(0.0), rawCol, isFiniteCol);
-    let lum = dot(col, vec3<f32>(0.2126, 0.7152, 0.0722));
-    sharedLogLum[lidx] = log2(clamp(lum, 1e-3, 64.0));
+    let maxCoord = vec2<i32>(dims) - vec2<i32>(1);
+    let baseUv = (vec2<f32>(vec2<u32>(lid.x, lid.y)) + vec2<f32>(0.5)) / 8.0;
+    var sumLogLum = 0.0;
+    // 4x4 stratified box average per thread = 1024 distributed samples -> rock-solid flicker-free eye adaptation
+    for (var sy : i32 = 0; sy < 4; sy = sy + 1) {
+        for (var sx : i32 = 0; sx < 4; sx = sx + 1) {
+            let subOff = (vec2<f32>(f32(sx), f32(sy)) + vec2<f32>(0.5)) / (4.0 * 8.0) - vec2<f32>(0.5 / 8.0);
+            let uv = clamp(baseUv + subOff, vec2<f32>(0.0), vec2<f32>(0.9999));
+            let sampleCoord = clamp(vec2<i32>(uv * vec2<f32>(dims)), vec2<i32>(0), maxCoord);
+            let rawCol = textureLoad(hdrSrcTex, sampleCoord, 0).rgb;
+            let isFiniteCol = all(rawCol >= vec3<f32>(0.0)) && all(rawCol < vec3<f32>(65504.0));
+            let col = select(vec3<f32>(0.0), rawCol, isFiniteCol);
+            let lum = dot(col, vec3<f32>(0.2126, 0.7152, 0.0722));
+            sumLogLum += log2(clamp(lum, 1e-3, 64.0));
+        }
+    }
+    sharedLogLum[lidx] = sumLogLum * (1.0 / 16.0);
 
     workgroupBarrier();
 

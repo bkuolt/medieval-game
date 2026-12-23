@@ -80,7 +80,7 @@ bgl::core::Result<void> TrackPass::Initialize(bgl::rhi::Device* device, bgl::rhi
         },
     }};
     const bgl::rhi::DepthStencilState depthState{
-        .format = bgl::rhi::Format::Depth24Plus,
+        .format = bgl::rhi::Format::Depth32Float,
         .depthWriteEnabled = true,
         .depthCompare = bgl::rhi::CompareOp::Less,
     };

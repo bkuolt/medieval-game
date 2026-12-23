@@ -125,17 +125,17 @@ bool Context::CreateRenderBuffers() {
         return false;
     }
 
-    CreateRenderTarget(device_, width_, height_, rhi::Format::Depth24Plus,
+    CreateRenderTarget(device_, width_, height_, GetDepthFormat(),
                        rhi::TextureUsage::RenderAttachment | rhi::TextureUsage::TextureBinding, sampleCount_,
                        "DepthBuffer", depthTexture_, depthView_);
     if (!depthTexture_ || !depthView_) {
-        BGL_LOG_ERROR("Failed to create Depth24Plus render target ({}x{})", width_, height_);
+        BGL_LOG_ERROR("Failed to create Depth32Float render target ({}x{})", width_, height_);
         return false;
     }
 
     auto readViewRes{device_.CreateTextureView(depthTexture_.Get(), {
                                                                         .label = "DepthBuffer_ReadOnlyView",
-                                                                        .format = rhi::Format::Depth24Plus,
+                                                                        .format = GetDepthFormat(),
                                                                         .dimension = rhi::TextureViewDimension::View2D,
                                                                         .baseMipLevel = 0,
                                                                         .mipLevelCount = 1,
@@ -160,7 +160,7 @@ bool Context::CreateRenderBuffers() {
         }
     }
 
-    BGL_LOG_INFO("RHI HDR Render Buffers created ({}x{}, Color: RGBA16Float, Depth: Depth24Plus, MSAA: {}x)", width_,
+    BGL_LOG_INFO("RHI HDR Render Buffers created ({}x{}, Color: RGBA16Float, Depth: Depth32Float, MSAA: {}x)", width_,
                  height_, sampleCount_);
     return true;
 }
