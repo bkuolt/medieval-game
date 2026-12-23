@@ -10,6 +10,7 @@
 #include "app/HapticMixer.hpp"
 #include "app/InputRouter.hpp"
 #include "app/SaveManager.hpp"
+#include "core/Sprite.hpp"
 #include "core/Types.hpp"
 #include "engine/EngineCore.hpp"
 #include "gpu/GpuParticleSystem.hpp"
@@ -158,8 +159,23 @@ private:
     float baseBloomIntensity_{0.28f};
     bool paused_{false};
     bool useMph_{false};
+    uint8_t colorblindMode_{0};
+    uint8_t playerLiveryIdx_{0};
     bool showTelemetry_{false};
     bool showTuning_{false};
+    // Beta-06: 20 s Instant-Replay ring buffer (400 frames @ 20 Hz)
+    struct ReplayFrame {
+        sim::ArcadeCarState player{};
+        std::array<sim::ArcadeCarState, sim::AiRivalController::kNumRivals> rivals{};
+        glm::vec3 camPos{0.0f};
+        glm::vec3 camTarget{0.0f};
+    };
+    std::vector<ReplayFrame> replayBuf_{};
+    size_t replayWriteIdx_{0};
+    bool replayActive_{false};
+    float replayRecordAccum_{0.0f};
+    float replayCursor_{0.0f};
+    std::shared_ptr<bgl::core::SpriteTexture> lampHaloTex_{};
     bool recordSubmittedForFinish_{false};
     bool newRecordAchieved_{false};
     float lastThrottleInput_{0.0f};

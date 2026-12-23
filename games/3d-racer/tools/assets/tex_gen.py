@@ -43,6 +43,23 @@ def write_png_rgb(path: str, rgb_u8: np.ndarray) -> str:
     return path
 
 
+def write_png_rgba(path: str, rgba_u8: np.ndarray) -> str:
+    """Write an (H, W, 4) uint8 numpy array to an RGBA PNG file without PIL."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    arr = np.ascontiguousarray(np.clip(rgba_u8, 0, 255), dtype=np.uint8)
+    h, w, c = arr.shape
+    assert c == 4, f"Expected RGBA image, got shape {arr.shape}"
+    raw = np.concatenate([np.zeros((h, 1), dtype=np.uint8), arr.reshape(h, w * 4)], axis=1).tobytes()
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+    idat = zlib.compress(raw, level=6)
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(_png_chunk(b"IHDR", ihdr))
+        f.write(_png_chunk(b"IDAT", idat))
+        f.write(_png_chunk(b"IEND", b""))
+    return path
+
+
 def _height_to_normal(height: np.ndarray, strength: float = 2.0, tile: bool = True) -> np.ndarray:
     """Convert scalar heightfield [0..1] into tangent-space OpenGL RGB uint8 normal map."""
     h = height.astype(np.float32)
@@ -359,6 +376,67 @@ def gen_wood_plank(size: int = 512) -> dict[str, str]:
     }
 
 
+def gen_leaf_card(size: int = 512) -> dict[str, str]:
+    """Natural broad-leaf twig sprig cluster with RGBA alpha cutout for glTF alphaMode=MASK."""
+    u, v = _grid_uv(size)
+    noise = _tile_noise(size, seed=77, octaves=4, base_freq=8)
+    alpha = np.zeros((size, size), dtype=np.float32)
+    h = np.zeros((size, size), dtype=np.float32)
+    shade = np.zeros((size, size), dtype=np.float32)
+
+    # Central woody stem
+    stem_d = np.abs(u - 0.5 + 0.03 * np.sin(v * 6.0))
+    stem_mask = (stem_d < 0.012) & (v > 0.06) & (v < 0.86)
+    alpha = np.maximum(alpha, stem_mask.astype(np.float32))
+    shade = np.where(stem_mask, 0.25, shade)
+
+    rng = np.random.default_rng(42)
+    leaves = [
+        (0.50, 0.80, 0.00, 0.16, 0.085),
+        (0.32, 0.68, 0.65, 0.17, 0.085),
+        (0.68, 0.67, -0.68, 0.17, 0.085),
+        (0.24, 0.50, 1.05, 0.18, 0.090),
+        (0.76, 0.51, -1.02, 0.18, 0.090),
+        (0.36, 0.34, 0.82, 0.17, 0.088),
+        (0.64, 0.35, -0.80, 0.17, 0.088),
+        (0.50, 0.54, 0.12, 0.15, 0.082),
+        (0.28, 0.22, 1.15, 0.14, 0.072),
+        (0.72, 0.21, -1.12, 0.14, 0.072),
+        (0.42, 0.64, 0.42, 0.14, 0.075),
+        (0.58, 0.60, -0.45, 0.14, 0.075),
+        (0.46, 0.42, 0.28, 0.14, 0.078),
+        (0.55, 0.25, -0.35, 0.13, 0.070),
+    ]
+    for cx, cy, ang, lx, ly in leaves:
+        ca, sa = np.cos(ang), np.sin(ang)
+        du = u - cx
+        dv = v - cy
+        lu = ca * du + sa * dv
+        lv = -sa * du + ca * dv
+        # Slightly serrated elliptical leaf silhouette with pointed tip
+        taper = np.clip(1.0 - 0.38 * (lu / max(lx, 1e-4)), 0.45, 1.35)
+        dist = np.sqrt((lu / lx) ** 2 + (lv / (ly * taper)) ** 2)
+        dist += 0.04 * np.sin(np.arctan2(lv, lu) * 10.0)
+        leaf_m = (dist <= 1.0).astype(np.float32)
+        tone = float(rng.uniform(0.72, 1.16))
+        vein = np.exp(-((lv / (ly * 0.12)) ** 2)) * 0.18
+        local_h = np.clip(1.0 - dist * 0.65 + vein, 0.0, 1.0)
+        alpha = np.maximum(alpha, leaf_m)
+        h = np.where(leaf_m > 0.5, np.maximum(h, local_h), h)
+        shade = np.where(leaf_m > 0.5, tone * (0.78 + 0.32 * local_h), shade)
+
+    r = np.clip((0.15 + 0.16 * noise) * shade + 0.04 * stem_mask, 0.0, 1.0)
+    g = np.clip((0.36 + 0.22 * noise) * shade - 0.08 * stem_mask, 0.0, 1.0)
+    b = np.clip((0.11 + 0.09 * noise) * shade, 0.0, 1.0)
+    rgba = np.stack([r, g, b, np.clip(alpha, 0.0, 1.0)], axis=-1) * 255.0
+    rough = np.clip(0.56 + 0.24 * (1.0 - noise), 0.38, 0.88)
+    return {
+        "base": write_png_rgba(os.path.join(CACHE_DIR, "leaf_card_base.png"), rgba),
+        "normal": write_png_rgb(os.path.join(CACHE_DIR, "leaf_card_normal.png"), _height_to_normal(h, strength=3.0, tile=False)),
+        "mr": write_png_rgb(os.path.join(CACHE_DIR, "leaf_card_mr.png"), _pack_mr(np.zeros_like(rough), rough)),
+    }
+
+
 def generate_all(size: int = 512) -> dict[str, dict[str, str]]:
     os.makedirs(CACHE_DIR, exist_ok=True)
     return {
@@ -371,6 +449,7 @@ def generate_all(size: int = 512) -> dict[str, dict[str, str]]:
         "bark_palm": gen_bark_palm(size),
         "bark_pine": gen_bark_pine(size),
         "wood_plank": gen_wood_plank(size),
+        "leaf_card": gen_leaf_card(size),
     }
 
 
@@ -386,6 +465,7 @@ def get_tex_paths(name: str) -> dict[str, str]:
         "bark_palm": ("base", "normal", "mr", "occ"),
         "bark_pine": ("base", "normal", "mr", "occ"),
         "wood_plank": ("base", "normal", "mr", "occ"),
+        "leaf_card": ("base", "normal", "mr"),
     }
     keys = expected_keys[name]
     paths = {k: os.path.join(CACHE_DIR, f"{name}_{k}.png") for k in keys}
@@ -401,6 +481,7 @@ def get_tex_paths(name: str) -> dict[str, str]:
         "bark_palm": gen_bark_palm,
         "bark_pine": gen_bark_pine,
         "wood_plank": gen_wood_plank,
+        "leaf_card": gen_leaf_card,
     }
     return generators[name]()
 

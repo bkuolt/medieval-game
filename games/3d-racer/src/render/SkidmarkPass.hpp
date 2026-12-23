@@ -13,6 +13,8 @@
 #include <array>
 #include <cstdint>
 #include <glm/glm.hpp>
+#include <span>
+#include <vector>
 
 namespace racer::render {
 
@@ -44,7 +46,15 @@ public:
     void EmitWheelTrail(int wheelIdx, const glm::vec3& contactPos, const glm::vec3& rightDir, float alpha, bool active);
     void Clear() noexcept;
 
-    void Render(bgl::rhi::RenderPassEncoder& transparentPass, const bgl::gpu::FrameView& frameView);
+    struct ContactShadowDesc {
+        glm::vec3 worldPos{0.0f};
+        float yawRad{0.0f};
+        float groundY{0.0f};
+        float heightAboveGroundM{0.0f};
+    };
+
+    void Render(bgl::rhi::RenderPassEncoder& transparentPass, const bgl::gpu::FrameView& frameView,
+                std::span<const ContactShadowDesc> contactShadows = {});
 
     void Shutdown() noexcept;
 
@@ -58,6 +68,7 @@ private:
     bgl::gpu::BindGroupHandle bindGroup_{};
     bgl::gpu::BufferHandle vb_{};
     bgl::gpu::BufferHandle ib_{};
+    bgl::gpu::BufferHandle contactVb_{};
 
     uint32_t writeCursor_{0};
     uint32_t activeQuads_{0};

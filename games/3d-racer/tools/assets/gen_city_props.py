@@ -218,33 +218,93 @@ def build_highway_gantry():
 
 
 def build_city_tree():
-    """Boulevard urban tree with textured bark & lush layered canopy (City_Tree_Leaf -> GPU wind!)."""
+    """Boulevard urban tree with textured bark, branching boughs & 44 curved alpha-MASK leaf cards."""
     reset_scene()
     mat_bark = make_textured_pbr_mat("City_Bark", get_tex_paths("bark_pine"), uv_scale=2.0)
-    mat_leaf = make_pbr_mat("City_Tree_Leaf", "#348C3C", roughness=0.58, double_sided=True)
+    mat_leaf = make_textured_pbr_mat(
+        "City_Tree_Leaf",
+        get_tex_paths("leaf_card"),
+        normal_strength=0.95,
+        uv_scale=1.0,
+        double_sided=True,
+        alpha_mask_cutoff=0.45,
+    )
     mat_planter = make_pbr_mat("City_Planter", "#7A828C", roughness=0.80)
     obj, mesh = new_mesh_obj("CityTree", [mat_bark, mat_leaf, mat_planter])
     bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
 
+    # Planter curb & flared trunk + 5 angled secondary branches
     add_box(bm, (0.0, 0.0, 0.25), (1.8, 1.8, 0.50), mat_idx=2, bevel_w=0.06)
-    add_cone(bm, (0.0, 0.0, 2.4), 0.28, 0.16, 4.4, segments=14, mat_idx=0)
-    clusters = [
-        ((0.0, 0.0, 5.2), 1.95),
-        ((1.1, 0.5, 4.6), 1.35),
-        ((-1.1, 0.4, 4.5), 1.35),
-        ((0.3, -1.0, 4.7), 1.30),
-        ((-0.2, 1.0, 4.8), 1.25),
-        ((0.0, 0.0, 6.3), 1.20),
+    add_cone(bm, (0.0, 0.0, 2.2), 0.30, 0.14, 4.1, segments=12, mat_idx=0)
+    branches = [
+        ((0.0, 0.0, 3.6), (0.95, 0.35, 5.15)),
+        ((0.0, 0.0, 3.5), (-0.90, 0.55, 4.95)),
+        ((0.0, 0.0, 3.7), (0.30, -1.05, 5.20)),
+        ((0.0, 0.0, 3.8), (-0.35, 0.95, 5.45)),
+        ((0.0, 0.0, 4.0), (0.05, 0.05, 6.20)),
     ]
-    for pos, rad in clusters:
-        ret = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=rad)
-        for v in ret["verts"]:
-            p = v.co
-            d = 0.86 + 0.16 * math.sin(p.x * 3.1 + p.y * 2.5)
-            v.co = Vector((pos[0] + p.x * d, pos[1] + p.y * d, pos[2] + p.z * 0.82 * d))
+    for p0, p1 in branches:
+        v0, v1 = Vector(p0), Vector(p1)
+        d = v1 - v0
+        mid = (v0 + v1) * 0.5
+        quat = Vector((0.0, 0.0, 1.0)).rotation_difference(d.normalized())
+        ret = bmesh.ops.create_cone(
+            bm, cap_ends=True, cap_tris=True, segments=8, radius1=0.11, radius2=0.045, depth=d.length
+        )
+        m = Matrix.Translation(mid) @ quat.to_matrix().to_4x4()
+        bmesh.ops.transform(bm, matrix=m, verts=ret["verts"])
         for f in {f for v in ret["verts"] for f in v.link_faces}:
-            f.material_index = 1
+            f.material_index = 0
             f.smooth = True
+
+    def add_curved_leaf_card(origin: Vector, yaw: float, pitch: float, roll: float, width: float, length: float):
+        rot = (
+            Matrix.Rotation(yaw, 4, "Z")
+            @ Matrix.Rotation(pitch, 4, "X")
+            @ Matrix.Rotation(roll, 4, "Y")
+        )
+        cols = (-0.5, 0.0, 0.5)
+        rows = (0.0, 0.52, 1.0)
+        grid = []
+        for ry in rows:
+            row_v = []
+            for cx in cols:
+                arch_z = 0.24 * width * (1.0 - (cx * 2.0) ** 2) - 0.16 * length * (ry ** 2)
+                local = Vector((cx * width, ry * length, arch_z))
+                world = origin + (rot @ local)
+                row_v.append((bm.verts.new(world), (cx + 0.5, ry)))
+            grid.append(row_v)
+        for r in range(2):
+            for c in range(2):
+                v00, uv00 = grid[r][c]
+                v10, uv10 = grid[r][c + 1]
+                v11, uv11 = grid[r + 1][c + 1]
+                v01, uv01 = grid[r + 1][c]
+                f = bm.faces.new((v00, v10, v11, v01))
+                f.material_index = 1
+                f.smooth = True
+                for lp, uv in zip(f.loops, (uv00, uv10, uv11, uv01)):
+                    lp[uv_layer].uv = uv
+
+    card_anchors = [
+        (0.0, 0.0, 5.75, 1.05),
+        (0.95, 0.35, 5.05, 0.95),
+        (-0.90, 0.55, 4.85, 0.95),
+        (0.30, -1.05, 5.10, 0.95),
+        (-0.35, 0.95, 5.30, 0.95),
+        (0.05, 0.05, 6.45, 0.82),
+        (0.60, -0.45, 4.45, 0.88),
+        (-0.62, -0.48, 4.55, 0.88),
+    ]
+    for ai, (ax, ay, az, sc) in enumerate(card_anchors):
+        origin = Vector((ax, ay, az))
+        count = 6 if ai < 5 else 4
+        for ci in range(count):
+            yaw = (ci / count) * 2.0 * math.pi + ai * 0.73
+            pitch = -0.35 + 0.52 * ((ci + ai) % 3) / 2.0
+            roll = 0.25 * math.sin(ai * 1.9 + ci * 2.1)
+            add_curved_leaf_card(origin, yaw, pitch, roll, 1.75 * sc, 1.95 * sc)
 
     finish_mesh(bm, mesh)
     prepare_and_export_glb(os.path.join(OUT_DIR, "city_tree.glb"))
@@ -333,6 +393,10 @@ def build_city_start_arch():
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
+    if "--only-tree" in sys.argv:
+        build_city_tree()
+        print("Rebuilt city_tree.glb with alpha-MASK foliage cards.")
+        return
     build_suspension_bridge()
     build_skyscraper("skyscraper_a.glb", w=24.0, d=20.0, h=96.0, glass_hex="#285078", glow_hex="#FFE2A8", tiers=3)
     build_skyscraper("skyscraper_b.glb", w=30.0, d=22.0, h=72.0, glass_hex="#204260", glow_hex="#7CEAFF", tiers=2)

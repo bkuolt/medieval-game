@@ -419,8 +419,9 @@ bgl::core::Result<CarVisualRig> RacerPrefabManager::SpawnCarInternal(std::string
 }
 
 bgl::core::Result<CarVisualRig> RacerPrefabManager::SpawnPlayerCar(std::string_view prefabId,
-                                                                   bgl::scene::Scene& targetScene) {
-    return SpawnCarInternal(prefabId, targetScene, "PlayerCarWrapper", true, false, false);
+                                                                   bgl::scene::Scene& targetScene,
+                                                                   const std::optional<glm::vec3>& paintTint) {
+    return SpawnCarInternal(prefabId, targetScene, "PlayerCarWrapper", true, false, false, paintTint);
 }
 
 bgl::core::Result<CarVisualRig> RacerPrefabManager::SpawnRivalCar(std::string_view prefabId,
@@ -990,7 +991,24 @@ void RacerPrefabManager::PopulateTrackScenery(const sim::TrackDef& trackDef, con
                         prefabFile != "rock_islet.glb") {
                         return; // Keep land props out of water
                     }
-                    pos.y = groundY - 0.08f;
+                    const bool isWideCliff{prefabFile == "cliff_a.glb" || prefabFile == "cliff_b.glb" ||
+                                           prefabFile == "rock_islet.glb"};
+                    if (isWideCliff) {
+                        constexpr float kSampleR{5.5f};
+                        const float minCornerY{std::min({
+                            groundY,
+                            EvaluateBiomeTerrainHeight(pos.x + kSampleR, pos.z, track, biome),
+                            EvaluateBiomeTerrainHeight(pos.x - kSampleR, pos.z, track, biome),
+                            EvaluateBiomeTerrainHeight(pos.x, pos.z + kSampleR, track, biome),
+                            EvaluateBiomeTerrainHeight(pos.x, pos.z - kSampleR, track, biome),
+                        })};
+                        pos.y = minCornerY - 1.35f;
+                    } else if (prefabFile.find("rock") != std::string::npos ||
+                               prefabFile.find("boulder") != std::string::npos) {
+                        pos.y = groundY - 0.28f;
+                    } else {
+                        pos.y = groundY - 0.08f;
+                    }
                 }
 
                 const float trackYaw{std::atan2(smp.tangent.x, -smp.tangent.z)};
@@ -999,6 +1017,9 @@ void RacerPrefabManager::PopulateTrackScenery(const sim::TrackDef& trackDef, con
                     yawRad = trackYaw + (sideSign * 0.18f);
                 } else if (prefabFile == "streetlamp.glb") {
                     yawRad = trackYaw + ((sideSign < 0.0f) ? 0.0f : 3.14159265f);
+                    if (outAnims && outAnims->streetlampPositions.size() < 32u) {
+                        outAnims->streetlampPositions.push_back(pos + glm::vec3{0.0f, 6.2f, 0.0f});
+                    }
                     // Add selected streetlamp point lights within Forward+ 32-light budget
                     if (lampLightCount < 8u && targetScene.lights.size() < 29u &&
                         (static_cast<int>(s) % 96 < static_cast<int>(zone.spacingM))) {

@@ -7,10 +7,14 @@
 #include "core/Log.hpp"
 #include "core/NetworkFetcher.hpp"
 #include "core/Version.hpp"
+#include "engine/InputBackend.hpp"
+#include "engine/InputState.hpp"
 #include "gpu/ShaderManager.hpp"
 #include "scene/RayPicker.hpp"
+#include "scene/TextureDecoder.hpp"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -109,6 +113,7 @@ core::Result<void> EngineCore::Initialize(const EngineCoreConfig& config) {
         Shutdown();
         return res;
     }
+    gpuProfiler_.Initialize(gpuContext_.GetDevicePtr());
 
     if (auto res = pipelineManager_.Initialize(gpuContext_.GetDevicePtr(), gpuContext_.GetPreferredFormat(),
                                                gpuContext_.GetSampleCount());
@@ -151,8 +156,10 @@ core::Result<void> EngineCore::Initialize(const EngineCoreConfig& config) {
     }
 
     loggedFirstFrame_ = false;
+    isHeadless_ = config.headless;
     initialized_ = true;
     running_ = true;
+    GetInputState().SetActiveGamepad(&gamepad_);
     for (const auto& mod : modules_) {
         if (mod && std::find(attachedModules_.begin(), attachedModules_.end(), mod) == attachedModules_.end()) {
             if (auto modRes{mod->OnAttach(*this)}; !modRes) {
@@ -408,7 +415,8 @@ void EngineCore::Render() {
     }
     OnBeforeGpuSimulate(gpuContext_.GetCommandEncoder(), lastDeltaTime_);
 
-    rhi::RenderPassEncoder hdrPass{gpuContext_.BeginFrame()};
+    gpuProfiler_.BeginFrame();
+    rhi::RenderPassEncoder hdrPass{gpuContext_.BeginFrame(gpuProfiler_.BeginPass("Opaque"))};
     if (!hdrPass) {
         gpuContext_.AbortFrame();
         return;
@@ -450,7 +458,7 @@ void EngineCore::Render() {
         pipelineManager_.GetPostProcessPass().PreLinearizeDepth(
             gpuContext_.GetCommandEncoder(), gpuContext_.GetDepthReadView(), gpuContext_.GetSampleCount(),
             camera_.GetProjectionMatrix(), gpuContext_.GetWidth(), gpuContext_.GetHeight());
-        transparentPass = gpuContext_.OpenTransparentPass();
+        transparentPass = gpuContext_.OpenTransparentPass(gpuProfiler_.BeginPass("Transparent"));
         if (!transparentPass) {
             gpuContext_.AbortFrame();
             return;
@@ -523,7 +531,7 @@ void EngineCore::Render() {
     }
 
     // 7. Open Swapchain pass (1x), finish FXAA / Tonemap, and draw HUD + retained UI crisp on top
-    rhi::RenderPassEncoder swapchainPass{gpuContext_.BeginSwapchainPass()};
+    rhi::RenderPassEncoder swapchainPass{gpuContext_.BeginSwapchainPass(gpuProfiler_.BeginPass("Swapchain"))};
     if (!swapchainPass) {
         gpuContext_.AbortFrame();
         return;
@@ -541,11 +549,18 @@ void EngineCore::Render() {
         }
     }
 
+    swapchainPass.End();
+    gpuProfiler_.ResolveFrame(gpuContext_.GetCommandEncoder());
     gpuContext_.EndFrame(swapchainPass);
+    gpuProfiler_.PollReadback();
     pipelineManager_.PollRayTracingTimestamps();
 }
 
 void EngineCore::Shutdown() {
+    ClearSelection();
+    if (GetInputState().ActiveGamepad() == &gamepad_) {
+        GetInputState().SetActiveGamepad(nullptr);
+    }
     const bool hadActiveState = initialized_ || sdlInitialized_ || nativeWindow_ != nullptr ||
                                 gpuContext_.IsInitialized() || soundEngine_.IsInitialized() || activeScene_ != nullptr;
 
@@ -559,6 +574,7 @@ void EngineCore::Shutdown() {
 
     renderFeatures_.clear();
     gpuParticles_.Shutdown();
+    gpuProfiler_.Shutdown();
     activeScene_.reset();
     quadtree_.reset();
     gltfLoader_.reset();
@@ -581,9 +597,213 @@ void EngineCore::Shutdown() {
     initialized_ = false;
     running_ = false;
     loggedFirstFrame_ = false;
+    isHeadless_ = false;
+    clickSoundChecked_ = false;
+    clickSoundAvailable_ = false;
     if (hadActiveState) {
         BGL_LOG_INFO("bgl Engine shutdown completed cleanly.");
     }
+}
+
+void EngineCore::HandleWindowResize(uint32_t fallbackW, uint32_t fallbackH) {
+    uint32_t w{std::max<uint32_t>(1u, fallbackW)};
+    uint32_t h{std::max<uint32_t>(1u, fallbackH)};
+#if defined(BGL_PLATFORM_NATIVE)
+    if (nativeWindow_) {
+        int drawW{static_cast<int>(w)};
+        int drawH{static_cast<int>(h)};
+#if SDL_VERSION_ATLEAST(2, 26, 0)
+        SDL_GetWindowSizeInPixels(nativeWindow_, &drawW, &drawH);
+#else
+        SDL_GetWindowSize(nativeWindow_, &drawW, &drawH);
+#endif
+        if (drawW > 0 && drawH > 0) {
+            w = static_cast<uint32_t>(drawW);
+            h = static_cast<uint32_t>(drawH);
+        }
+    }
+#endif
+    if (w == gpuContext_.GetWidth() && h == gpuContext_.GetHeight()) {
+        return;
+    }
+    gpuContext_.Resize(w, h);
+    pipelineManager_.GetPostProcessPass().InvalidateBindGroup();
+    OnResize(w, h);
+}
+
+void EngineCore::OnFileDropUri(std::string_view sanitizedUri) {
+    if (auto loadRes{LoadSceneFromUri(sanitizedUri)}; !loadRes) {
+        BGL_LOG_ERROR("Failed to load dropped asset/URL '{}': {}", core::SanitizeForLog(sanitizedUri),
+                      core::SanitizeForLog(loadRes.error()));
+    }
+}
+
+bool EngineCore::PumpPlatformEvents(float dt, ui::UiInputState* optionalUiInput) {
+    if (!running_) {
+        return false;
+    }
+    const float safeDt{(std::isfinite(dt) && dt > 0.0f) ? dt : 0.016f};
+#if defined(BGL_PLATFORM_NATIVE)
+    BeginInputFrame();
+    std::string pendingDropUri{};
+    if (nativeWindow_) {
+        SDL_Event event{};
+        while (SDL_PollEvent(&event)) {
+            FeedSdlEvent(event);
+            if (optionalUiInput) {
+                FeedUiSdlEvent(event, *optionalUiInput);
+            }
+            if (event.type == SDL_QUIT) {
+                RequestClose();
+                OnPlatformEvent(event);
+                return false;
+            }
+            if (event.type == SDL_WINDOWEVENT && (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
+                                                  event.window.event == SDL_WINDOWEVENT_RESIZED)) {
+                const uint32_t fw{static_cast<uint32_t>(std::max(1, static_cast<int>(event.window.data1)))};
+                const uint32_t fh{static_cast<uint32_t>(std::max(1, static_cast<int>(event.window.data2)))};
+                HandleWindowResize(fw, fh);
+            } else if (event.type == SDL_DROPFILE || event.type == SDL_DROPTEXT) {
+                if (char* droppedStr{event.drop.file}) {
+                    const std::string sanitized{core::NetworkFetcher::SanitizeUri(droppedStr)};
+                    if (!sanitized.empty()) {
+                        pendingDropUri = sanitized;
+                    }
+                    SDL_free(droppedStr);
+                }
+            }
+            OnPlatformEvent(event);
+            if (!running_) {
+                return false;
+            }
+        }
+        if (!pendingDropUri.empty()) {
+            OnFileDropUri(pendingDropUri);
+        }
+    }
+    SyncKeyboardState();
+    gamepad_.Update(safeDt);
+#else
+    (void)optionalUiInput;
+    (void)safeDt;
+#endif
+    return running_;
+}
+
+core::Result<void> EngineCore::SaveScreenshot(std::string_view outputPath) {
+    if (outputPath.empty()) {
+        return std::unexpected("Screenshot output path cannot be empty");
+    }
+    auto rgbaRes{gpuContext_.ReadbackHeadlessRGBA8()};
+    if (!rgbaRes) {
+        return std::unexpected("Screenshot readback failed: " + rgbaRes.error());
+    }
+    const uint32_t w{gpuContext_.GetWidth()};
+    const uint32_t h{gpuContext_.GetHeight()};
+    auto saveRes{scene::TextureDecoder::SavePNG(outputPath, *rgbaRes, w, h)};
+    if (!saveRes) {
+        return saveRes;
+    }
+    BGL_LOG_INFO("Saved headless screenshot to '{}' ({}x{})", outputPath, w, h);
+    return {};
+}
+
+core::Result<std::shared_ptr<core::SpriteTexture>> EngineCore::LoadSpriteTexture(std::string_view pathOrUrl,
+                                                                                 bool nearestFilter) {
+    if (pathOrUrl.empty()) {
+        return std::unexpected("Sprite texture path or URL cannot be empty");
+    }
+    auto bytesRes{core::NetworkFetcher::FetchSync(pathOrUrl)};
+    if (!bytesRes) {
+        return std::unexpected(bytesRes.error());
+    }
+    return LoadSpriteTexture(*bytesRes, pathOrUrl, nearestFilter);
+}
+
+core::Result<std::shared_ptr<core::SpriteTexture>> EngineCore::LoadSpriteTexture(std::span<const uint8_t> data,
+                                                                                 std::string_view formatHint,
+                                                                                 bool nearestFilter) {
+    if (data.empty()) {
+        return std::unexpected("Sprite texture byte buffer cannot be empty");
+    }
+    if (scene::TextureDecoder::IsKtx2Data(data)) {
+        auto rgbaRes{scene::TextureDecoder::DecodeKTX2(data, scene::KtxTranscodeTarget::Rgba32)};
+        if (!rgbaRes) {
+            return std::unexpected(rgbaRes.error());
+        }
+        auto tex{core::SpriteTexture::FromRGBA8(rgbaRes->rgbaData, rgbaRes->width, rgbaRes->height, nearestFilter, true)};
+        if (!tex) {
+            return std::unexpected("Decoded KTX2 sprite texture has invalid dimensions");
+        }
+        return tex;
+    }
+    auto imgRes{scene::TextureDecoder::DecodeAuto(data, formatHint)};
+    if (!imgRes) {
+        return std::unexpected(imgRes.error());
+    }
+    auto tex{core::SpriteTexture::FromRGBA8(imgRes->rgbaData, imgRes->width, imgRes->height, nearestFilter, true)};
+    if (!tex) {
+        return std::unexpected("Decoded sprite texture has invalid dimensions");
+    }
+    return tex;
+}
+
+int EngineCore::Run(const EngineRunConfig& runCfg) {
+    using Clock = std::chrono::steady_clock;
+    auto prevTime{Clock::now()};
+    uint64_t frames{0};
+    double fixedAccum{0.0};
+    const double fixedDt{(std::isfinite(runCfg.fixedTimestepHz) && runCfg.fixedTimestepHz > 0.0f)
+                             ? (1.0 / static_cast<double>(std::clamp(runCfg.fixedTimestepHz, 1.0f, 1000.0f)))
+                             : 0.0};
+    const double maxDt{static_cast<double>(std::clamp(runCfg.maxFrameDtSec, 0.001f, 0.5f))};
+
+    while (IsRunning()) {
+        const auto now{Clock::now()};
+        const double rawDt{(isHeadless_ && runCfg.lockHeadlessDtTo60Hz)
+                               ? (1.0 / 60.0)
+                               : std::min(maxDt, std::chrono::duration<double>(now - prevTime).count())};
+        prevTime = now;
+        const float rawDtF{static_cast<float>(std::max(rawDt, 0.0005))};
+        const float clampedDt{std::clamp(rawDtF, 0.0005f, static_cast<float>(maxDt))};
+
+        if (!PumpPlatformEvents(clampedDt, runCfg.uiInput)) {
+            break;
+        }
+        if (fixedDt > 0.0) {
+            fixedAccum += rawDt;
+            constexpr int kMaxSubsteps{8};
+            int steps{0};
+            while (fixedAccum >= fixedDt && steps < kMaxSubsteps) {
+                OnFixedUpdate(static_cast<float>(fixedDt));
+                fixedAccum -= fixedDt;
+                ++steps;
+            }
+            if (steps == kMaxSubsteps && fixedAccum > fixedDt) {
+                fixedAccum = 0.0;
+            }
+        }
+        OnUpdate(rawDtF, clampedDt);
+        if (!IsRunning()) {
+            break;
+        }
+        if (runCfg.autoStepSimulation) {
+            UpdateSimulation(clampedDt);
+        }
+        Render();
+        ++frames;
+        if (runCfg.maxFrames > 0 && frames >= runCfg.maxFrames) {
+            break;
+        }
+    }
+
+    if (!runCfg.screenshotPath.empty()) {
+        if (auto res{SaveScreenshot(runCfg.screenshotPath)}; !res) {
+            BGL_LOG_ERROR("{}", res.error());
+            return 1;
+        }
+    }
+    return 0;
 }
 
 void EngineCore::RebuildSpatialIndex(std::optional<core::AABB> customBounds) {

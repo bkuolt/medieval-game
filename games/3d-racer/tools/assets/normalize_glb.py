@@ -118,6 +118,7 @@ def make_textured_pbr_mat(
     emissive_strength: float = 0.0,
     uv_scale: float = 1.0,
     double_sided: bool = False,
+    alpha_mask_cutoff: float | None = None,
 ) -> bpy.types.Material:
     """Create a glTF-2.0 compliant textured PBR material with embedded PNG maps (Base/Normal/MR/Occ/Emissive)."""
     if name in bpy.data.materials:
@@ -156,6 +157,16 @@ def make_textured_pbr_mat(
             nt.links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
         else:
             nt.links.new(n_base.outputs["Color"], bsdf.inputs["Base Color"])
+        if alpha_mask_cutoff is not None:
+            math_gt = nt.nodes.new("ShaderNodeMath")
+            math_gt.operation = "GREATER_THAN"
+            math_gt.inputs[1].default_value = float(alpha_mask_cutoff)
+            nt.links.new(n_base.outputs["Alpha"], math_gt.inputs[0])
+            nt.links.new(math_gt.outputs["Value"], bsdf.inputs["Alpha"])
+            if hasattr(mat, "blend_method"):
+                mat.blend_method = "CLIP"
+            if hasattr(mat, "alpha_threshold"):
+                mat.alpha_threshold = float(alpha_mask_cutoff)
 
     if "mr" in tex_paths:
         n_mr = nt.nodes.new("ShaderNodeTexImage")

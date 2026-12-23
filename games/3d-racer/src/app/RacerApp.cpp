@@ -318,6 +318,8 @@ bgl::core::Result<void> RacerApp::Initialize(const RacerAppConfig& config) {
         .onToggleWeather =
             [this]() {
                 isRain_ = !isRain_;
+                world_.SetDynamicWeather(true);
+                world_.SetWetWeather(isRain_);
                 ApplyTrackLightingPreset(world_.GetTrackDef().theme);
             },
         .onToggleGhost =
@@ -327,6 +329,49 @@ bgl::core::Result<void> RacerApp::Initialize(const RacerAppConfig& config) {
                 hud_.ShowModeToast(next ? "GHOST: ON" : "GHOST: OFF");
             },
         .onCycleGameMode = [this]() { CycleGameMode(); },
+        .onCycleAiDifficulty =
+            [this]() {
+                const uint8_t next{static_cast<uint8_t>((static_cast<uint8_t>(world_.GetAiDifficulty()) + 1u) % 4u)};
+                const auto d{static_cast<sim::AiDifficulty>(next)};
+                world_.SetAiDifficulty(d);
+                static constexpr std::array<const char*, 4> kNames{"AI: EASY", "AI: NORMAL", "AI: PRO", "AI: ACE"};
+                hud_.ShowModeToast(kNames[next]);
+            },
+        .onCycleLivery =
+            [this]() {
+                playerLiveryIdx_ = static_cast<uint8_t>((playerLiveryIdx_ + 1u) % 6u);
+                static constexpr std::array<const char*, 6> kLivNames{
+                    "LIVERY: STOCK", "LIVERY: CRIMSON", "LIVERY: EMERALD",
+                    "LIVERY: PEARL WHITE", "LIVERY: OBSIDIAN", "LIVERY: SOLAR AMBER"};
+                paused_ = false;
+                ReloadTrackAssets();
+                hud_.ShowModeToast(kLivNames[playerLiveryIdx_]);
+            },
+        .onToggleUnits =
+            [this]() {
+                useMph_ = !useMph_;
+                hud_.ShowModeToast(useMph_ ? "UNITS: MPH" : "UNITS: KM/H");
+            },
+        .onCycleColorblind =
+            [this]() {
+                colorblindMode_ = static_cast<uint8_t>((colorblindMode_ + 1u) % 4u);
+                static constexpr std::array<const char*, 4> kCbNames{
+                    "PALETTE: NORMAL", "PALETTE: DEUTERANOPIA", "PALETTE: PROTANOPIA", "PALETTE: TRITANOPIA"};
+                hud_.ShowModeToast(kCbNames[colorblindMode_]);
+            },
+        .onToggleReplay =
+            [this]() {
+                paused_ = false;
+                if (!replayActive_ && !replayBuf_.empty()) {
+                    replayActive_ = true;
+                    replayCursor_ = 0.0f;
+                    hud_.ShowModeToast("INSTANT REPLAY: ON");
+                } else {
+                    replayActive_ = false;
+                    chaseCam_.Reset(world_.GetCarState(), world_.GetTrack());
+                    hud_.ShowModeToast("INSTANT REPLAY: OFF");
+                }
+            },
     };
     if (auto hudRes{hud_.Initialize(gpuContext_.GetDevicePtr(), gpuContext_.GetPreferredFormat(), world_.GetCarConfig(),
                                     std::move(hudCb))};
@@ -366,10 +411,19 @@ void RacerApp::SpawnAllVehicles() {
         }
     }
 
+    static constexpr std::array<std::optional<glm::vec3>, 6> kLiveryTints{
+        std::nullopt,
+        glm::vec3{0.82f, 0.14f, 0.16f}, // Crimson
+        glm::vec3{0.10f, 0.62f, 0.34f}, // Emerald
+        glm::vec3{0.92f, 0.94f, 0.96f}, // Pearl White
+        glm::vec3{0.12f, 0.14f, 0.18f}, // Obsidian
+        glm::vec3{0.92f, 0.56f, 0.08f}, // Solar Amber
+    };
+    const auto liveryTint{kLiveryTints[playerLiveryIdx_ % kLiveryTints.size()]};
     const std::string playerStem{CarPrefabStemFromModelPath(world_.GetCarConfig().model)};
-    if (auto spawnRes{prefabs_->SpawnPlayerCar(playerStem, *masterScene_)}) {
+    if (auto spawnRes{prefabs_->SpawnPlayerCar(playerStem, *masterScene_, liveryTint)}) {
         carRig_ = std::move(*spawnRes);
-    } else if (auto fallbackRes{prefabs_->SpawnPlayerCar("coupe", *masterScene_)}) {
+    } else if (auto fallbackRes{prefabs_->SpawnPlayerCar("coupe", *masterScene_, liveryTint)}) {
         carRig_ = std::move(*fallbackRes);
     }
 
@@ -536,6 +590,7 @@ void RacerApp::ResetRaceSession() {
     recordSubmittedForFinish_ = false;
     newRecordAchieved_ = false;
     paused_ = false;
+    replayActive_ = false;
     photoMode_ = false;
     photoDofMode_ = false;
 }
@@ -774,8 +829,11 @@ void RacerApp::PumpEventsAndInput(float rawDt) {
             if (ev.key.repeat == 0) {
                 if (ev.key.keysym.sym == SDLK_ESCAPE) {
                     RequestClose();
-                } else if (ev.key.keysym.sym == SDLK_F3) {
+                } else if (ev.key.keysym.sym == SDLK_F3 || ev.key.keysym.sym == SDLK_F11) {
                     showTelemetry_ = !showTelemetry_;
+                    if (ev.key.keysym.sym == SDLK_F11) {
+                        hud_.ShowModeToast(showTelemetry_ ? "GPU PROFILER [F11]: ON" : "GPU PROFILER [F11]: OFF");
+                    }
                 } else if (ev.key.keysym.sym == SDLK_F4) {
                     showTuning_ = !showTuning_;
                 } else if (ev.key.keysym.sym == SDLK_F5 && loadStage_ == LoadStage::Done) {
@@ -837,6 +895,28 @@ void RacerApp::PumpEventsAndInput(float rawDt) {
                 } else if (ev.key.keysym.sym == SDLK_u && loadStage_ == LoadStage::Done) {
                     useMph_ = !useMph_;
                     hud_.ShowModeToast(useMph_ ? "UNITS: MPH" : "UNITS: KM/H");
+                } else if (ev.key.keysym.sym == SDLK_c && loadStage_ == LoadStage::Done) {
+                    colorblindMode_ = static_cast<uint8_t>((colorblindMode_ + 1u) % 4u);
+                    static constexpr std::array<const char*, 4> kCbNames{
+                        "PALETTE: NORMAL", "PALETTE: DEUTERANOPIA", "PALETTE: PROTANOPIA", "PALETTE: TRITANOPIA"};
+                    hud_.ShowModeToast(kCbNames[colorblindMode_]);
+                } else if (ev.key.keysym.sym == SDLK_l && loadStage_ == LoadStage::Done) {
+                    playerLiveryIdx_ = static_cast<uint8_t>((playerLiveryIdx_ + 1u) % 6u);
+                    static constexpr std::array<const char*, 6> kLivNames{
+                        "LIVERY: STOCK", "LIVERY: CRIMSON", "LIVERY: EMERALD",
+                        "LIVERY: PEARL WHITE", "LIVERY: OBSIDIAN", "LIVERY: SOLAR AMBER"};
+                    ReloadTrackAssets();
+                    hud_.ShowModeToast(kLivNames[playerLiveryIdx_]);
+                } else if (ev.key.keysym.sym == SDLK_i && loadStage_ == LoadStage::Done) {
+                    if (!replayActive_ && !replayBuf_.empty()) {
+                        replayActive_ = true;
+                        replayCursor_ = 0.0f;
+                        hud_.ShowModeToast("INSTANT REPLAY: ON");
+                    } else if (replayActive_) {
+                        replayActive_ = false;
+                        chaseCam_.Reset(world_.GetCarState(), world_.GetTrack());
+                        hud_.ShowModeToast("INSTANT REPLAY: OFF");
+                    }
                 } else if (ev.key.keysym.sym == SDLK_m && loadStage_ == LoadStage::Done) {
                     audio_.SetMusicMuted(!audio_.IsMusicMuted());
                     hud_.ShowModeToast(audio_.IsMusicMuted() ? "MUSIC: OFF" : "MUSIC: ON");
@@ -1247,12 +1327,69 @@ int RacerApp::Run() {
             const float boostActive01{
                 (car.boostActive || car.isOverdrive || car.exitBoostTimer > 0.0f || car.boostPadTimer > 0.0f) ? 1.0f
                                                                                                                : 0.0f};
-            pp.SetBloomIntensity(baseBloomIntensity_ + 0.05f * boostActive01);
-            pp.SetChromaticAberration(0.15f * boostActive01);
+            const bool frameProtection{smoothedFrameDt_ > 0.045f};
+            pp.SetBloomIntensity(frameProtection ? (baseBloomIntensity_ * 0.5f)
+                                                 : (baseBloomIntensity_ + 0.05f * boostActive01));
+            pp.SetChromaticAberration(frameProtection ? 0.0f : (0.15f * boostActive01));
             pp.SetVignetteIntensity(0.06f + 0.22f * boostActive01);
-            const float mb01{std::clamp((car.speedKmh - 150.0f) / 145.0f, 0.0f, 0.65f) + 0.30f * boostActive01};
+            const float mb01{frameProtection
+                                 ? 0.0f
+                                 : (std::clamp((car.speedKmh - 150.0f) / 145.0f, 0.0f, 0.65f) + 0.30f * boostActive01)};
             pp.SetMotionBlurIntensity(std::clamp(mb01, 0.0f, 1.0f));
             pp.SetRainLensIntensity(world_.GetWeatherWetness() * 0.85f);
+
+            // Tunnel-IBL / Exposure damping (5.3)
+            const bool isNightNow{timeMode_ == TimeOfDayMode::NightNeon};
+            pipelineManager_.SetStyleConfig({
+                .daytimeEmissiveScale = car.inTunnel ? 1.65f : (isNightNow ? 1.45f : 1.0f),
+                .rimLightStrength = 0.0f,
+                .foliageWindScale = isRain_ ? 7.5f : 4.5f,
+                .shadowFillBoost = car.inTunnel ? -0.18f : 0.0f,
+            });
+
+            // Beta-06: Record 20 Hz instant-replay ring buffer (max 400 frames = 20 s)
+            if (!replayActive_ && !paused_) {
+                replayRecordAccum_ += dtFloat;
+                if (replayRecordAccum_ >= 0.05f) {
+                    replayRecordAccum_ -= 0.05f;
+                    ReplayFrame rf{};
+                    rf.player = world_.GetCarState();
+                    for (size_t ri{0}; ri < world_.GetRivals().size(); ++ri) {
+                        rf.rivals[ri] = world_.GetRivals()[ri].car.GetState();
+                    }
+                    rf.camPos = GetCamera().GetPosition();
+                    rf.camTarget = world_.GetCarState().worldPos + glm::vec3{0.0f, 1.0f, 0.0f};
+                    if (replayBuf_.size() < 400u) {
+                        replayBuf_.push_back(rf);
+                        replayWriteIdx_ = replayBuf_.size() % 400u;
+                    } else {
+                        replayBuf_[replayWriteIdx_] = rf;
+                        replayWriteIdx_ = (replayWriteIdx_ + 1u) % 400u;
+                    }
+                }
+            } else if (replayActive_ && !replayBuf_.empty()) {
+                replayCursor_ += dtFloat * 20.0f;
+                const size_t n{replayBuf_.size()};
+                const size_t idx{
+                    (n < 400u) ? (static_cast<size_t>(replayCursor_) % n)
+                               : ((replayWriteIdx_ + (static_cast<size_t>(replayCursor_) % n)) % n)};
+                const auto& rf{replayBuf_[idx]};
+                prefabs_->SyncCarPose(*masterScene_, carRig_, rf.player.worldPos, rf.player.chassisRot,
+                                      rf.player.chassisHeaveM, rf.player.chassisPitchRad, rf.player.chassisRollRad,
+                                      rf.player.wheelSpinRad, rf.player.wheelSteerRad, rf.player.wheelOffsetY,
+                                      rf.player.wheelCamberRad, rf.player.isBraking, isNightNow,
+                                      rf.player.activeAeroPitchRad, rf.player.brakeHeat01,
+                                      rf.player.frontSteerVisualRad, isRain_, nextAnimTime, rf.player.rpm01);
+                for (size_t ri{0}; ri < rivalRigs_.size(); ++ri) {
+                    const auto& rv{rf.rivals[ri]};
+                    prefabs_->SyncCarPose(*masterScene_, rivalRigs_[ri], rv.worldPos, rv.chassisRot, rv.chassisHeaveM,
+                                          rv.chassisPitchRad, rv.chassisRollRad, rv.wheelSpinRad, rv.wheelSteerRad,
+                                          rv.wheelOffsetY, rv.wheelCamberRad, rv.isBraking, isNightNow,
+                                          rv.activeAeroPitchRad, rv.brakeHeat01, rv.frontSteerVisualRad, isRain_,
+                                          nextAnimTime, rv.rpm01);
+                }
+                GetCamera().SetPositionAndTarget(rf.camPos, rf.camTarget);
+            }
 
             // Periodic Thunderstorm Lightning during Rain + NightNeon
             if (isRain_ && timeMode_ == TimeOfDayMode::NightNeon) {
@@ -1309,11 +1446,22 @@ int RacerApp::Run() {
 
         const float instFps{1.0f / std::max(dtFloat, 0.0005f)};
         smoothedFps_ = glm::mix(smoothedFps_, instFps, 0.1f);
+        std::string gpuSummary{};
+        if (showTelemetry_ && GetGpuFrameProfiler().IsSupported()) {
+            const auto& timings{GetGpuFrameProfiler().GetTimings()};
+            gpuSummary = std::format("GPU Total: {:.2f} ms", GetGpuFrameProfiler().GetTotalGpuMs());
+            for (const auto& t : timings) {
+                gpuSummary += std::format("\n  {}: {:.2f} ms", t.label, t.gpuMs);
+            }
+        } else if (showTelemetry_) {
+            gpuSummary = "GPU Timestamps: unsupported";
+        }
         const render::RacerHudTelemetry tele{
             .fps = smoothedFps_,
             .visiblePrimitives = static_cast<uint32_t>(pipelineManager_.GetVisiblePrimitiveCount()),
             .occludedPrimitives = static_cast<uint32_t>(pipelineManager_.GetOccludedPrimitiveCount()),
             .trackedHeapBytes = bgl::core::MemoryTracker::Instance().GetResidentRamBytes(),
+            .gpuTimingsSummary = std::move(gpuSummary),
         };
         const float aspect{static_cast<float>(gpuContext_.GetWidth()) /
                            std::max(1.0f, static_cast<float>(gpuContext_.GetHeight()))};
@@ -1360,7 +1508,9 @@ int RacerApp::Run() {
             .grandPrixPts = world_.GetGrandPrixPoints(),
             .grandPrixRound = world_.GetGrandPrixRound(),
             .photoMode = photoMode_,
+            .replayActive = replayActive_,
             .useMph = useMph_,
+            .colorblindMode = colorblindMode_,
             .eliminatorTimerSec = world_.GetEliminatorTimerSec(),
             .eliminatorActiveCount = world_.GetEliminatorActiveCount(),
             .playerEliminated = world_.IsPlayerEliminated(),
@@ -1410,7 +1560,47 @@ void RacerApp::OnRenderTransparent(bgl::rhi::RenderPassEncoder& transparentPass,
         oceanPass_.Render(transparentPass, frameView, sunDir_, sunElevation_, pipelineManager_.GetHorizonFog(),
                           elapsedTime_, isRain_ ? 1.0f : 0.0f);
     }
-    skidmarkPass_.Render(transparentPass, frameView);
+    // Beta-11: Contact AO dark decals grounding all 6 vehicles onto the road surface
+    std::array<render::SkidmarkPass::ContactShadowDesc, 6> contactShadows{};
+    size_t csCount{0u};
+    {
+        const auto& ps{world_.GetCarState()};
+        contactShadows[csCount++] = {
+            .worldPos = ps.worldPos,
+            .yawRad = ps.yawRad,
+            .groundY = ps.trackGroundY,
+            .heightAboveGroundM = std::max(0.0f, ps.worldPos.y - ps.trackGroundY),
+        };
+        for (const auto& rv : world_.GetRivals()) {
+            if (csCount >= contactShadows.size()) break;
+            const auto& rs{rv.car.GetState()};
+            contactShadows[csCount++] = {
+                .worldPos = rs.worldPos,
+                .yawRad = rs.yawRad,
+                .groundY = rs.trackGroundY,
+                .heightAboveGroundM = std::max(0.0f, rs.worldPos.y - rs.trackGroundY),
+            };
+        }
+    }
+    skidmarkPass_.Render(transparentPass, frameView, std::span<const render::SkidmarkPass::ContactShadowDesc>{contactShadows.data(), csCount});
+
+    // Beta-14: Soft warm HDR halos around streetlamps at night
+    if (timeMode_ == TimeOfDayMode::NightNeon && !sceneryAnims_.streetlampPositions.empty()) {
+        if (!lampHaloTex_) {
+            lampHaloTex_ = bgl::core::SpriteTexture::CreateRadialGlow(48, {1.0f, 0.86f, 0.56f, 0.72f}, false);
+        }
+        for (const auto& lp : sceneryAnims_.streetlampPositions) {
+            bgl::core::Billboard halo{};
+            halo.texture = lampHaloTex_;
+            halo.position = lp;
+            halo.size = {2.8f, 2.8f};
+            halo.color = {1.8f, 1.4f, 0.9f, 0.48f};
+            halo.mode = bgl::core::BillboardMode::Spherical;
+            halo.blend = bgl::core::SpriteBlendMode::Additive;
+            halo.depthTest = true;
+            SubmitBillboard(halo);
+        }
+    }
     if (gpuSmokeParticles_.IsInitialized()) {
         gpuSmokeParticles_.Render(transparentPass, frameView.viewProj, GetCamera().GetRight(), GetCamera().GetUp());
     }

@@ -29,6 +29,16 @@ fn vs_skid(in : SkidIn) -> SkidOut {
 
 @fragment
 fn fs_skid(in : SkidOut) -> @location(0) vec4<f32> {
+    if (in.uv.y < -0.5) {
+        // Soft elliptical ground contact AO decal under vehicles (Beta-11)
+        let p = in.uv.xy * vec2<f32>(2.0, 2.0) - vec2<f32>(1.0, -2.0);
+        let d = length(vec2<f32>(p.x * 1.05, p.y * 0.96));
+        let ao = pow(clamp(1.0 - d, 0.0, 1.0), 1.65) * in.alpha;
+        if (ao <= 0.01) {
+            discard;
+        }
+        return vec4<f32>(0.015, 0.018, 0.025, ao);
+    }
     let edge = smoothstep(0.0, 0.18, in.uv.x) * (1.0 - smoothstep(0.82, 1.0, in.uv.x));
     // 3 longitudinal tire tread grooves across the rubber strip
     let g1 = 1.0 - 0.55 * exp(-pow((in.uv.x - 0.30) * 16.0, 2.0));

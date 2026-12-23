@@ -117,6 +117,7 @@ struct SceneryAnimHandles {
     std::array<std::shared_ptr<bgl::scene::SceneNode>, 4> startLampGreens{};
     std::array<int, 2> startArchLightIndices{-1, -1};
     std::vector<glm::vec3> waterfallPositions{};
+    std::vector<glm::vec3> streetlampPositions{};
     std::vector<AnimatedPropHandle> oceanProps{};
     std::vector<AnimatedPropHandle> flyingBirds{};
     std::vector<AnimatedPropHandle> tumbleweeds{};
@@ -129,6 +130,7 @@ struct SceneryAnimHandles {
         startLampGreens = {};
         startArchLightIndices = {-1, -1};
         waterfallPositions.clear();
+        streetlampPositions.clear();
         oceanProps.clear();
         flyingBirds.clear();
         tumbleweeds.clear();
@@ -144,7 +146,8 @@ public:
     bgl::core::Result<void> LoadPrefab(std::string_view id, std::string_view relativePath);
     [[nodiscard]] bool HasPrefab(std::string_view id) const noexcept;
 
-    bgl::core::Result<CarVisualRig> SpawnPlayerCar(std::string_view prefabId, bgl::scene::Scene& targetScene);
+    bgl::core::Result<CarVisualRig> SpawnPlayerCar(std::string_view prefabId, bgl::scene::Scene& targetScene,
+                                                   const std::optional<glm::vec3>& paintTint = std::nullopt);
     bgl::core::Result<CarVisualRig> SpawnRivalCar(std::string_view prefabId, bgl::scene::Scene& targetScene,
                                                   const glm::vec3& tint, bool attachHeadlight);
     bgl::core::Result<CarVisualRig> SpawnGhostCar(std::string_view prefabId, bgl::scene::Scene& targetScene);

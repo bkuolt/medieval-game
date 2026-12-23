@@ -140,6 +140,14 @@ bgl::core::Result<void> SkidmarkPass::Initialize(bgl::rhi::Device* device, uint3
         indices.push_back(b + 2u);
     }
     device_->WriteBuffer(ib_.Get(), std::span<const uint32_t>{indices});
+    if (auto cvb{device_->CreateBuffer({
+            .label = "ContactShadowVB",
+            .size = 8u * 4u * sizeof(SkidVertex),
+            .usage = bgl::rhi::BufferUsage::Vertex | bgl::rhi::BufferUsage::CopyDst,
+        })};
+        cvb) {
+        contactVb_ = std::move(*cvb);
+    }
     Clear();
     return {};
 }
@@ -198,38 +206,72 @@ void SkidmarkPass::Clear() noexcept {
     prevRight_.fill(glm::vec3{1.0f, 0.0f, 0.0f});
 }
 
-void SkidmarkPass::Render(bgl::rhi::RenderPassEncoder& transparentPass, const bgl::gpu::FrameView& frameView) {
-    if (!pipeline_ || !bindGroup_ || !vb_ || !ib_ || activeQuads_ == 0u) {
+void SkidmarkPass::Render(bgl::rhi::RenderPassEncoder& transparentPass, const bgl::gpu::FrameView& frameView,
+                          std::span<const ContactShadowDesc> contactShadows) {
+    if (!pipeline_ || !bindGroup_ || !vb_ || !ib_ || (activeQuads_ == 0u && contactShadows.empty())) {
         return;
-    }
-    // Perf-8: flush queued skidmark quads in coalesced spans before drawing (1 write per contiguous span)
-    if (!pendingOffsets_.empty()) {
-        size_t i{0};
-        while (i < pendingOffsets_.size()) {
-            size_t runEnd{i + 1u};
-            while (runEnd < pendingOffsets_.size() && pendingOffsets_[runEnd] == pendingOffsets_[runEnd - 1u] + 1u) {
-                ++runEnd;
-            }
-            const uint64_t byteOffset{static_cast<uint64_t>(pendingOffsets_[i]) * 4u * sizeof(SkidVertex)};
-            device_->WriteBuffer(vb_.Get(),
-                                 std::span<const SkidVertex>{pendingVerts_.data() + i * 4u, (runEnd - i) * 4u},
-                                 byteOffset);
-            i = runEnd;
-        }
-        pendingOffsets_.clear();
-        pendingVerts_.clear();
     }
     const SkidUniforms ubo{.viewProj = frameView.viewProj};
     device_->WriteBufferValue(uniformBuffer_.Get(), ubo);
 
     transparentPass.SetPipeline(pipeline_.Get());
     transparentPass.SetBindGroup(0, bindGroup_.Get());
-    transparentPass.SetVertexBuffer(0, vb_.Get());
-    transparentPass.SetIndexBuffer(ib_.Get(), bgl::rhi::IndexFormat::Uint32);
-    transparentPass.DrawIndexed(activeQuads_ * 6u);
+
+    if (activeQuads_ > 0u) {
+        // Perf-8: flush queued skidmark quads in coalesced spans before drawing (1 write per contiguous span)
+        if (!pendingOffsets_.empty()) {
+            size_t i{0};
+            while (i < pendingOffsets_.size()) {
+                size_t runEnd{i + 1u};
+                while (runEnd < pendingOffsets_.size() &&
+                       pendingOffsets_[runEnd] == pendingOffsets_[runEnd - 1u] + 1u) {
+                    ++runEnd;
+                }
+                const uint64_t byteOffset{static_cast<uint64_t>(pendingOffsets_[i]) * 4u * sizeof(SkidVertex)};
+                device_->WriteBuffer(vb_.Get(),
+                                     std::span<const SkidVertex>{pendingVerts_.data() + i * 4u, (runEnd - i) * 4u},
+                                     byteOffset);
+                i = runEnd;
+            }
+            pendingOffsets_.clear();
+            pendingVerts_.clear();
+        }
+        transparentPass.SetVertexBuffer(0, vb_.Get());
+        transparentPass.SetIndexBuffer(ib_.Get(), bgl::rhi::IndexFormat::Uint32);
+        transparentPass.DrawIndexed(activeQuads_ * 6u);
+    }
+
+    // Beta-11: soft oval contact AO decals grounding all active vehicles onto the road surface
+    if (contactVb_ && !contactShadows.empty()) {
+        std::array<SkidVertex, 32> cVerts{};
+        uint32_t qCount{0u};
+        for (const auto& cs : contactShadows) {
+            if (qCount >= 8u) break;
+            const float fade{std::clamp(1.0f - cs.heightAboveGroundM * 0.25f, 0.15f, 1.0f)};
+            const float alpha{0.62f * fade};
+            const glm::vec3 fwd{std::sin(cs.yawRad), 0.0f, -std::cos(cs.yawRad)};
+            const glm::vec3 right{std::cos(cs.yawRad), 0.0f, std::sin(cs.yawRad)};
+            const float hw{1.32f * (1.0f + cs.heightAboveGroundM * 0.12f)};
+            const float hl{2.65f * (1.0f + cs.heightAboveGroundM * 0.10f)};
+            const glm::vec3 center{cs.worldPos.x, cs.groundY + 0.022f, cs.worldPos.z};
+            const size_t base{static_cast<size_t>(qCount) * 4u};
+            cVerts[base + 0u] = SkidVertex{.position = center - right * hw - fwd * hl, .uv = {0.0f, -1.5f}, .alpha = alpha};
+            cVerts[base + 1u] = SkidVertex{.position = center + right * hw - fwd * hl, .uv = {1.0f, -1.5f}, .alpha = alpha};
+            cVerts[base + 2u] = SkidVertex{.position = center - right * hw + fwd * hl, .uv = {0.0f, -0.5f}, .alpha = alpha};
+            cVerts[base + 3u] = SkidVertex{.position = center + right * hw + fwd * hl, .uv = {1.0f, -0.5f}, .alpha = alpha};
+            ++qCount;
+        }
+        if (qCount > 0u) {
+            device_->WriteBuffer(contactVb_.Get(), std::span<const SkidVertex>{cVerts.data(), qCount * 4u});
+            transparentPass.SetVertexBuffer(0, contactVb_.Get());
+            transparentPass.SetIndexBuffer(ib_.Get(), bgl::rhi::IndexFormat::Uint32);
+            transparentPass.DrawIndexed(qCount * 6u);
+        }
+    }
 }
 
 void SkidmarkPass::Shutdown() noexcept {
+    contactVb_.Reset();
     ib_.Reset();
     vb_.Reset();
     bindGroup_.Reset();

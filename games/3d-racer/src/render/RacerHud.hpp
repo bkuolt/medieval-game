@@ -40,7 +40,9 @@ struct RacerHudExtra {
     int32_t grandPrixPts{0};
     int32_t grandPrixRound{0};
     bool photoMode{false};
+    bool replayActive{false};
     bool useMph{false};
+    uint8_t colorblindMode{0}; ///< 0=Normal, 1=Deuteranopia, 2=Protanopia, 3=Tritanopia
     float eliminatorTimerSec{20.0f};
     int32_t eliminatorActiveCount{6};
     bool playerEliminated{false};
@@ -59,6 +61,11 @@ struct RacerHudCallbacks {
     std::function<void()> onToggleWeather{};
     std::function<void()> onToggleGhost{};
     std::function<void()> onCycleGameMode{};
+    std::function<void()> onCycleAiDifficulty{};
+    std::function<void()> onCycleLivery{};
+    std::function<void()> onToggleUnits{};
+    std::function<void()> onCycleColorblind{};
+    std::function<void()> onToggleReplay{};
 };
 
 struct RacerHudTelemetry {
@@ -66,6 +73,7 @@ struct RacerHudTelemetry {
     uint32_t visiblePrimitives{0};
     uint32_t occludedPrimitives{0};
     size_t trackedHeapBytes{0};
+    std::string gpuTimingsSummary{};
 };
 
 class RacerHud {

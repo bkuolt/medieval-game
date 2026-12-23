@@ -416,6 +416,21 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
     pausePanel_.AddButton("Toggle Best-Lap Ghost", [this]() {
         if (cb_.onToggleGhost) cb_.onToggleGhost();
     });
+    pausePanel_.AddButton("AI Difficulty: Easy/Normal/Pro/Ace", [this]() {
+        if (cb_.onCycleAiDifficulty) cb_.onCycleAiDifficulty();
+    });
+    pausePanel_.AddButton("Cycle Car Livery Paint [L]", [this]() {
+        if (cb_.onCycleLivery) cb_.onCycleLivery();
+    });
+    pausePanel_.AddButton("Units: KM/H / MPH [U]", [this]() {
+        if (cb_.onToggleUnits) cb_.onToggleUnits();
+    });
+    pausePanel_.AddButton("Colorblind Palette [C]", [this]() {
+        if (cb_.onCycleColorblind) cb_.onCycleColorblind();
+    });
+    pausePanel_.AddButton("Instant Replay [I]", [this]() {
+        if (cb_.onToggleReplay) cb_.onToggleReplay();
+    });
     pausePanel_.AddButton("Quit Game [Esc]", [this]() {
         if (cb_.onQuit) cb_.onQuit();
     });
@@ -535,13 +550,30 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
     slipBar_.SetColor(activeDrift ? glm::vec4{1.0f, 0.76f, 0.18f, 1.0f} : glm::vec4{0.46f, 0.72f, 0.95f, 0.85f});
     slipBar_.SetProgress(slip01, activeDrift ? std::format("SLIP {:.0f} deg", std::abs(car.slipAngleDeg)) : "SLIP");
 
+    // Colorblind-safe accent palette (Beta-17)
+    glm::vec4 cbAccent{0.10f, 0.88f, 0.98f, 1.0f};
+    glm::vec4 cbGood{0.25f, 0.95f, 0.45f, 1.0f};
+    glm::vec4 cbBad{1.0f, 0.30f, 0.25f, 1.0f};
+    if (extra.colorblindMode == 1u || extra.colorblindMode == 2u) {
+        // Deuteranopia / Protanopia: Blue vs Amber
+        cbAccent = {0.22f, 0.68f, 1.0f, 1.0f};
+        cbGood = {0.22f, 0.68f, 1.0f, 1.0f};
+        cbBad = {1.0f, 0.70f, 0.14f, 1.0f};
+    } else if (extra.colorblindMode == 3u) {
+        // Tritanopia: Cyan vs Coral
+        cbAccent = {0.10f, 0.92f, 0.92f, 1.0f};
+        cbGood = {0.16f, 0.94f, 0.94f, 1.0f};
+        cbBad = {1.0f, 0.34f, 0.42f, 1.0f};
+    }
+    ui_.Style().accent = cbAccent;
+
     // Boost / Overdrive bar
     const bool boostReady{car.boostPercent >= 33.3f};
     if (car.isOverdrive) {
         boostBar_.SetColor({0.72f, 0.28f, 1.0f, 1.0f});
         boostBar_.SetProgress(std::clamp(car.boostPercent / 100.0f, 0.0f, 1.0f), "OVERDRIVE!");
     } else {
-        boostBar_.SetColor({0.14f, 0.92f, 1.0f, 1.0f});
+        boostBar_.SetColor(cbAccent);
         const std::string boostStatus{car.boostActive ? "NITRO!" : (boostReady ? "BOOST READY" : "BOOST")};
         boostBar_.SetProgress(std::clamp(car.boostPercent / 100.0f, 0.0f, 1.0f), boostStatus);
     }
@@ -660,7 +692,10 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
     const float bannerX{std::max(0.0f, (static_cast<float>(vpW) - 480.0f) * 0.5f)};
     std::string bannerText{};
     glm::vec4 bannerCol{1.0f, 0.90f, 0.25f, 1.0f};
-    if (session.phase == sim::RacePhase::Countdown) {
+    if (extra.replayActive) {
+        bannerText = "INSTANT REPLAY  [I] EXIT";
+        bannerCol = cbAccent;
+    } else if (session.phase == sim::RacePhase::Countdown) {
         const int tick{std::clamp(static_cast<int>(std::ceil(session.countdownTimer / 0.9f)), 1, 3)};
         bannerText = std::format("{}", tick);
     } else if (session.totalRaceTimeSec < 0.85 && session.phase == sim::RacePhase::Racing) {
@@ -687,12 +722,11 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
         bannerCol = {1.0f, 0.78f, 0.20f, 1.0f};
     } else if (session.splitBannerTimerSec > 0.0f) {
         bannerText = std::format("SPLIT {:+.2f}s", session.lastSplitDeltaSec);
-        bannerCol = (session.lastSplitDeltaSec <= 0.0) ? glm::vec4{0.25f, 0.95f, 0.45f, 1.0f}
-                                                       : glm::vec4{1.0f, 0.35f, 0.30f, 1.0f};
+        bannerCol = (session.lastSplitDeltaSec <= 0.0) ? cbGood : cbBad;
     } else if (extra.liveDeltaSec.has_value() && session.phase == sim::RacePhase::Racing && car.s > 25.0f) {
         const float d{*extra.liveDeltaSec};
         bannerText = std::format("PB {:+.2f}s", d);
-        bannerCol = (d <= 0.0f) ? glm::vec4{0.25f, 0.95f, 0.45f, 1.0f} : glm::vec4{1.0f, 0.38f, 0.32f, 1.0f};
+        bannerCol = (d <= 0.0f) ? cbGood : cbBad;
     }
     if (bannerText.empty()) {
         centerBannerPanel_.SetVisible(false);
@@ -740,12 +774,16 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
 
     telemetryPanel_.SetVisible(showTelemetry);
     if (showTelemetry) {
+        std::string gpuLine{};
+        if (!telemetry.gpuTimingsSummary.empty()) {
+            gpuLine = std::format("\n{}", telemetry.gpuTimingsSummary);
+        }
         telemetryLbl_.SetText(std::format(
             "FPS: {:.1f} ({:.2f} ms)\nState: {}  Slip: {:+.1f} deg\nTrack s: {:.1f} m  d: {:+.2f} m\nVisible: {}  "
-            "Occluded: {}\nTracked Heap: {:.2f} MB",
+            "Occluded: {}\nTracked Heap: {:.2f} MB{}",
             telemetry.fps, 1000.0f / std::max(telemetry.fps, 1.0f), DriftStateName(car.driftState), car.slipAngleDeg,
             car.s, car.d, telemetry.visiblePrimitives, telemetry.occludedPrimitives,
-            static_cast<double>(telemetry.trackedHeapBytes) / (1024.0 * 1024.0)));
+            static_cast<double>(telemetry.trackedHeapBytes) / (1024.0 * 1024.0), gpuLine));
     }
 
     tuningPanel_.SetVisible(showTuning);

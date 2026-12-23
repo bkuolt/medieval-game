@@ -103,7 +103,8 @@ public:
     /**
      * @brief Begins the primary multisampled RGBA16Float HDR render pass.
      */
-    [[nodiscard]] rhi::RenderPassEncoder BeginFrame();
+    [[nodiscard]] rhi::RenderPassEncoder BeginFrame(
+        const std::optional<rhi::PassTimestampWrites>& timestampWrites = std::nullopt);
 
     /**
      * @brief Resolves and snapshots the opaque+skybox HDR buffer into Mip-0 of `opaqueCopyDst` and closes opaque pass.
@@ -114,7 +115,8 @@ public:
     /**
      * @brief Opens the transparent/transmissive HDR pass loading preserved MSAA color & depth.
      */
-    [[nodiscard]] rhi::RenderPassEncoder OpenTransparentPass();
+    [[nodiscard]] rhi::RenderPassEncoder OpenTransparentPass(
+        const std::optional<rhi::PassTimestampWrites>& timestampWrites = std::nullopt);
 
     /**
      * @brief Resolves and snapshots the opaque+skybox HDR buffer, then opens the transparent/transmissive pass.
@@ -131,7 +133,8 @@ public:
     /**
      * @brief Opens the single-sampled presentation swapchain render pass.
      */
-    [[nodiscard]] rhi::RenderPassEncoder BeginSwapchainPass();
+    [[nodiscard]] rhi::RenderPassEncoder BeginSwapchainPass(
+        const std::optional<rhi::PassTimestampWrites>& timestampWrites = std::nullopt);
 
     /**
      * @brief Transitions from the HDR pass to the single-sampled swapchain post-processing pass.

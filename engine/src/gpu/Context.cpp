@@ -265,7 +265,7 @@ bool Context::PrepareFrame() {
     return true;
 }
 
-rhi::RenderPassEncoder Context::BeginFrame() {
+rhi::RenderPassEncoder Context::BeginFrame(const std::optional<rhi::PassTimestampWrites>& timestampWrites) {
     if (!frameActive_ && !PrepareFrame()) {
         return {};
     }
@@ -290,6 +290,7 @@ rhi::RenderPassEncoder Context::BeginFrame() {
                 .depthClearValue = 1.0f,
                 .depthReadOnly = false,
             },
+        .timestampWrites = timestampWrites,
     });
 }
 
@@ -310,7 +311,7 @@ void Context::SnapshotOpaqueToCopy(rhi::RenderPassEncoder& opaquePass, rhi::Text
     }
 }
 
-rhi::RenderPassEncoder Context::OpenTransparentPass() {
+rhi::RenderPassEncoder Context::OpenTransparentPass(const std::optional<rhi::PassTimestampWrites>& timestampWrites) {
     if (!frameActive_ ||
         !IsHdrPassTargetCompatible(sampleCount_, msaaColorView_.Get(), hdrResolveView_.Get(), depthView_.Get())) {
         return {};
@@ -330,6 +331,7 @@ rhi::RenderPassEncoder Context::OpenTransparentPass() {
                 .depthStoreOp = rhi::StoreOp::Store,
                 .depthReadOnly = true,
             },
+        .timestampWrites = timestampWrites,
     });
 }
 
@@ -343,7 +345,7 @@ void Context::FinishHdrPass(rhi::RenderPassEncoder& hdrPass) {
     hdrPass.End();
 }
 
-rhi::RenderPassEncoder Context::BeginSwapchainPass() {
+rhi::RenderPassEncoder Context::BeginSwapchainPass(const std::optional<rhi::PassTimestampWrites>& timestampWrites) {
     if (!frameActive_ || !currentView_) {
         return {};
     }
@@ -360,6 +362,7 @@ rhi::RenderPassEncoder Context::BeginSwapchainPass() {
     return encoder_.BeginRenderPass({
         .label = "SwapchainTonemapAndHudPass",
         .colorAttachments = colorAtts,
+        .timestampWrites = timestampWrites,
     });
 }
 

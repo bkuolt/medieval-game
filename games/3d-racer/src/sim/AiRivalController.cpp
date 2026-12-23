@@ -83,10 +83,14 @@ void AiRivalController::Step(float dt, const TrackSpline& track, bool controlsLo
                 const float apexShift{-std::clamp(farSample.curvature * 190.0f, -2.6f, 2.6f)};
                 r.targetLaneD = std::clamp(apexShift + r.profile.preferredLaneD * 0.25f, -3.2f, 3.2f);
             }
-            // Avoid player or other AI rivals close ahead/beside
+            // Avoid player close ahead/beside; defend inside line when player closes rapidly behind on a straight
             const float dsToPlayer{static_cast<float>(playerProgressS - r.totalProgressS)};
             if (dsToPlayer > -3.0f && dsToPlayer < 14.0f && std::abs(r.prevState.d - playerD) < 2.6f) {
                 r.targetLaneD = (playerD >= 0.0f) ? -2.8f : 2.8f;
+            } else if (dsToPlayer <= -2.5f && dsToPlayer > -18.0f && curvAheadPeak < 0.006f &&
+                       difficulty_ != AiDifficulty::Easy) {
+                const float blockD{std::clamp(playerD, -3.0f, 3.0f)};
+                r.targetLaneD = glm::mix(r.targetLaneD, blockD, 0.35f * dt);
             }
             for (size_t j{0}; j < kNumRivals; ++j) {
                 if (j == i) continue;

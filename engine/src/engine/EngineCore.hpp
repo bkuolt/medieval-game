@@ -13,6 +13,7 @@
 #include "core/Types.hpp"
 #include "engine/EngineModule.hpp"
 #include "gpu/Context.hpp"
+#include "gpu/GpuFrameProfiler.hpp"
 #include "gpu/GpuParticleSystem.hpp"
 #include "gpu/Pipeline.hpp"
 #include "gpu/RenderFeature.hpp"
@@ -32,8 +33,29 @@
 #include <string_view>
 
 struct SDL_Window;
+#if defined(BGL_PLATFORM_NATIVE)
+union SDL_Event;
+#endif
+
+namespace bgl::ui {
+struct UiInputState;
+} // namespace bgl::ui
 
 namespace bgl::engine {
+
+/**
+ * @struct EngineRunConfig
+ * @brief Options driving the reusable @ref EngineCore::Run frame loop.
+ */
+struct EngineRunConfig {
+    uint64_t maxFrames{0};
+    std::string screenshotPath{};
+    bool autoStepSimulation{true};
+    float fixedTimestepHz{0.0f};
+    float maxFrameDtSec{0.10f};
+    bool lockHeadlessDtTo60Hz{false};
+    ui::UiInputState* uiInput{nullptr};
+};
 
 /**
  * @struct EngineCoreConfig
@@ -78,6 +100,30 @@ public:
 
     /** @brief Releases GPU resources and the native window. Safe to call twice. */
     virtual void Shutdown();
+
+    /**
+     * @brief Pumps SDL window/input/drop/gamepad events once per frame into `bgl::Input` and optional `UiInputState`.
+     * @return `false` if quit was requested.
+     */
+    bool PumpPlatformEvents(float dt, ui::UiInputState* optionalUiInput = nullptr);
+
+    /**
+     * @brief Executes the standard frame loop (events, optional fixed-timestep hook, update, render, screenshot).
+     */
+    int Run(const EngineRunConfig& runCfg = {});
+
+    /**
+     * @brief Captures the current headless presentation surface and writes it as a PNG file.
+     */
+    [[nodiscard]] core::Result<void> SaveScreenshot(std::string_view outputPath);
+
+    /** @brief Loads and decodes a PNG/JPEG/WebP/KTX2 sprite texture from a path, VFS URI, or URL. */
+    [[nodiscard]] core::Result<std::shared_ptr<core::SpriteTexture>> LoadSpriteTexture(std::string_view pathOrUrl,
+                                                                                       bool nearestFilter = false);
+
+    /** @brief Decodes raw PNG/JPEG/WebP/KTX2 image bytes into a `core::SpriteTexture`. */
+    [[nodiscard]] core::Result<std::shared_ptr<core::SpriteTexture>>
+    LoadSpriteTexture(std::span<const uint8_t> data, std::string_view formatHint = {}, bool nearestFilter = false);
 
     /** @brief Toggles rendering of 3D scene and mesh primitive bounding boxes. */
     void ToggleBoundingBoxes() noexcept { showBoundingBoxes_ = !showBoundingBoxes_; }
@@ -232,6 +278,7 @@ public:
     void SetGpuCullerEnabled(bool enabled) noexcept { gpuCullerEnabled_ = enabled; }
     [[nodiscard]] bool IsGpuCullerEnabled() const noexcept { return gpuCullerEnabled_; }
     [[nodiscard]] gpu::GpuParticleSystem& GetGpuParticleSystem() noexcept { return gpuParticles_; }
+    [[nodiscard]] const gpu::GpuFrameProfiler& GetGpuFrameProfiler() const noexcept { return gpuProfiler_; }
 
 protected:
     /** @brief Called inside ActivateScene() after currentModelName_ is set. Override for UI sync hooks. */
@@ -262,7 +309,26 @@ protected:
     virtual void OnPrepareOverlay() {}
     /** @brief Called inside Render() after tonemapping, with the swapchain pass still open. Override to draw HUD/UI. */
     virtual void OnRenderOverlay(rhi::RenderPassEncoder& swapchainPass) { (void)swapchainPass; }
+    /** @brief Called after swapchain/HDR resize finishes (receives drawable pixel dimensions). */
+    virtual void OnResize(uint32_t width, uint32_t height) {
+        (void)width;
+        (void)height;
+    }
+    /** @brief Called per fixed-timestep substep when `EngineRunConfig::fixedTimestepHz > 0`. */
+    virtual void OnFixedUpdate(float fixedDt) { (void)fixedDt; }
+    /** @brief Called once per frame inside `EngineCore::Run` prior to `UpdateSimulation`. */
+    virtual void OnUpdate(float rawDt, float clampedDt) {
+        (void)rawDt;
+        (void)clampedDt;
+    }
+    /** @brief Called once per frame for sanitized `SDL_DROPFILE` / `SDL_DROPTEXT` URIs. */
+    virtual void OnFileDropUri(std::string_view sanitizedUri);
+#if defined(BGL_PLATFORM_NATIVE)
+    /** @brief Called for each native SDL event during `PumpPlatformEvents`. */
+    virtual void OnPlatformEvent(const SDL_Event& event) { (void)event; }
+#endif
 
+    void HandleWindowResize(uint32_t fallbackW, uint32_t fallbackH);
     void ActivateScene(std::shared_ptr<scene::Scene> scene, std::string_view sourceUri);
     void CacheSceneMetrics();
     void PollShaderHotReload(float deltaTime);
@@ -279,6 +345,7 @@ protected:
     core::Camera camera_{};
     core::Gamepad gamepad_{};
     gpu::Context gpuContext_{};
+    gpu::GpuFrameProfiler gpuProfiler_{};
     gpu::PipelineManager pipelineManager_{};
     gpu::Skybox skybox_{};
     gpu::SpriteRenderer spriteRenderer_{};
@@ -325,6 +392,9 @@ protected:
     std::vector<std::shared_ptr<gpu::IRenderFeature>> renderFeatures_{};
     bool gpuCullerEnabled_{false};
     gpu::GpuParticleSystem gpuParticles_{};
+    bool clickSoundChecked_{false};
+    bool clickSoundAvailable_{false};
+    bool isHeadless_{false};
 };
 
 } // namespace bgl::engine
