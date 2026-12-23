@@ -240,6 +240,7 @@ add_library(bgl_core ${BGL_LIB_TYPE}
     src/core/Sprite.cpp
     src/core/EventBus.cpp
     src/core/FileWatcher.cpp
+    src/core/InputActionMap.cpp
     src/core/Vfs.cpp
 )
 target_include_directories(bgl_core PUBLIC
@@ -341,6 +342,8 @@ add_library(bgl_scene ${BGL_LIB_TYPE}
     src/scene/FastGltfLoader.cpp
     src/scene/FastGltfParser.cpp
     src/scene/FastGltfSceneBuilder.cpp
+    src/scene/PrefabLibrary.cpp
+    src/scene/SubtreeAnimator.cpp
     src/scene/Quadtree.cpp
     src/scene/RayPicker.cpp
 )
@@ -378,6 +381,10 @@ add_library(bgl::scene ALIAS bgl_scene)
 # ==============================================================================
 add_library(bgl_gpu ${BGL_LIB_TYPE}
     src/gpu/Context.cpp
+    src/gpu/GpuTextureUtils.cpp
+    src/gpu/PipelineBuilder.cpp
+    src/gpu/RibbonTrailPass.cpp
+    src/gpu/SelectionRingPass.cpp
     src/gpu/ShaderManager.cpp
     src/gpu/Skybox.cpp
     src/gpu/SpriteRenderer.cpp
@@ -419,6 +426,7 @@ add_library(bgl_ui ${BGL_LIB_TYPE}
     src/ui/UiInputKeyboard.cpp
     src/ui/UiInputPointer.cpp
     src/ui/UiLayout.cpp
+    src/ui/UiLoadingOverlay.cpp
     src/ui/UiOverlays.cpp
     src/ui/UiThemeSheet.cpp
     src/ui/UiTree.cpp
@@ -453,6 +461,7 @@ add_library(bgl::ui ALIAS bgl_ui)
 # ==============================================================================
 add_library(bgl_engine ${BGL_LIB_TYPE}
     src/engine/App.cpp
+    src/engine/CliArgs.cpp
     src/engine/Engine.cpp
     src/engine/EngineCore.cpp
     src/engine/EngineCoreScene.cpp
@@ -538,6 +547,7 @@ if(BGL_BUILD_TESTING AND NOT EMSCRIPTEN)
         tests/test_network_fetcher.cpp
         tests/test_rhi.cpp
         tests/test_scene_mesh.cpp
+        tests/test_prefab_library.cpp
         tests/test_core_arch.cpp
     )
 

@@ -4,6 +4,7 @@
  */
 #include "core/NetworkFetcher.hpp"
 #include "core/NetworkUriInternal.hpp"
+#include <cctype>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -57,13 +58,34 @@ std::string NetworkFetcher::DecodeUrlPercent(std::string_view input) {
     return out;
 }
 
+namespace {
+
+[[nodiscard]] bool HasSchemeAuthorityPrefix(std::string_view uri) noexcept {
+    const size_t pos{uri.find("://")};
+    if (pos == std::string_view::npos || pos == 0) {
+        return false;
+    }
+    if (!std::isalpha(static_cast<unsigned char>(uri[0]))) {
+        return false;
+    }
+    for (size_t i{1}; i < pos; ++i) {
+        const unsigned char c{static_cast<unsigned char>(uri[i])};
+        if (!std::isalnum(c) && c != '+' && c != '-' && c != '.') {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
 std::string NetworkFetcher::ResolveRelativeUri(std::string_view baseUri, std::string_view relativeUri) {
     std::string cleanRel{SanitizeUri(relativeUri)};
     if (cleanRel.empty())
         return SanitizeUri(baseUri);
 
-    // If relativeUri is already an absolute URL (http://, https://, file://, data:), return it directly
-    if (IsUrl(cleanRel)) {
+    // If relativeUri is already an absolute URL (http://, https://, file://, data:, or VFS scheme://), return it
+    if (IsUrl(cleanRel) || HasSchemeAuthorityPrefix(cleanRel)) {
         return cleanRel;
     }
 
@@ -72,7 +94,7 @@ std::string NetworkFetcher::ResolveRelativeUri(std::string_view baseUri, std::st
         return cleanRel;
     }
 
-    if (IsHttpUrl(cleanBase) || IsFileUrl(cleanBase)) {
+    if (IsHttpUrl(cleanBase) || IsFileUrl(cleanBase) || HasSchemeAuthorityPrefix(cleanBase)) {
         // Strip query and fragment from base URL before resolving relative path
         const size_t qPos{cleanBase.find_first_of("?#")};
         const std::string_view baseNoQuery{(qPos == std::string::npos) ? std::string_view{cleanBase}
@@ -82,8 +104,42 @@ std::string NetworkFetcher::ResolveRelativeUri(std::string_view baseUri, std::st
         if (schemePos == std::string_view::npos) {
             return cleanRel;
         }
+        const bool isFileLike{IsFileUrl(cleanBase)};
+        const bool isHttpLike{IsHttpUrl(cleanBase)};
         const size_t authorityStart{schemePos + 3};
-        const size_t pathStart{baseNoQuery.find('/', authorityStart)};
+        const size_t pathStart{(isFileLike || isHttpLike) ? baseNoQuery.find('/', authorityStart)
+                                                          : std::string_view::npos};
+
+        // For custom VFS schemes like "medieval://assets/foo.glb", keep "medieval://" as origin and treat rest as path.
+        if (!isFileLike && !isHttpLike) {
+            const std::string_view schemeOrigin{baseNoQuery.substr(0, authorityStart)};
+            std::string_view vfsPath{baseNoQuery.substr(authorityStart)};
+            const size_t relQueryPos{cleanRel.find_first_of("?#")};
+            const std::string_view relPath{(relQueryPos == std::string_view::npos)
+                                               ? std::string_view{cleanRel}
+                                               : std::string_view{cleanRel}.substr(0, relQueryPos)};
+            const std::string_view relSuffix{(relQueryPos == std::string_view::npos)
+                                                 ? std::string_view{}
+                                                 : std::string_view{cleanRel}.substr(relQueryPos)};
+            if (!relPath.empty() && relPath.front() == '/') {
+                std::string norm{NormalizeUrlPath(relPath)};
+                if (!norm.empty() && norm.front() == '/') {
+                    norm.erase(0, 1);
+                }
+                return std::string{schemeOrigin} + norm + std::string{relSuffix};
+            }
+            const size_t lastSlash{vfsPath.rfind('/')};
+            const std::string_view baseDir{(lastSlash == std::string_view::npos)
+                                               ? std::string_view{"/"}
+                                               : vfsPath.substr(0, lastSlash + 1)};
+            std::string combined{baseDir.starts_with('/') ? std::string{baseDir} : ("/" + std::string{baseDir})};
+            combined += relPath;
+            std::string norm{NormalizeUrlPath(combined)};
+            if (!norm.empty() && norm.front() == '/') {
+                norm.erase(0, 1);
+            }
+            return std::string{schemeOrigin} + norm + std::string{relSuffix};
+        }
 
         const std::string_view origin{(pathStart == std::string_view::npos) ? baseNoQuery
                                                                             : baseNoQuery.substr(0, pathStart)};

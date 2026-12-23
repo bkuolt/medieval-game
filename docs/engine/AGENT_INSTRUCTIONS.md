@@ -149,3 +149,9 @@ All third-party dependencies are pinned via `conan.lock` and managed determinist
   - Floating glassmorphism notifications (`#user-toast-container`) for network errors (HTTP 404/500), CORS restrictions, glTF corruption, invalid file drops, and WebGPU context loss.
 - **Scene Graph Hierarchy & JSON Inspector (`BglGltf`)**:
   - Live ASCII/visual tree diagram with node icons, primitive/vertex counters, material names, bounding box telemetry, and interactive collapsible JSON inspector.
+
+## Shared Reuse Conventions
+
+- Do not add direct `<png.h>` includes or `PNG::PNG` linkage inside `games/*/src{,/app,/render}` (enforced by `engine/scripts/check_layering.py`); use `EngineCore::SaveScreenshot`, `TextureDecoder::EncodePNG`/`SavePNG`, or `GpuTextureUtils`.
+- Use `bgl::rhi::Unique*` (or `bgl::gpu::Owned*`) instead of deprecated `bgl::gpu::*Handle` aliases.
+- Compile all engine and game WGSL shaders with `node engine/scripts/compile_shaders_spirv.mjs` (`--check` in CI).

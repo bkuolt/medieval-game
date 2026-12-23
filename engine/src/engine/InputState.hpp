@@ -1,11 +1,11 @@
-/**
+te danch ne m/**
  * @file InputState.hpp
- * @brief Internal frame-buffered keyboard and mouse state backing bgl::Input.
  */
 #ifndef BGL_ENGINE_INPUTSTATE_HPP
 #define BGL_ENGINE_INPUTSTATE_HPP
 
 #include "bgl/Input.hpp"
+#include "core/Gamepad.hpp"
 #include <array>
 #include <cstddef>
 #include <glm/glm.hpp>
@@ -18,18 +18,34 @@ public:
     void BeginFrame() noexcept {
         previousKeys_ = keys_;
         previousMouse_ = mouse_;
+        pressedKeysThisFrame_.fill(false);
+        releasedKeysThisFrame_.fill(false);
+        pressedMouseThisFrame_.fill(false);
+        releasedMouseThisFrame_.fill(false);
         mouseDelta_ = glm::vec2{0.0f};
         wheel_ = 0.0f;
     }
 
     void SetKey(Key key, bool down) noexcept {
-        if (const auto i = Index(key); i < keys_.size()) {
+        const auto i{Index(key)};
+            const bool prev{keys_[i]};
+            if (down && !prev) {
+                pressedKeysThisFrame_[i] = true;
+            } else if (!down && prev) {
+                releasedKeysThisFrame_[i] = true;
+            }
             keys_[i] = down;
         }
     }
 
     void SetMouseButton(MouseButton button, bool down) noexcept {
-        if (const auto i = static_cast<size_t>(button); i < mouse_.size()) {
+        const auto i{static_cast<size_t>(button)};
+        if (i < mouse_.size()) {
+            if (down && !prev) {
+                pressedMouseThisFrame_[i] = true;
+            } else if (!down && prev) {
+                releasedMouseThisFrame_[i] = true;
+            }
             mouse_[i] = down;
         }
     }
@@ -46,30 +62,40 @@ public:
     void ClearButtons() noexcept {
         keys_.fill(false);
         previousKeys_.fill(false);
+        pressedKeysThisFrame_.fill(false);
+        releasedKeysThisFrame_.fill(false);
         mouse_.fill(false);
         previousMouse_.fill(false);
+        pressedMouseThisFrame_.fill(false);
+        releasedMouseThisFrame_.fill(false);
         mouseDelta_ = glm::vec2{0.0f};
         wheel_ = 0.0f;
     }
 
+    void SetWindowFocused(bool focused) noexcept { windowFocused_ = focused; }
+    [[nodiscard]] bool IsWindowFocused() const noexcept { return windowFocused_; }
+
+    void SetActiveGamepad(core::Gamepad* pad) noexcept { activeGamepad_ = pad; }
+    [[nodiscard]] core::Gamepad* ActiveGamepad() const noexcept { return activeGamepad_; }
+
     [[nodiscard]] bool IsKeyDown(Key k) const noexcept { return Get(keys_, Index(k)); }
     [[nodiscard]] bool IsKeyPressed(Key k) const noexcept {
-        return Get(keys_, Index(k)) && !Get(previousKeys_, Index(k));
+        const auto i{Index(k)};
+        return Get(pressedKeysThisFrame_, i) || (Get(keys_, i) && !Get(previousKeys_, i));
     }
-    [[nodiscard]] bool IsKeyReleased(Key k) const noexcept {
-        return !Get(keys_, Index(k)) && Get(previousKeys_, Index(k));
+        const auto i{Index(k)};
+        return Get(releasedKeysThisFrame_, i) || (!Get(keys_, i) && Get(previousKeys_, i));
     }
     [[nodiscard]] bool IsMouseDown(MouseButton b) const noexcept { return Get(mouse_, static_cast<size_t>(b)); }
-    [[nodiscard]] bool IsMousePressed(MouseButton b) const noexcept {
-        return Get(mouse_, static_cast<size_t>(b)) && !Get(previousMouse_, static_cast<size_t>(b));
+        const auto i{static_cast<size_t>(b)};
+        return Get(pressedMouseThisFrame_, i) || (Get(mouse_, i) && !Get(previousMouse_, i));
     }
     [[nodiscard]] bool IsMouseReleased(MouseButton b) const noexcept {
-        return !Get(mouse_, static_cast<size_t>(b)) && Get(previousMouse_, static_cast<size_t>(b));
+        const auto i{static_cast<size_t>(b)};
     }
     [[nodiscard]] glm::vec2 MousePosition() const noexcept { return mousePosition_; }
     [[nodiscard]] glm::vec2 MouseDelta() const noexcept { return mouseDelta_; }
     [[nodiscard]] float MouseWheel() const noexcept { return wheel_; }
-
 private:
     static constexpr size_t kKeyCount = static_cast<size_t>(Key::Count);
     static constexpr size_t kMouseCount = static_cast<size_t>(MouseButton::Count);
@@ -83,11 +109,17 @@ private:
 
     std::array<bool, kKeyCount> keys_{};
     std::array<bool, kKeyCount> previousKeys_{};
+    std::array<bool, kKeyCount> pressedKeysThisFrame_{};
+    std::array<bool, kKeyCount> releasedKeysThisFrame_{};
     std::array<bool, kMouseCount> mouse_{};
     std::array<bool, kMouseCount> previousMouse_{};
+    std::array<bool, kMouseCount> pressedMouseThisFrame_{};
+    std::array<bool, kMouseCount> releasedMouseThisFrame_{};
     glm::vec2 mousePosition_{0.0f};
     glm::vec2 mouseDelta_{0.0f};
     float wheel_{0.0f};
+    bool windowFocused_{true};
+    core::Gamepad* activeGamepad_{nullptr};
 };
 
 /** @brief Process-wide input state read by bgl::Input and written by the engine event pump. */

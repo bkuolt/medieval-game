@@ -5,6 +5,7 @@
 #ifndef BGL_CORE_GAMEPAD_HPP
 #define BGL_CORE_GAMEPAD_HPP
 
+#include "core/InputTypes.hpp"
 #include <cstdint>
 #include <glm/glm.hpp>
 #include <string>
@@ -15,21 +16,6 @@ typedef struct _SDL_GameController SDL_GameController;
 #endif
 
 namespace bgl::core {
-
-enum class GamepadButton : uint8_t {
-    South = 0,
-    East,
-    West,
-    North,
-    LeftShoulder,
-    RightShoulder,
-    Start,
-    Back,
-    DpadUp,
-    DpadDown,
-    DpadLeft,
-    DpadRight
-};
 
 /**
  * @struct GamepadState

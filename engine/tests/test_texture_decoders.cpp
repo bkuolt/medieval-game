@@ -380,3 +380,22 @@ TEST(TextureDecoderTest, OpenExrOverflowAndCraftedHeaderHardening) {
     }
 #endif
 }
+
+TEST(TextureDecoderTest, EncodeAndDecodePngRoundtripAndRejectInvalidSize) {
+#if defined(BGL_ENABLE_PNG) && defined(BGL_PLATFORM_NATIVE)
+    const std::vector<uint8_t> rgba{
+        255u, 0u,   0u,   255u, 0u, 255u, 0u,   255u,
+        0u,   0u,   255u, 128u, 255u, 255u, 255u, 255u,
+    };
+    auto encoded{TextureDecoder::EncodePNG(rgba, 2u, 2u)};
+    ASSERT_TRUE(encoded.has_value()) << encoded.error();
+    auto decoded{TextureDecoder::DecodePNG(*encoded)};
+    ASSERT_TRUE(decoded.has_value()) << decoded.error();
+    EXPECT_EQ(decoded->width, 2u);
+    EXPECT_EQ(decoded->height, 2u);
+    EXPECT_EQ(decoded->rgbaData, rgba);
+
+    EXPECT_FALSE(TextureDecoder::EncodePNG(rgba, 4u, 4u).has_value());
+    EXPECT_FALSE(TextureDecoder::EncodePNG({}, 0u, 0u).has_value());
+#endif
+}

@@ -49,6 +49,56 @@ std::optional<std::filesystem::path> Vfs::SafeJoin(const std::filesystem::path& 
     return (root / rel).lexically_normal();
 }
 
+std::optional<std::filesystem::path> Vfs::FindProjectRoot(std::string_view markerRelPath) {
+    if (markerRelPath.empty()) {
+        return std::nullopt;
+    }
+    std::error_code ec{};
+    std::filesystem::path cur{std::filesystem::current_path(ec)};
+    if (ec || cur.empty()) {
+        return std::nullopt;
+    }
+    for (int depth{0}; depth < 8; ++depth) {
+        const std::filesystem::path candidate{cur / markerRelPath};
+        if (std::filesystem::exists(candidate, ec) && !ec) {
+            return cur.lexically_normal();
+        }
+        const std::filesystem::path parent{cur.parent_path()};
+        if (parent.empty() || parent == cur) {
+            break;
+        }
+        cur = parent;
+    }
+    return std::nullopt;
+}
+
+bool Vfs::MountProjectDefaults(std::string_view appPrefix, std::string_view appRelDir, int priority) {
+    const auto root{FindProjectRoot()};
+    if (!root) {
+        return false;
+    }
+    bool mountedAny{false};
+    std::error_code ec{};
+    const std::filesystem::path engineDir{*root / "engine"};
+    if (std::filesystem::is_directory(engineDir, ec) && !ec) {
+        Mount("engine://", engineDir, 5);
+        mountedAny = true;
+    }
+    const std::filesystem::path engineAssetsDir{engineDir / "assets"};
+    if (std::filesystem::is_directory(engineAssetsDir, ec) && !ec) {
+        Mount("assets://", engineAssetsDir, 5);
+        mountedAny = true;
+    }
+    if (!appPrefix.empty() && !appRelDir.empty()) {
+        const std::filesystem::path appDir{*root / appRelDir};
+        if (std::filesystem::is_directory(appDir, ec) && !ec) {
+            Mount(appPrefix, appDir, priority);
+            mountedAny = true;
+        }
+    }
+    return mountedAny;
+}
+
 void Vfs::Mount(std::string_view prefix, std::filesystem::path rootDir, int priority) {
     const std::string normPrefix{NormalizePrefix(prefix)};
     if (normPrefix.empty()) {

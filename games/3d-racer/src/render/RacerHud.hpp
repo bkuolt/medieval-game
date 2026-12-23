@@ -14,6 +14,7 @@
 #include "sim/RaceWorld.hpp"
 #include "sim/RacerTypes.hpp"
 #include "ui/UiContext.hpp"
+#include "ui/UiLoadingOverlay.hpp"
 #include <cstdint>
 #include <functional>
 #include <glm/glm.hpp>
@@ -119,6 +120,7 @@ public:
 
 private:
     bgl::ui::UiContext ui_{};
+    bgl::ui::UiLoadingOverlay loadingOverlay_{};
     bool ready_{false};
     RacerHudCallbacks cb_{};
     sim::CarConfig liveTuningCfg_{};

@@ -3,35 +3,22 @@
  * @brief Interactive settlement runtime v0.4 (HDR bloom, water, relief, crossfade anims, icon HUD, 5 foods, DualSense).
  */
 #include "MedievalApp.hpp"
+#include "bgl/Input.hpp"
 #include "core/Log.hpp"
 #include "core/NetworkFetcher.hpp"
-#include "engine/InputBackend.hpp"
+#include "core/Vfs.hpp"
 #include "gpu/ShaderManager.hpp"
 #include "sim/Picking.hpp"
-#include <SDL2/SDL.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <png.h>
 #include <sstream>
 
 namespace medieval {
 
 namespace {
-
-std::filesystem::path ResolveShaderDirectory() {
-    namespace fs = std::filesystem;
-    const fs::path direct{"engine/src/gpu/shaders"};
-    if (fs::exists(direct))
-        return direct;
-    const fs::path parent{"../engine/src/gpu/shaders"};
-    if (fs::exists(parent))
-        return parent;
-    return direct;
-}
 
 void ToggleFollowVillager(sim::SettlementWorld& world) {
     world.followVillager = !world.followVillager;
@@ -87,7 +74,14 @@ MedievalApp::~MedievalApp() {
 
 bgl::core::Result<void> MedievalApp::Initialize(const MedievalAppConfig& config) {
     appConfig_ = config;
-    bgl::gpu::ShaderManager::Instance().SetShaderDirectory(ResolveShaderDirectory());
+    (void)bgl::core::Vfs::Instance().MountProjectDefaults("medieval://", "games/medieval");
+    if (auto shaderDir{bgl::core::Vfs::Instance().Resolve("medieval://src/render/shaders")}; shaderDir.has_value()) {
+        bgl::gpu::ShaderManager::Instance().AddShaderDirectory(*shaderDir);
+    } else if (std::filesystem::exists("games/medieval/src/render/shaders")) {
+        bgl::gpu::ShaderManager::Instance().AddShaderDirectory("games/medieval/src/render/shaders");
+    } else if (std::filesystem::exists("../games/medieval/src/render/shaders")) {
+        bgl::gpu::ShaderManager::Instance().AddShaderDirectory("../games/medieval/src/render/shaders");
+    }
 
     bgl::engine::EngineCoreConfig coreCfg{};
     coreCfg.width = config.width;
@@ -142,7 +136,7 @@ bgl::core::Result<void> MedievalApp::Initialize(const MedievalAppConfig& config)
     if (auto oRes{overlay3D_.Initialize(gpuContext_.GetDevicePtr(), gpuContext_.GetSampleCount())}; !oRes) {
         BGL_LOG_WARN("Overlay3D disabled: {}", oRes.error());
     }
-    flora_.InitializeParticles(spriteRenderer_);
+    flora_.InitializeParticles(*this);
 
     render::HudCallbacks cb{};
     cb.onStartGame = [this] { world_.screen = sim::GameScreen::Playing; };
@@ -356,8 +350,7 @@ void MedievalApp::SpawnBuildingVisual(const sim::BuildingEntity& b) {
                                                                                      : "crate_goods"};
             if (auto st{prefabs_->InstantiatePrefab(stockProp, *activeScene_, glm::vec3{0.0f}, 0.0f, 0.0f)};
                 st && st->rootNode) {
-                auto& roots{activeScene_->rootNodes};
-                roots.erase(std::remove(roots.begin(), roots.end(), st->rootNode), roots.end());
+                activeScene_->DetachNode(st->rootNode);
                 st->rootNode->name = "DoorwayStockpile";
                 st->rootNode->translation = {1.35f, 0.0f, -1.75f};
                 st->rootNode->scale = glm::vec3{0.0f};
@@ -410,8 +403,7 @@ void MedievalApp::SyncSceneVisuals(float dt) {
             if (b.id != id)
                 continue;
             if (auto it{buildingNodes_.find(id)}; it != buildingNodes_.end()) {
-                auto& roots{activeScene_->rootNodes};
-                roots.erase(std::remove(roots.begin(), roots.end(), it->second), roots.end());
+                activeScene_->DetachNode(it->second);
                 buildingNodes_.erase(it);
             }
             SpawnBuildingVisual(b);
@@ -426,8 +418,7 @@ void MedievalApp::SyncSceneVisuals(float dt) {
         if (auto it{buildingNodes_.find(id)}; it != buildingNodes_.end()) {
             if (selectedNode_ == it->second)
                 ClearSelection();
-            auto& roots{activeScene_->rootNodes};
-            roots.erase(std::remove(roots.begin(), roots.end(), it->second), roots.end());
+            activeScene_->DetachNode(it->second);
             buildingNodes_.erase(it);
             sceneTopologyChanged = true;
         }
@@ -473,7 +464,7 @@ void MedievalApp::SyncSceneVisuals(float dt) {
                                        : (a.kind == sim::AnimalKind::Pig)   ? "pig"
                                                                             : "sheep"};
             if (auto inst{prefabs_->InstantiatePrefab(pId, *activeScene_, a.position, a.yawRad, 1.0f, pId)}; inst) {
-                actorAnims_.RegisterAnimal(a.id, pId, std::move(*inst), &*prefabs_);
+                actorAnims_.RegisterAnimal(a.id, pId, std::move(*inst), &*prefabs_, activeScene_.get());
                 syncedAnimals_[a.id] = true;
                 sceneTopologyChanged = true;
             }
@@ -687,8 +678,7 @@ void MedievalApp::HandleToolInteraction(const sim::RtsInputState& in) {
 
     if (ghostTypeId_ != world_.activeBuildTypeId) {
         if (ghostNode_) {
-            auto& roots{activeScene_->rootNodes};
-            roots.erase(std::remove(roots.begin(), roots.end(), ghostNode_), roots.end());
+            activeScene_->DetachNode(ghostNode_);
             ghostNode_.reset();
         }
         if (auto inst{prefabs_->InstantiatePrefab(world_.activeBuildTypeId, *activeScene_, *hitTerrain,
@@ -824,197 +814,115 @@ int MedievalApp::Run() {
     }
 
     if (!appConfig_.screenshotPath.empty()) {
-        SaveScreenshotPng(appConfig_.screenshotPath);
+        if (auto sRes{SaveScreenshot(appConfig_.screenshotPath)}; !sRes) {
+            BGL_LOG_ERROR("Failed saving screenshot '{}': {}", appConfig_.screenshotPath, sRes.error());
+        }
     }
 
     return 0;
 }
 
-void MedievalApp::SaveScreenshotPng(std::string_view outPath) {
-    auto rgbaRes{gpuContext_.ReadbackHeadlessRGBA8()};
-    if (!rgbaRes) {
-        BGL_LOG_ERROR("Screenshot readback failed: {}", rgbaRes.error());
-        return;
-    }
-
-    const uint32_t w{gpuContext_.GetWidth()};
-    const uint32_t h{gpuContext_.GetHeight()};
-    std::filesystem::path p{outPath};
-    if (p.has_parent_path()) {
-        std::error_code ec{};
-        std::filesystem::create_directories(p.parent_path(), ec);
-    }
-
-    std::FILE* fp{std::fopen(p.string().c_str(), "wb")};
-    if (!fp) {
-        BGL_LOG_ERROR("Cannot open screenshot output '{}'", p.string());
-        return;
-    }
-
-    png_structp png{png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr)};
-    png_infop info{png ? png_create_info_struct(png) : nullptr};
-    if (!png || !info || setjmp(png_jmpbuf(png))) {
-        if (png)
-            png_destroy_write_struct(&png, info ? &info : nullptr);
-        std::fclose(fp);
-        BGL_LOG_ERROR("libpng failed writing '{}'", p.string());
-        return;
-    }
-
-    png_init_io(png, fp);
-    png_set_IHDR(png, info, w, h, 8, PNG_COLOR_TYPE_RGBA, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT,
-                 PNG_FILTER_TYPE_DEFAULT);
-    png_write_info(png, info);
-
-    std::vector<png_bytep> rows(h);
-    const size_t stride{static_cast<size_t>(w) * 4u};
-    for (uint32_t y{0}; y < h; ++y) {
-        rows[y] = rgbaRes->data() + static_cast<size_t>(y) * stride;
-    }
-    png_write_image(png, rows.data());
-    png_write_end(png, nullptr);
-    png_destroy_write_struct(&png, &info);
-    std::fclose(fp);
-    BGL_LOG_INFO("Saved headless screenshot to '{}' ({}x{})", p.string(), w, h);
-}
-
 void MedievalApp::PollInput(sim::RtsInputState& outInput) {
     if (appConfig_.headless)
         return;
-    uiInput_.BeginFrame();
 
-    SDL_Event ev{};
-    while (SDL_PollEvent(&ev)) {
-        if (hudReady_)
-            bgl::engine::FeedUiSdlEvent(ev, uiInput_);
+    const glm::vec2 prevMouse{bgl::Input::MousePosition()};
+    (void)PumpPlatformEvents(0.016f, hudReady_ ? &uiInput_ : nullptr);
+    const glm::vec2 currMouse{bgl::Input::MousePosition()};
+    outInput.mouseScreenPx = currMouse;
+    outInput.mouseDeltaPx = currMouse - prevMouse;
+    outInput.wheelDelta = bgl::Input::MouseWheel();
 
-        switch (ev.type) {
-        case SDL_QUIT:
-            RequestClose();
-            break;
-        case SDL_WINDOWEVENT:
-            if (ev.window.event == SDL_WINDOWEVENT_RESIZED && ev.window.data1 > 0 && ev.window.data2 > 0) {
-                gpuContext_.Resize(static_cast<uint32_t>(ev.window.data1), static_cast<uint32_t>(ev.window.data2));
-                pipelineManager_.GetPostProcessPass().InvalidateBindGroup();
-            }
-            break;
-        case SDL_MOUSEMOTION:
-            outInput.mouseScreenPx = {static_cast<float>(ev.motion.x), static_cast<float>(ev.motion.y)};
-            outInput.mouseDeltaPx += glm::vec2{static_cast<float>(ev.motion.xrel), static_cast<float>(ev.motion.yrel)};
-            if (lmbDownPrev_ && glm::length(outInput.mouseScreenPx - lmbDownPosPx_) >= 5.0f) {
-                lmbDragged_ = true;
-            }
-            break;
-        case SDL_MOUSEWHEEL:
-            outInput.wheelDelta += static_cast<float>(ev.wheel.y);
-            break;
-        case SDL_MOUSEBUTTONDOWN:
-            if (ev.button.button == SDL_BUTTON_LEFT) {
-                lmbDownPrev_ = true;
-                lmbDragged_ = false;
-                lmbDownPosPx_ = {static_cast<float>(ev.button.x), static_cast<float>(ev.button.y)};
-            }
-            break;
-        case SDL_MOUSEBUTTONUP:
-            if (ev.button.button == SDL_BUTTON_LEFT) {
-                if (lmbDownPrev_ && !lmbDragged_ && (!hudReady_ || !hud_.WantsMouse())) {
-                    outInput.lmbClicked = true;
-                }
-                lmbDownPrev_ = false;
-            } else if (ev.button.button == SDL_BUTTON_RIGHT) {
-                if (!hudReady_ || !hud_.WantsMouse()) {
-                    outInput.rmbClicked = true;
-                }
-            }
-            break;
-        case SDL_KEYDOWN:
-            if (ev.key.repeat == 0) {
-                const auto sym{ev.key.keysym.sym};
-                if (sym == SDLK_ESCAPE)
-                    outInput.escapePressed = true;
-                else if (sym == SDLK_r)
-                    outInput.rotateBuildingPressed = true;
-                else if (sym == SDLK_b)
-                    outInput.buildMenuPressed = true;
-                else if (sym == SDLK_F3)
-                    outInput.debugPressed = true;
-                else if (sym == SDLK_SPACE)
-                    outInput.pausePressed = true;
-                else if (sym == SDLK_h && hudReady_)
-                    hud_.TogglePhotoMode();
-                else if (sym == SDLK_x)
-                    world_.tool = sim::BuildToolKind::Demolish;
-                else if (sym == SDLK_f)
-                    ToggleFollowVillager(world_);
-                else if (sym == SDLK_F5)
-                    SaveWorldToDisk();
-                else if (sym == SDLK_F9)
-                    LoadWorldFromDisk();
-            }
-            break;
-        default:
-            break;
+    if (bgl::Input::IsMousePressed(bgl::MouseButton::Left)) {
+        lmbDownPrev_ = true;
+        lmbDragged_ = false;
+        lmbDownPosPx_ = currMouse;
+    }
+    if (lmbDownPrev_ && glm::length(currMouse - lmbDownPosPx_) >= 5.0f) {
+        lmbDragged_ = true;
+    }
+    if (bgl::Input::IsMouseReleased(bgl::MouseButton::Left)) {
+        if (lmbDownPrev_ && !lmbDragged_ && (!hudReady_ || !hud_.WantsMouse())) {
+            outInput.lmbClicked = true;
         }
+        lmbDownPrev_ = false;
+    }
+    if (bgl::Input::IsMouseReleased(bgl::MouseButton::Right) && (!hudReady_ || !hud_.WantsMouse())) {
+        outInput.rmbClicked = true;
     }
 
-    int mouseX{0}, mouseY{0};
-    const Uint32 mouseMask{SDL_GetMouseState(&mouseX, &mouseY)};
-    outInput.mouseScreenPx = {static_cast<float>(mouseX), static_cast<float>(mouseY)};
+    if (bgl::Input::IsKeyPressed(bgl::Key::Escape))
+        outInput.escapePressed = true;
+    if (bgl::Input::IsKeyPressed(bgl::Key::R))
+        outInput.rotateBuildingPressed = true;
+    if (bgl::Input::IsKeyPressed(bgl::Key::B))
+        outInput.buildMenuPressed = true;
+    if (bgl::Input::IsKeyPressed(bgl::Key::F3))
+        outInput.debugPressed = true;
+    if (bgl::Input::IsKeyPressed(bgl::Key::Space))
+        outInput.pausePressed = true;
+    if (bgl::Input::IsKeyPressed(bgl::Key::H) && hudReady_)
+        hud_.TogglePhotoMode();
+    if (bgl::Input::IsKeyPressed(bgl::Key::X))
+        world_.tool = sim::BuildToolKind::Demolish;
+    if (bgl::Input::IsKeyPressed(bgl::Key::F))
+        ToggleFollowVillager(world_);
+    if (bgl::Input::IsKeyPressed(bgl::Key::F5))
+        SaveWorldToDisk();
+    if (bgl::Input::IsKeyPressed(bgl::Key::F9))
+        LoadWorldFromDisk();
 
     if (!hudReady_ || !hud_.WantsMouse()) {
-        outInput.lmbDown = (mouseMask & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
-        outInput.rmbDown = (mouseMask & SDL_BUTTON(SDL_BUTTON_RIGHT)) != 0;
-        outInput.mmbDown = (mouseMask & SDL_BUTTON(SDL_BUTTON_MIDDLE)) != 0;
+        outInput.lmbDown = bgl::Input::IsMouseDown(bgl::MouseButton::Left);
+        outInput.rmbDown = bgl::Input::IsMouseDown(bgl::MouseButton::Right);
+        outInput.mmbDown = bgl::Input::IsMouseDown(bgl::MouseButton::Middle);
     } else {
         outInput.wheelDelta = 0.0f;
     }
 
-    const Uint8* keys{SDL_GetKeyboardState(nullptr)};
-    if (keys && (!hudReady_ || !hud_.WantsKeyboard())) {
-        if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP])
+    if (!hudReady_ || !hud_.WantsKeyboard()) {
+        if (bgl::Input::IsKeyDown(bgl::Key::W) || bgl::Input::IsKeyDown(bgl::Key::Up))
             outInput.moveAxes.y += 1.0f;
-        if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN])
+        if (bgl::Input::IsKeyDown(bgl::Key::S) || bgl::Input::IsKeyDown(bgl::Key::Down))
             outInput.moveAxes.y -= 1.0f;
-        if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT])
+        if (bgl::Input::IsKeyDown(bgl::Key::D) || bgl::Input::IsKeyDown(bgl::Key::Right))
             outInput.moveAxes.x += 1.0f;
-        if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT])
+        if (bgl::Input::IsKeyDown(bgl::Key::A) || bgl::Input::IsKeyDown(bgl::Key::Left))
             outInput.moveAxes.x -= 1.0f;
-        if (keys[SDL_SCANCODE_Q])
+        if (bgl::Input::IsKeyDown(bgl::Key::Q))
             outInput.rotateAxis -= 1.0f;
-        if (keys[SDL_SCANCODE_E])
+        if (bgl::Input::IsKeyDown(bgl::Key::E))
             outInput.rotateAxis += 1.0f;
-        outInput.fastPan = (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]) != 0;
+        outInput.fastPan = bgl::Input::IsKeyDown(bgl::Key::LeftShift) || bgl::Input::IsKeyDown(bgl::Key::RightShift);
     }
 
-    // PS5 DualSense / Gamepad polling (single poll per frame)
-    gamepad_.Update(0.016f);
-    const auto& pad{gamepad_.GetState()};
-    if (pad.connected) {
-        outInput.moveAxes.x += pad.smoothedMove.x;
-        outInput.moveAxes.y -= pad.smoothedMove.y;
-        outInput.rotateAxis -= pad.smoothedLook.x * 1.4f;
-        pitchOffsetDeg_ = std::clamp(pitchOffsetDeg_ + pad.smoothedLook.y * 0.9f, -18.0f, 18.0f);
-        outInput.wheelDelta += (pad.rightTrigger - pad.leftTrigger) * 1.6f;
-        if (pad.buttonA && !prevPadState_.buttonA) {
+    if (bgl::Input::IsGamepadConnected()) {
+        const glm::vec2 move{bgl::Input::GamepadLeftStick()};
+        const glm::vec2 look{bgl::Input::GamepadCurvedLook()};
+        outInput.moveAxes.x += move.x;
+        outInput.moveAxes.y -= move.y;
+        outInput.rotateAxis -= look.x * 1.4f;
+        pitchOffsetDeg_ = std::clamp(pitchOffsetDeg_ + look.y * 0.9f, -18.0f, 18.0f);
+        outInput.wheelDelta += (bgl::Input::GamepadRightTrigger() - bgl::Input::GamepadLeftTrigger()) * 1.6f;
+        if (bgl::Input::IsGamepadButtonPressed(bgl::GamepadButton::South)) {
             outInput.lmbClicked = true;
-            gamepad_.Rumble(0.18f, 0.35f, 45);
+            bgl::Input::RumbleGamepad(0.18f, 0.35f, 45);
         }
-        if (pad.buttonB && !prevPadState_.buttonB)
+        if (bgl::Input::IsGamepadButtonPressed(bgl::GamepadButton::East))
             outInput.rmbClicked = true;
-        if (pad.buttonX && !prevPadState_.buttonX)
+        if (bgl::Input::IsGamepadButtonPressed(bgl::GamepadButton::West))
             outInput.rotateBuildingPressed = true;
-        if (pad.buttonY && !prevPadState_.buttonY)
+        if (bgl::Input::IsGamepadButtonPressed(bgl::GamepadButton::North))
             outInput.buildMenuPressed = true;
-        if (pad.buttonStart && !prevPadState_.buttonStart)
+        if (bgl::Input::IsGamepadButtonPressed(bgl::GamepadButton::Start))
             outInput.pausePressed = true;
-        if (pad.leftStickBtn && !prevPadState_.leftStickBtn)
+        if (bgl::Input::IsGamepadButtonPressed(bgl::GamepadButton::LeftStick))
             ToggleFollowVillager(world_);
-        if (pad.dpadUp && !prevPadState_.dpadUp)
+        if (bgl::Input::IsGamepadButtonPressed(bgl::GamepadButton::DpadUp))
             world_.gameSpeed = std::min<uint8_t>(3, world_.gameSpeed + 1);
-        if (pad.dpadDown && !prevPadState_.dpadDown)
+        if (bgl::Input::IsGamepadButtonPressed(bgl::GamepadButton::DpadDown))
             world_.gameSpeed = (world_.gameSpeed > 0) ? (world_.gameSpeed - 1) : 0;
     }
-    prevPadState_ = pad;
 }
 
 void MedievalApp::UpdateRtsCamera(float dt, const sim::RtsInputState& in) {

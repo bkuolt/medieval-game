@@ -65,25 +65,25 @@ private:
     };
 
     bgl::rhi::Device* device_{nullptr};
-    bgl::gpu::ShaderModuleHandle shader_{};
-    bgl::gpu::ShaderModuleHandle shadowShader_{};
-    bgl::gpu::BindGroupLayoutHandle group1Bgl_{};
-    bgl::gpu::PipelineLayoutHandle pipelineLayout_{};
-    bgl::gpu::RenderPipelineHandle pipeline_{};
-    bgl::gpu::BufferHandle uniformBuffer_{};
-    bgl::gpu::SamplerHandle envSampler_{};
-    bgl::gpu::BindGroupHandle group1Bg_{};
+    bgl::rhi::UniqueShader shader_{};
+    bgl::rhi::UniqueShader shadowShader_{};
+    bgl::rhi::UniqueBindGroupLayout group1Bgl_{};
+    bgl::rhi::UniquePipelineLayout pipelineLayout_{};
+    bgl::rhi::UniqueRenderPipeline pipeline_{};
+    bgl::rhi::UniqueBuffer uniformBuffer_{};
+    bgl::rhi::UniqueSampler envSampler_{};
+    bgl::rhi::UniqueBindGroup group1Bg_{};
 
-    bgl::gpu::BindGroupLayoutHandle shadowBgl_{};
-    bgl::gpu::PipelineLayoutHandle shadowPipelineLayout_{};
-    bgl::gpu::RenderPipelineHandle shadowPipeline_{};
-    bgl::gpu::BufferHandle shadowUniformBuffer_{};
-    std::array<bgl::gpu::BindGroupHandle, 4> shadowBgSlots_{};
+    bgl::rhi::UniqueBindGroupLayout shadowBgl_{};
+    bgl::rhi::UniquePipelineLayout shadowPipelineLayout_{};
+    bgl::rhi::UniqueRenderPipeline shadowPipeline_{};
+    bgl::rhi::UniqueBuffer shadowUniformBuffer_{};
+    std::array<bgl::rhi::UniqueBindGroup, 4> shadowBgSlots_{};
     uint32_t shadowUboSlot_{0};
 
-    bgl::gpu::BufferHandle mergedVb_{};
-    bgl::gpu::BufferHandle mergedIb_{};
-    bgl::gpu::BufferHandle mergedShadowIb_{};
+    bgl::rhi::UniqueBuffer mergedVb_{};
+    bgl::rhi::UniqueBuffer mergedIb_{};
+    bgl::rhi::UniqueBuffer mergedShadowIb_{};
     std::vector<ChunkRange> chunks_{};
     float nominalWidthM_{14.0f};
 };

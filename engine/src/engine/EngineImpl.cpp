@@ -123,72 +123,39 @@ void Engine::Impl::ApplySettings() {
     settingsApplied_ = true;
 }
 
+void Engine::Impl::OnResize(uint32_t width, uint32_t height) {
+    if (resizeCb_) {
+        resizeCb_(width, height);
+    }
+}
+
+void Engine::Impl::OnFileDropUri(std::string_view sanitizedUri) {
+    if (dropCb_) {
+        dropCb_(sanitizedUri);
+    }
+    if (config_.loadDroppedFiles) {
+        if (auto loadRes{LoadSceneFromUri(sanitizedUri)}; !loadRes) {
+            BGL_LOG_ERROR("Failed to load dropped asset/URL '{}': {}", core::SanitizeForLog(sanitizedUri),
+                          core::SanitizeForLog(loadRes.error()));
+            gui_.ShowMessageBox(ui::MessageBoxDesc{
+                .title = "Drop Load Failed",
+                .message =
+                    std::format("Failed to load '{}'", core::NetworkFetcher::ExtractDisplayName(sanitizedUri)),
+                .details = loadRes.error(),
+                .type = ui::MessageBoxType::Error,
+                .buttons = {"OK"},
+            });
+        }
+    }
+}
+
 bool Engine::Impl::PollEvents() {
     if (!IsRunning()) {
         return false;
     }
-
-#if defined(BGL_PLATFORM_NATIVE)
-    engine::BeginInputFrame();
     guiInput_.BeginFrame();
-
-    std::string pendingDropUri{};
-
-    if (nativeWindow_) {
-        SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-            engine::FeedSdlEvent(event);
-            engine::FeedUiSdlEvent(event, guiInput_);
-
-            if (event.type == SDL_QUIT) {
-                RequestClose();
-                return false;
-            } else if (event.type == SDL_WINDOWEVENT) {
-                if (event.window.event == SDL_WINDOWEVENT_RESIZED) {
-                    const auto w{static_cast<uint32_t>(std::max(1, static_cast<int>(event.window.data1)))};
-                    const auto h{static_cast<uint32_t>(std::max(1, static_cast<int>(event.window.data2)))};
-                    gpuContext_.Resize(w, h);
-                    pipelineManager_.GetPostProcessPass().InvalidateBindGroup();
-                    if (resizeCb_) {
-                        resizeCb_(w, h);
-                    }
-                }
-            } else if (event.type == SDL_DROPFILE || event.type == SDL_DROPTEXT) {
-                char* droppedStr{event.drop.file};
-                if (droppedStr) {
-                    const std::string sanitized{core::NetworkFetcher::SanitizeUri(droppedStr)};
-                    if (!sanitized.empty()) {
-                        pendingDropUri = sanitized;
-                    }
-                    SDL_free(droppedStr);
-                }
-            }
-        }
-        if (!pendingDropUri.empty()) {
-            if (dropCb_) {
-                dropCb_(pendingDropUri);
-            }
-            if (config_.loadDroppedFiles) {
-                if (auto loadRes{LoadSceneFromUri(pendingDropUri)}; !loadRes) {
-                    BGL_LOG_ERROR("Failed to load dropped asset/URL '{}': {}", core::SanitizeForLog(pendingDropUri),
-                                  core::SanitizeForLog(loadRes.error()));
-                    gui_.ShowMessageBox(ui::MessageBoxDesc{
-                        .title = "Drop Load Failed",
-                        .message = std::format("Failed to load '{}'",
-                                               core::NetworkFetcher::ExtractDisplayName(pendingDropUri)),
-                        .details = loadRes.error(),
-                        .type = ui::MessageBoxType::Error,
-                        .buttons = {"OK"},
-                    });
-                }
-            }
-        }
-    }
-
-    engine::SyncKeyboardState();
-#endif
-
-    return IsRunning();
+    const float pollDt{(lastDeltaTime_ > 0.0f) ? lastDeltaTime_ : 0.016f};
+    return PumpPlatformEvents(pollDt, &guiInput_);
 }
 
 void Engine::Impl::Update(float deltaTime) {

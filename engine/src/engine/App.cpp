@@ -5,26 +5,40 @@
 #include "bgl/App.hpp"
 #include "core/CrashHandler.hpp"
 #include "core/Log.hpp"
+#include "engine/CliArgs.hpp"
 #include <algorithm>
 #include <chrono>
 
 namespace bgl {
 
 int RunApp(std::unique_ptr<App> app, int argc, char** argv) {
-    (void)argc;
-    (void)argv;
 #if !defined(BGL_PLATFORM_NATIVE)
     (void)app;
+    (void)argc;
+    (void)argv;
     return -1;
 #else
     if (!app) {
         return 1;
     }
 
+    const engine::CommonCliOptions cli{engine::ParseCommonCliArgs(argc, argv)};
     core::InstallCrashHandler();
-    core::InitLogging("info");
+    core::InitLogging(cli.logLevel);
 
-    const EngineConfig config = app->Configure();
+    EngineConfig config = app->Configure();
+    if (cli.headless) {
+        config.headless = true;
+    }
+    if (cli.backend != core::BackendType::Auto) {
+        config.backend = cli.backend;
+    }
+    if (argc > 1 && cli.width != 1280u) {
+        config.width = cli.width;
+    }
+    if (argc > 1 && cli.height != 720u) {
+        config.height = cli.height;
+    }
     auto created = Engine::Create(config);
     if (!created) {
         BGL_LOG_ERROR("Engine creation failed: {}", created.error());

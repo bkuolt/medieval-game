@@ -5,8 +5,9 @@
 #include "render/BeachTerrainPass.hpp"
 #include "core/Log.hpp"
 #include "gpu/Context.hpp"
+#include "gpu/PipelineBuilder.hpp"
+#include "gpu/ShaderManager.hpp"
 #include "render/BiomeTerrainHeight.hpp"
-#include "render/ShaderLoader.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -48,7 +49,8 @@ bgl::core::Result<void> BeachTerrainPass::Initialize(bgl::rhi::Device* device,
     oceanLevelY_ = oceanLevelY;
     biomeId_ = static_cast<float>(BiomeNameToId(biome));
 
-    auto shRes{LoadRacerShader(device_, "beach_terrain.wgsl", "BeachTerrainShader", true)};
+    auto shRes{bgl::gpu::ShaderManager::Instance().LoadAndCompile(device_, "beach_terrain.wgsl", "BeachTerrainShader",
+                                                                  true)};
     if (!shRes) {
         return std::unexpected(std::format("BeachTerrainPass shader failed: {}", shRes.error()));
     }
@@ -66,13 +68,6 @@ bgl::core::Result<void> BeachTerrainPass::Initialize(bgl::rhi::Device* device,
     }
     group1Bgl_ = std::move(*g1BglRes);
 
-    const std::array<bgl::rhi::BindGroupLayoutHandle, 2> layouts{sceneGlobalsBgl, group1Bgl_.Get()};
-    auto plRes{device_->CreatePipelineLayout({.label = "BeachTerrainPipelineLayout", .bindGroupLayouts = layouts})};
-    if (!plRes) {
-        return std::unexpected(plRes.error());
-    }
-    pipelineLayout_ = std::move(*plRes);
-
     const std::array<bgl::rhi::VertexAttribute, 3> attrs{{
         {bgl::rhi::VertexFormat::Float32x3, offsetof(TerrainVertex, position), 0},
         {bgl::rhi::VertexFormat::Float32x3, offsetof(TerrainVertex, normal), 1},
@@ -85,37 +80,24 @@ bgl::core::Result<void> BeachTerrainPass::Initialize(bgl::rhi::Device* device,
             .attributes = attrs,
         },
     }};
-    const std::array<bgl::rhi::ColorTargetState, 1> colorTargets{{
-        {
-            .format = bgl::gpu::Context::GetHdrFormat(),
-            .blend = std::nullopt,
-            .writeMask = bgl::rhi::ColorWriteMask::All,
-        },
-    }};
-    const bgl::rhi::DepthStencilState depthState{
-        .format = bgl::rhi::Format::Depth32Float,
-        .depthWriteEnabled = true,
-        .depthCompare = bgl::rhi::CompareOp::Less,
-    };
-
-    auto pipeRes{device_->CreateRenderPipeline({
-        .label = "BeachTerrainPipeline",
-        .layout = pipelineLayout_.Get(),
-        .vertexShader = shader_.Get(),
-        .vertexEntry = "vs_terrain",
-        .vertexBuffers = vbLayouts,
-        .fragmentShader = shader_.Get(),
-        .fragmentEntry = "fs_terrain",
-        .colorTargets = colorTargets,
-        .depthStencil = depthState,
-        .topology = bgl::rhi::Topology::TriangleList,
-        .cullMode = bgl::rhi::CullMode::Back,
-        .sampleCount = std::max(1u, sampleCount),
-    })};
-    if (!pipeRes) {
-        return std::unexpected(pipeRes.error());
+    auto built{bgl::gpu::GraphicsPipelineBuilder{}
+                   .SetLabel("BeachTerrainPipeline")
+                   .SetShader(shader_.Get(), "vs_terrain", "fs_terrain")
+                   .AddBindGroupLayout(sceneGlobalsBgl)
+                   .AddBindGroupLayout(group1Bgl_.Get())
+                   .SetVertexLayouts(vbLayouts)
+                   .SetColorFormat(bgl::gpu::Context::GetHdrFormat())
+                   .SetDepthFormat(bgl::gpu::Context::GetDepthFormat())
+                   .SetDepthWrite(true)
+                   .SetDepthCompare(bgl::rhi::CompareOp::Less)
+                   .SetCullMode(bgl::rhi::CullMode::Back)
+                   .SetSampleCount(sampleCount)
+                   .Build(device_)};
+    if (!built) {
+        return std::unexpected(built.error());
     }
-    pipeline_ = std::move(*pipeRes);
+    pipelineLayout_ = std::move(built->layout);
+    pipeline_ = std::move(built->pipeline);
 
     auto uboRes{device_->CreateBuffer({
         .label = "BeachTerrainUniforms",

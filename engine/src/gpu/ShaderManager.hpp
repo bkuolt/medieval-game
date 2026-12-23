@@ -1,4 +1,4 @@
-/**
+fei/**
  * @file ShaderManager.hpp
  * @brief Modular WGSL/SPIR-V shader loader, `#include`/`#pragma once` preprocessor, `#embed` fallback, and hot-reload
  * tracker.
@@ -48,6 +48,8 @@ public:
     [[nodiscard]] static std::string_view GetEmbeddedPreprocessed(std::string_view virtualPath);
 
     void SetShaderDirectory(std::filesystem::path dir);
+    void AddShaderDirectory(std::filesystem::path dir);
+    void ClearExtraShaderDirectories() noexcept;
     [[nodiscard]] std::filesystem::path GetShaderDirectory() const;
 
     [[nodiscard]] core::Result<PreprocessedShader> Preprocess(std::string_view virtualPath) const;
@@ -85,9 +87,14 @@ private:
 
     [[nodiscard]] std::filesystem::path DetectDefaultShaderDirectory() const;
     [[nodiscard]] core::Result<std::string> ReadSourceFile(std::string_view virtualPath) const;
+    [[nodiscard]] std::optional<std::filesystem::path> ResolveDiskFile(std::string_view virtualPath,
+                                                                       std::filesystem::path* outRoot = nullptr,
+                                                                       std::string* outRelPath = nullptr) const;
+    [[nodiscard]] std::vector<uint32_t> LoadExternalSpirvIfFresh(std::string_view entryVirtualPath) const;
 
     mutable std::mutex mutex_{};
     std::filesystem::path shaderDir_{};
+    std::vector<std::filesystem::path> extraShaderDirs_{};
     std::unordered_map<std::string, std::vector<TrackedDep>> trackedEntries_{};
 };
 

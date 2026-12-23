@@ -5,6 +5,7 @@
 #include "render/WaterPass.hpp"
 #include "core/Log.hpp"
 #include "gpu/Context.hpp"
+#include "gpu/PipelineBuilder.hpp"
 #include "gpu/ShaderManager.hpp"
 #include <algorithm>
 #include <array>
@@ -77,57 +78,24 @@ bgl::core::Result<void> WaterPass::Initialize(bgl::rhi::Device* device, uint32_t
     }
     bgl_ = std::move(*bglRes);
 
-    const std::array<bgl::rhi::BindGroupLayoutHandle, 1> layouts{bgl_.Get()};
-    auto plRes{device_->CreatePipelineLayout({.label = "WaterPipelineLayout", .bindGroupLayouts = layouts})};
+    auto plRes{bgl::gpu::GraphicsPipelineBuilder{}
+                   .SetLabel("WaterPipeline")
+                   .SetShader(shader_.Get(), "vs_water", "fs_water")
+                   .AddBindGroupLayout(bgl_.Get())
+                   .UseCoreVertexLayout()
+                   .SetColorFormat(bgl::gpu::Context::GetHdrFormat())
+                   .SetBlendState(bgl::rhi::BlendState::AlphaBlend())
+                   .SetDepthFormat(bgl::gpu::Context::GetDepthFormat())
+                   .SetDepthWrite(false)
+                   .SetDepthCompare(bgl::rhi::CompareOp::LessEqual)
+                   .SetCullMode(bgl::rhi::CullMode::None)
+                   .SetSampleCount(sampleCount)
+                   .Build(device_)};
     if (!plRes) {
         return std::unexpected(plRes.error());
     }
-    pipelineLayout_ = std::move(*plRes);
-
-    const std::array<bgl::rhi::VertexAttribute, 4> attrs{{
-        {bgl::rhi::VertexFormat::Float32x3, offsetof(bgl::core::Vertex, position), 0},
-        {bgl::rhi::VertexFormat::Float32x3, offsetof(bgl::core::Vertex, normal), 1},
-        {bgl::rhi::VertexFormat::Float32x4, offsetof(bgl::core::Vertex, tangent), 2},
-        {bgl::rhi::VertexFormat::Float32x2, offsetof(bgl::core::Vertex, uv), 3},
-    }};
-    const std::array<bgl::rhi::VertexBufferLayout, 1> vbLayouts{{
-        {
-            .arrayStride = sizeof(bgl::core::Vertex),
-            .stepMode = bgl::rhi::VertexStepMode::Vertex,
-            .attributes = attrs,
-        },
-    }};
-    const std::array<bgl::rhi::ColorTargetState, 1> colorTargets{{
-        {
-            .format = bgl::gpu::Context::GetHdrFormat(),
-            .blend = bgl::rhi::BlendState::AlphaBlend(),
-            .writeMask = bgl::rhi::ColorWriteMask::All,
-        },
-    }};
-    const bgl::rhi::DepthStencilState depthState{
-        .format = bgl::rhi::Format::Depth32Float,
-        .depthWriteEnabled = false,
-        .depthCompare = bgl::rhi::CompareOp::LessEqual,
-    };
-
-    auto pipeRes{device_->CreateRenderPipeline({
-        .label = "WaterPipeline",
-        .layout = pipelineLayout_.Get(),
-        .vertexShader = shader_.Get(),
-        .vertexEntry = "vs_water",
-        .vertexBuffers = vbLayouts,
-        .fragmentShader = shader_.Get(),
-        .fragmentEntry = "fs_water",
-        .colorTargets = colorTargets,
-        .depthStencil = depthState,
-        .topology = bgl::rhi::Topology::TriangleList,
-        .cullMode = bgl::rhi::CullMode::None,
-        .sampleCount = std::max(1u, sampleCount),
-    })};
-    if (!pipeRes) {
-        return std::unexpected(pipeRes.error());
-    }
-    pipeline_ = std::move(*pipeRes);
+    pipelineLayout_ = std::move(plRes->layout);
+    pipeline_ = std::move(plRes->pipeline);
 
     auto uboRes{device_->CreateBuffer({
         .label = "WaterUniforms",

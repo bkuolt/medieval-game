@@ -7,6 +7,7 @@
 #include "core/NetworkFetcher.hpp"
 #include "gpu/Context.hpp"
 #include "gpu/Pipeline.hpp"
+#include "gpu/PipelineBuilder.hpp"
 #include "gpu/ShaderManager.hpp"
 #include "render/PrefabRegistry.hpp"
 #include "scene/TextureDecoder.hpp"
@@ -20,6 +21,8 @@ TerrainPass::~TerrainPass() {
 }
 
 bgl::core::Result<TerrainPass::LayerTexture> TerrainPass::LoadPngTexture(const char* relativePath, const char* label) {
+bgl::core::Result<bgl::gpu::LoadedTexture2D> TerrainPass::LoadPngTexture(const char* relativePath,
+                                                                         const char* label) {
     const std::string path{ResolveAssetPath(relativePath)};
     auto bytes{bgl::core::NetworkFetcher::FetchSync(path)};
     if (!bytes) {
@@ -74,6 +77,14 @@ bgl::core::Result<TerrainPass::LayerTexture> TerrainPass::LoadPngTexture(const c
     out.texture = std::move(*texRes);
     out.view = std::move(*viewRes);
     return out;
+    return bgl::gpu::LoadTexture2DFromUri(device_, path,
+                                          bgl::gpu::Texture2DLoadOptions{
+                                              .label = label,
+                                              .srgb = true,
+                                              .generateMips = true,
+                                              .addressMode = bgl::rhi::AddressMode::Repeat,
+                                              .maxAnisotropy = 8,
+                                          });
 }
 
 void TerrainPass::BuildChunkMeshes(const sim::TerrainWorld& terrain, uint16_t dirtyMask) {
@@ -204,8 +215,25 @@ bgl::core::Result<void> TerrainPass::Initialize(bgl::rhi::Device* device,
     auto plRes{device_->CreatePipelineLayout({.label = "TerrainPipelineLayout", .bindGroupLayouts = layouts})};
     if (!plRes) {
         return std::unexpected(plRes.error());
+    auto built{bgl::gpu::GraphicsPipelineBuilder{}
+                   .SetLabel("TerrainPipeline")
+                   .SetShader(shader_.Get(), "vs_terrain", "fs_terrain")
+                   .AddBindGroupLayout(sceneGlobalsBgl)
+                   .AddBindGroupLayout(group1Bgl_.Get())
+                   .UseCoreVertexLayout()
+                   .SetColorFormat(bgl::gpu::Context::GetHdrFormat())
+                   .SetDepthFormat(bgl::gpu::Context::GetDepthFormat())
+                   .SetDepthWrite(true)
+                   .SetDepthCompare(bgl::rhi::CompareOp::Less)
+                   .SetCullMode(bgl::rhi::CullMode::Back)
+                   .SetSampleCount(sampleCount)
+                   .Build(device_)};
+    if (!built) {
+        return std::unexpected(built.error());
     }
     pipelineLayout_ = std::move(*plRes);
+    pipelineLayout_ = std::move(built->layout);
+    pipeline_ = std::move(built->pipeline);
 
     const std::array<bgl::rhi::VertexAttribute, 4> attrs{{
         {bgl::rhi::VertexFormat::Float32x3, offsetof(bgl::core::Vertex, position), 0},
@@ -291,6 +319,8 @@ bgl::core::Result<void> TerrainPass::Initialize(bgl::rhi::Device* device,
     }
     splatTex_.texture = std::move(*splatRaw);
     splatTex_.view = std::move(*splatView);
+    splatTex_ = std::move(*splatRaw);
+    splatView_ = std::move(*splatView);
 
     auto aoRaw{device_->CreateTexture({
         .label = "TerrainContactAo",
@@ -307,6 +337,8 @@ bgl::core::Result<void> TerrainPass::Initialize(bgl::rhi::Device* device,
     }
     aoTex_.texture = std::move(*aoRaw);
     aoTex_.view = std::move(*aoView);
+    aoTex_ = std::move(*aoRaw);
+    aoView_ = std::move(*aoView);
 
     auto g{LoadPngTexture("games/medieval/assets/textures/terrain_grass.png", "TerrainGrass")};
     auto d{LoadPngTexture("games/medieval/assets/textures/terrain_dirt.png", "TerrainDirt")};
@@ -328,12 +360,14 @@ bgl::core::Result<void> TerrainPass::Initialize(bgl::rhi::Device* device,
     const std::array<bgl::rhi::BindGroupEntry, 8> bgEntries{{
         bgl::rhi::BindGroupEntry::Buffer(0, uniformBuffer_.Get(), 0, sizeof(TerrainUniforms)),
         bgl::rhi::BindGroupEntry::TextureView(1, splatTex_.view.Get()),
+        bgl::rhi::BindGroupEntry::TextureView(1, splatView_.Get()),
         bgl::rhi::BindGroupEntry::TextureView(2, grassTex_.view.Get()),
         bgl::rhi::BindGroupEntry::TextureView(3, dirtTex_.view.Get()),
         bgl::rhi::BindGroupEntry::TextureView(4, cobbleTex_.view.Get()),
         bgl::rhi::BindGroupEntry::TextureView(5, rockTex_.view.Get()),
         bgl::rhi::BindGroupEntry::Sampler(6, sampler_.Get()),
         bgl::rhi::BindGroupEntry::TextureView(7, aoTex_.view.Get()),
+        bgl::rhi::BindGroupEntry::TextureView(7, aoView_.Get()),
     }};
     auto bgRes{
         device_->CreateBindGroup({.label = "TerrainGroup1Bg", .layout = group1Bgl_.Get(), .entries = bgEntries})};
@@ -362,6 +396,7 @@ void TerrainPass::Render(bgl::rhi::RenderPassEncoder& pass, const bgl::gpu::Fram
 
     if (terrain.IsSplatmapDirty()) {
         device_->WriteTexture({.texture = splatTex_.texture.Get(), .mipLevel = 0},
+        device_->WriteTexture({.texture = splatTex_.Get(), .mipLevel = 0},
                               std::as_bytes(terrain.HiResSplatmapRgba()),
                               {.offset = 0,
                                .bytesPerRow = sim::TerrainWorld::kHiResSplatDim * 4u,
@@ -371,6 +406,7 @@ void TerrainPass::Render(bgl::rhi::RenderPassEncoder& pass, const bgl::gpu::Fram
     }
     if (terrain.IsAoDirty()) {
         device_->WriteTexture({.texture = aoTex_.texture.Get(), .mipLevel = 0}, std::as_bytes(terrain.ContactAoR8()),
+        device_->WriteTexture({.texture = aoTex_.Get(), .mipLevel = 0}, std::as_bytes(terrain.ContactAoR8()),
                               {.offset = 0,
                                .bytesPerRow = sim::TerrainWorld::kHiResSplatDim,
                                .rowsPerImage = sim::TerrainWorld::kHiResSplatDim},
@@ -412,6 +448,10 @@ void TerrainPass::Shutdown() noexcept {
     group1Bg_.Reset();
     aoTex_ = {};
     splatTex_ = {};
+    aoView_.Reset();
+    aoTex_.Reset();
+    splatView_.Reset();
+    splatTex_.Reset();
     grassTex_ = {};
     dirtTex_ = {};
     cobbleTex_ = {};

@@ -3,11 +3,16 @@
  * @brief Unit tests for core::SlotPool, core::EventBus, core::Vfs, and engine::IEngineModule.
  */
 #include "core/EventBus.hpp"
+#include "core/FileWatcher.hpp"
+#include "core/FrameStats.hpp"
 #include "core/NetworkFetcher.hpp"
 #include "core/SlotPool.hpp"
 #include "core/Vfs.hpp"
+#include "engine/CliArgs.hpp"
 #include "engine/EngineCore.hpp"
+#include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <string>
 
@@ -137,6 +142,96 @@ TEST(EngineModuleTest, RegisterFixedTimestepAndLifecycle) {
 
     core.Shutdown();
     EXPECT_EQ(mod->detaches, 1);
+}
+
+TEST(VfsTest, ProjectRootAndRelativeVfsUriResolution) {
+    auto& vfs{bgl::core::Vfs::Instance()};
+    vfs.Clear();
+
+    const std::string resolved{
+        bgl::core::NetworkFetcher::ResolveRelativeUri("medieval://assets/models/house.gltf", "tex/wall.png")};
+    EXPECT_EQ(resolved, "medieval://assets/models/tex/wall.png");
+    const std::string rootResolved{
+        bgl::core::NetworkFetcher::ResolveRelativeUri("racer://data/cars/coupe.json", "/assets/logo.png")};
+    EXPECT_EQ(rootResolved, "racer://assets/logo.png");
+
+    vfs.Clear();
+    const auto root{bgl::core::Vfs::FindProjectRoot()};
+    if (root.has_value()) {
+        EXPECT_TRUE(vfs.MountProjectDefaults("testapp://", "engine/assets"));
+        EXPECT_TRUE(vfs.Exists("assets://ToyCar.glb"));
+        EXPECT_TRUE(vfs.Exists("testapp://ToyCar.glb"));
+        vfs.Clear();
+    }
+}
+
+TEST(FileWatcherTest, DetectsModificationAndUnwatch) {
+    const auto tmpDir{std::filesystem::temp_directory_path()};
+    const auto tmpFile{tmpDir / "bgl_filewatcher_test.tmp"};
+    {
+        std::ofstream ofs{tmpFile};
+        ofs << "v1";
+    }
+    bgl::core::FileWatcher watcher{0.0f};
+    watcher.Watch("cfg", tmpFile);
+    EXPECT_TRUE(watcher.PollNow().empty());
+
+    const auto oldTime{std::filesystem::last_write_time(tmpFile)};
+    std::filesystem::last_write_time(tmpFile, oldTime + std::chrono::seconds(2));
+    const auto changed{watcher.PollNow()};
+    ASSERT_EQ(changed.size(), 1u);
+    EXPECT_EQ(changed[0], "cfg");
+    EXPECT_TRUE(watcher.PollNow().empty());
+
+    watcher.Unwatch("cfg");
+    EXPECT_EQ(watcher.WatchedCount(), 0u);
+    std::error_code ec{};
+    std::filesystem::remove(tmpFile, ec);
+}
+
+TEST(FrameStatsTest, EmaAndBoundedHistory) {
+    bgl::core::FrameStats stats{16u, 0.0f};
+    for (int i{0}; i < 100; ++i) {
+        stats.RecordFrame(0.016f);
+    }
+    EXPECT_NEAR(stats.SmoothedFps(), 62.5f, 1.0f);
+    EXPECT_NEAR(stats.SmoothedFrameMs(), 16.0f, 0.5f);
+    EXPECT_EQ(stats.FpsHistory().size(), 16u);
+    EXPECT_EQ(stats.FrameMsHistory().size(), 16u);
+}
+
+TEST(CommonCliArgsTest, ParsesEngineFlagsAndPreservesGameArgs) {
+    char arg0[] = "app";
+    char arg1[] = "--width=1600";
+    char arg2[] = "-H";
+    char arg3[] = "900";
+    char arg4[] = "--track";
+    char arg5[] = "coastal";
+    char arg6[] = "-b";
+    char arg7[] = "vulkan";
+    char arg8[] = "--screenshot";
+    char arg9[] = "/tmp/out.png";
+    char arg10[] = "--car=coupe";
+    char arg11[] = "--validation";
+    char arg12[] = "-l";
+    char arg13[] = "debug";
+    char arg14[] = "scene.glb";
+    char* argv[] = {arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13, arg14};
+
+    const auto opts{bgl::engine::ParseCommonCliArgs(15, argv, 12)};
+    EXPECT_EQ(opts.width, 1600u);
+    EXPECT_EQ(opts.height, 900u);
+    EXPECT_EQ(opts.backend, bgl::core::BackendType::Vulkan);
+    EXPECT_TRUE(opts.headless);
+    EXPECT_TRUE(opts.enableValidation);
+    EXPECT_EQ(opts.maxFrames, 12u);
+    EXPECT_EQ(opts.screenshotPath, "/tmp/out.png");
+    EXPECT_EQ(opts.logLevel, "debug");
+    ASSERT_EQ(opts.remainingArgs.size(), 4u);
+    EXPECT_EQ(opts.remainingArgs[0], "--track");
+    EXPECT_EQ(opts.remainingArgs[1], "coastal");
+    EXPECT_EQ(opts.remainingArgs[2], "--car=coupe");
+    EXPECT_EQ(opts.remainingArgs[3], "scene.glb");
 }
 
 } // namespace

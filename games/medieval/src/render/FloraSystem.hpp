@@ -5,6 +5,7 @@
 #ifndef MEDIEVAL_RENDER_FLORASYSTEM_HPP
 #define MEDIEVAL_RENDER_FLORASYSTEM_HPP
 
+#include "engine/EngineCore.hpp"
 #include "gpu/SpriteRenderer.hpp"
 #include "render/PrefabRegistry.hpp"
 #include "scene/Scene.hpp"
@@ -33,8 +34,8 @@ public:
     void ClearRadius(const glm::vec2& centerXZ, float radiusMeters, PrefabRegistry& prefabs, bgl::scene::Scene& scene,
                      const sim::TerrainWorld& terrain);
 
-    /** @brief Loads particle billboard textures into `sprites`. */
-    void InitializeParticles(bgl::gpu::SpriteRenderer& sprites);
+    /** @brief Loads particle billboard textures via `EngineCore::LoadSpriteTexture`. */
+    void InitializeParticles(bgl::engine::EngineCore& engine);
     /** @brief Emits rising chimney smoke puffs keyed per building emitter. */
     void EmitSmokeBurst(const glm::vec3& worldPos, float dt, uint32_t emitterKey = 0);
     /** @brief Emits a short burst of construction/demolition dust at `worldPos`. */

@@ -1,6 +1,6 @@
 /**
  * @file Input.cpp
- * @brief Public bgl::Input polling API implementation.
+ * @brief Public bgl::Input polling API implementation (keyboard, mouse, and active gamepad).
  */
 #include "bgl/Input.hpp"
 #include "engine/InputState.hpp"
@@ -50,6 +50,62 @@ glm::vec2 Input::MouseDelta() noexcept {
 
 float Input::MouseWheel() noexcept {
     return engine::GetInputState().MouseWheel();
+}
+
+bool Input::IsGamepadConnected() noexcept {
+    const auto* pad{engine::GetInputState().ActiveGamepad()};
+    return pad && pad->GetState().connected;
+}
+
+bool Input::IsDualSenseConnected() noexcept {
+    const auto* pad{engine::GetInputState().ActiveGamepad()};
+    return pad && pad->GetState().connected && pad->GetState().isDualSense;
+}
+
+glm::vec2 Input::GamepadLeftStick() noexcept {
+    const auto* pad{engine::GetInputState().ActiveGamepad()};
+    return (pad && pad->GetState().connected) ? pad->GetState().leftStick : glm::vec2{0.0f};
+}
+
+glm::vec2 Input::GamepadRightStick() noexcept {
+    const auto* pad{engine::GetInputState().ActiveGamepad()};
+    return (pad && pad->GetState().connected) ? pad->GetState().rightStick : glm::vec2{0.0f};
+}
+
+glm::vec2 Input::GamepadCurvedLook() noexcept {
+    const auto* pad{engine::GetInputState().ActiveGamepad()};
+    return (pad && pad->GetState().connected) ? pad->GetState().curvedLook : glm::vec2{0.0f};
+}
+
+float Input::GamepadLeftTrigger() noexcept {
+    const auto* pad{engine::GetInputState().ActiveGamepad()};
+    return (pad && pad->GetState().connected) ? pad->GetState().leftTrigger : 0.0f;
+}
+
+float Input::GamepadRightTrigger() noexcept {
+    const auto* pad{engine::GetInputState().ActiveGamepad()};
+    return (pad && pad->GetState().connected) ? pad->GetState().rightTrigger : 0.0f;
+}
+
+bool Input::IsGamepadButtonDown(GamepadButton button) noexcept {
+    const auto* pad{engine::GetInputState().ActiveGamepad()};
+    return pad && pad->GetState().connected && pad->IsButtonDown(button);
+}
+
+bool Input::IsGamepadButtonPressed(GamepadButton button) noexcept {
+    const auto* pad{engine::GetInputState().ActiveGamepad()};
+    return pad && pad->GetState().connected && pad->IsButtonPressed(button);
+}
+
+bool Input::IsGamepadButtonReleased(GamepadButton button) noexcept {
+    const auto* pad{engine::GetInputState().ActiveGamepad()};
+    return pad && pad->GetState().connected && pad->IsButtonReleased(button);
+}
+
+void Input::RumbleGamepad(float lowFreq, float highFreq, uint32_t durationMs) noexcept {
+    if (auto* pad{engine::GetInputState().ActiveGamepad()}) {
+        pad->Rumble(lowFreq, highFreq, durationMs);
+    }
 }
 
 } // namespace bgl

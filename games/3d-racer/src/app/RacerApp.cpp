@@ -5,43 +5,29 @@
  *        WarmCinema, F6/F7/V/H live modes, and --rt opt-in.
  */
 #include "app/RacerApp.hpp"
+#include "bgl/Input.hpp"
 #include "core/Log.hpp"
 #include "core/MemoryTracker.hpp"
 #include "core/Vfs.hpp"
-#include "engine/InputBackend.hpp"
 #include "gpu/Context.hpp"
 #include "gpu/ShaderManager.hpp"
 #include "render/BiomeTerrainHeight.hpp"
 #include "render/RacerPaths.hpp"
 #include "sim/ConfigLoader.hpp"
-#include <SDL2/SDL.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdio>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <nlohmann/json.hpp>
-#include <png.h>
 #include <vector>
 
 namespace racer::app {
 
 namespace {
-
-std::filesystem::path ResolveEngineShaderDirectory() {
-    namespace fs = std::filesystem;
-    for (const fs::path& cand : {fs::path{"engine/src/gpu/shaders"}, fs::path{"../engine/src/gpu/shaders"},
-                                 fs::path{"../../engine/src/gpu/shaders"}}) {
-        if (fs::exists(cand / "pbr.wgsl")) {
-            return cand;
-        }
-    }
-    return fs::path{"engine/src/gpu/shaders"};
-}
 
 std::string CarPrefabStemFromModelPath(const std::string& modelPath) {
     const std::string stem{std::filesystem::path{modelPath}.stem().string()};
@@ -238,10 +224,10 @@ bgl::core::Result<void> RacerApp::Initialize(const RacerAppConfig& config) {
     appConfig_ = config;
     timeMode_ = config.initialTimeMode;
     isRain_ = config.initialRain;
-    bgl::gpu::ShaderManager::Instance().SetShaderDirectory(ResolveEngineShaderDirectory());
-
+    (void)bgl::core::Vfs::Instance().MountProjectDefaults("racer://", "games/3d-racer");
     const std::string gameRoot{render::ResolveGamePath(".")};
-    bgl::core::Vfs::Instance().Mount("racer://", gameRoot, 10);
+    bgl::core::Vfs::Instance().Mount("racer://", gameRoot, 20);
+    bgl::gpu::ShaderManager::Instance().AddShaderDirectory(render::ResolveGamePath("src/render/shaders"));
 
     resolvedCarPath_ = render::ResolveGamePath(config.carPath);
     resolvedTrackPath_ = render::ResolveGamePath(config.trackPath);
@@ -267,7 +253,8 @@ bgl::core::Result<void> RacerApp::Initialize(const RacerAppConfig& config) {
     inputRouter_.LoadConfig(render::ResolveGamePath("data/controls.json"));
     saveManager_ = SaveManager{render::ResolveGamePath("data/records.json")};
     saveManager_.Load();
-    hotReload_.Watch(resolvedCarPath_, resolvedTrackPath_);
+    hotReload_.Watch("car", resolvedCarPath_);
+    hotReload_.Watch("track", resolvedTrackPath_);
 
     bgl::engine::EngineCoreConfig coreCfg{};
     coreCfg.width = config.width;
@@ -625,13 +612,12 @@ void RacerApp::CycleGameMode() {
 void RacerApp::UpdatePhotoCamera(float rawDt) {
     const auto& car{world_.GetCarState()};
     const float turnSpeed{1.65f * rawDt};
-    const Uint8* keys{SDL_GetKeyboardState(nullptr)};
-    if (keys[SDL_SCANCODE_LEFT]) photoYaw_ -= turnSpeed;
-    if (keys[SDL_SCANCODE_RIGHT]) photoYaw_ += turnSpeed;
-    if (keys[SDL_SCANCODE_UP]) photoPitch_ = std::clamp(photoPitch_ + turnSpeed * 0.7f, 0.04f, 1.15f);
-    if (keys[SDL_SCANCODE_DOWN]) photoPitch_ = std::clamp(photoPitch_ - turnSpeed * 0.7f, 0.04f, 1.15f);
-    if (keys[SDL_SCANCODE_W]) photoDist_ = std::clamp(photoDist_ - 5.0f * rawDt, 2.4f, 24.0f);
-    if (keys[SDL_SCANCODE_S]) photoDist_ = std::clamp(photoDist_ + 5.0f * rawDt, 2.4f, 24.0f);
+    if (bgl::Input::IsKeyDown(bgl::Key::Left)) photoYaw_ -= turnSpeed;
+    if (bgl::Input::IsKeyDown(bgl::Key::Right)) photoYaw_ += turnSpeed;
+    if (bgl::Input::IsKeyDown(bgl::Key::Up)) photoPitch_ = std::clamp(photoPitch_ + turnSpeed * 0.7f, 0.04f, 1.15f);
+    if (bgl::Input::IsKeyDown(bgl::Key::Down)) photoPitch_ = std::clamp(photoPitch_ - turnSpeed * 0.7f, 0.04f, 1.15f);
+    if (bgl::Input::IsKeyDown(bgl::Key::W)) photoDist_ = std::clamp(photoDist_ - 5.0f * rawDt, 2.4f, 24.0f);
+    if (bgl::Input::IsKeyDown(bgl::Key::S)) photoDist_ = std::clamp(photoDist_ + 5.0f * rawDt, 2.4f, 24.0f);
     const float cy{std::cos(photoPitch_)};
     const glm::vec3 offset{std::sin(photoYaw_) * cy * photoDist_, std::sin(photoPitch_) * photoDist_ + 0.75f,
                            std::cos(photoYaw_) * cy * photoDist_};
@@ -687,13 +673,15 @@ void RacerApp::ReloadTrackAssets() {
 
 void RacerApp::SwitchTrack(const std::string& newTrackRelPath) {
     resolvedTrackPath_ = render::ResolveGamePath(newTrackRelPath);
-    hotReload_.Watch(resolvedCarPath_, resolvedTrackPath_);
+    hotReload_.Watch("car", resolvedCarPath_);
+    hotReload_.Watch("track", resolvedTrackPath_);
     ReloadTrackAssets();
 }
 
 void RacerApp::SwitchCar(const std::string& newCarRelPath) {
     resolvedCarPath_ = render::ResolveGamePath(newCarRelPath);
-    hotReload_.Watch(resolvedCarPath_, resolvedTrackPath_);
+    hotReload_.Watch("car", resolvedCarPath_);
+    hotReload_.Watch("track", resolvedTrackPath_);
     if (auto carCfg{sim::ConfigLoader::LoadCarConfig(resolvedCarPath_)}) {
         hud_.SetCarConfig(*carCfg);
         world_.UpdateCarConfig(*carCfg);
@@ -802,181 +790,152 @@ void RacerApp::PumpEventsAndInput(float rawDt) {
         return;
     }
 
-    bgl::engine::BeginInputFrame();
-    SDL_Event ev{};
-    while (SDL_PollEvent(&ev)) {
-        bgl::engine::FeedSdlEvent(ev);
-        if (hud_.IsReady()) {
-            bgl::engine::FeedUiSdlEvent(ev, uiInput_);
-        }
-        switch (ev.type) {
-        case SDL_QUIT:
-            RequestClose();
-            break;
-        case SDL_WINDOWEVENT:
-            if ((ev.window.event == SDL_WINDOWEVENT_RESIZED || ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) &&
-                ev.window.data1 > 0 && ev.window.data2 > 0) {
-                gpuContext_.Resize(static_cast<uint32_t>(ev.window.data1), static_cast<uint32_t>(ev.window.data2));
-                pipelineManager_.GetPostProcessPass().InvalidateBindGroup();
-            } else if ((ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST ||
-                        ev.window.event == SDL_WINDOWEVENT_MINIMIZED) &&
-                       appConfig_.pauseOnFocusLost) {
-                inputRouter_.ResetTransientInput();
-                paused_ = true;
-            }
-            break;
-        case SDL_KEYDOWN:
-            if (ev.key.repeat == 0) {
-                if (ev.key.keysym.sym == SDLK_ESCAPE) {
-                    RequestClose();
-                } else if (ev.key.keysym.sym == SDLK_F3 || ev.key.keysym.sym == SDLK_F11) {
-                    showTelemetry_ = !showTelemetry_;
-                    if (ev.key.keysym.sym == SDLK_F11) {
-                        hud_.ShowModeToast(showTelemetry_ ? "GPU PROFILER [F11]: ON" : "GPU PROFILER [F11]: OFF");
-                    }
-                } else if (ev.key.keysym.sym == SDLK_F4) {
-                    showTuning_ = !showTuning_;
-                } else if (ev.key.keysym.sym == SDLK_F5 && loadStage_ == LoadStage::Done) {
-                    if (auto carCfg{sim::ConfigLoader::LoadCarConfig(resolvedCarPath_)}) {
-                        hud_.SetCarConfig(*carCfg);
-                        world_.UpdateCarConfig(*carCfg);
-                    }
-                    ReloadTrackAssets();
-                } else if (ev.key.keysym.sym == SDLK_F6 && loadStage_ == LoadStage::Done) {
-                    timeMode_ = static_cast<TimeOfDayMode>((static_cast<uint8_t>(timeMode_) + 1u) % 3u);
-                    ApplyTrackLightingPreset(world_.GetTrackDef().theme);
-                    const char* lbl{(timeMode_ == TimeOfDayMode::Day)
-                                        ? "TIME: DAY"
-                                        : ((timeMode_ == TimeOfDayMode::GoldenSunset) ? "TIME: GOLDEN SUNSET"
-                                                                                      : "TIME: NIGHT NEON")};
-                    hud_.ShowModeToast(lbl);
-                } else if (ev.key.keysym.sym == SDLK_F7 && loadStage_ == LoadStage::Done) {
-                    isRain_ = !isRain_;
-                    world_.SetDynamicWeather(true);
-                    world_.SetWetWeather(isRain_);
-                    ApplyTrackLightingPreset(world_.GetTrackDef().theme);
-                    hud_.ShowModeToast(isRain_ ? "WEATHER: RAIN STORM" : "WEATHER: DRYING / CLEAR");
-                } else if (ev.key.keysym.sym == SDLK_F8 && loadStage_ == LoadStage::Done) {
-                    const bool nextRt{!pipelineManager_.IsRayTracingEnabled()};
-                    pipelineManager_.SetRayTracingEnabled(nextRt);
-                    hud_.ShowModeToast(nextRt ? "RAY TRACING: ON" : "RAY TRACING: OFF");
-                } else if (ev.key.keysym.sym == SDLK_F9 && loadStage_ == LoadStage::Done) {
-                    const auto ts{std::chrono::duration_cast<std::chrono::seconds>(
-                                      std::chrono::system_clock::now().time_since_epoch())
-                                      .count()};
-                    const std::string dir{render::ResolveGamePath("bug_reports")};
-                    std::error_code ec{};
-                    std::filesystem::create_directories(dir, ec);
-                    const std::string shotPath{std::format("{}/report_{}.png", dir, ts)};
-                    const std::string jsonPath{std::format("{}/report_{}.json", dir, ts)};
-                    SaveScreenshotPng(shotPath);
-                    nlohmann::json rep{
-                        {"track", world_.GetTrackDef().id},
-                        {"reverse", world_.GetTrackDef().reverse},
-                        {"car", world_.GetCarConfig().name},
-                        {"mode", static_cast<int>(world_.GetGameMode())},
-                        {"timeMode", static_cast<int>(timeMode_)},
-                        {"isRain", isRain_},
-                        {"wetness", world_.GetWeatherWetness()},
-                        {"fps", smoothedFps_},
-                        {"speedKmh", world_.GetCarState().speedKmh},
-                        {"position", world_.GetSessionState().racePosition},
-                        {"lap", world_.GetSessionState().currentLap},
-                        {"s", world_.GetCarState().s},
-                        {"d", world_.GetCarState().d},
-                    };
-                    if (std::ofstream ofs{jsonPath}; ofs.is_open()) {
-                        ofs << rep.dump(2);
-                    }
-                    hud_.ShowModeToast("BUG REPORT SAVED [F9]");
-                } else if (ev.key.keysym.sym == SDLK_v && loadStage_ == LoadStage::Done) {
-                    chaseCam_.CycleMode();
-                    hud_.ShowModeToast(std::format("CAM: {}", chaseCam_.GetModeName()));
-                } else if (ev.key.keysym.sym == SDLK_u && loadStage_ == LoadStage::Done) {
-                    useMph_ = !useMph_;
-                    hud_.ShowModeToast(useMph_ ? "UNITS: MPH" : "UNITS: KM/H");
-                } else if (ev.key.keysym.sym == SDLK_c && loadStage_ == LoadStage::Done) {
-                    colorblindMode_ = static_cast<uint8_t>((colorblindMode_ + 1u) % 4u);
-                    static constexpr std::array<const char*, 4> kCbNames{
-                        "PALETTE: NORMAL", "PALETTE: DEUTERANOPIA", "PALETTE: PROTANOPIA", "PALETTE: TRITANOPIA"};
-                    hud_.ShowModeToast(kCbNames[colorblindMode_]);
-                } else if (ev.key.keysym.sym == SDLK_l && loadStage_ == LoadStage::Done) {
-                    playerLiveryIdx_ = static_cast<uint8_t>((playerLiveryIdx_ + 1u) % 6u);
-                    static constexpr std::array<const char*, 6> kLivNames{
-                        "LIVERY: STOCK", "LIVERY: CRIMSON", "LIVERY: EMERALD",
-                        "LIVERY: PEARL WHITE", "LIVERY: OBSIDIAN", "LIVERY: SOLAR AMBER"};
-                    ReloadTrackAssets();
-                    hud_.ShowModeToast(kLivNames[playerLiveryIdx_]);
-                } else if (ev.key.keysym.sym == SDLK_i && loadStage_ == LoadStage::Done) {
-                    if (!replayActive_ && !replayBuf_.empty()) {
-                        replayActive_ = true;
-                        replayCursor_ = 0.0f;
-                        hud_.ShowModeToast("INSTANT REPLAY: ON");
-                    } else if (replayActive_) {
-                        replayActive_ = false;
-                        chaseCam_.Reset(world_.GetCarState(), world_.GetTrack());
-                        hud_.ShowModeToast("INSTANT REPLAY: OFF");
-                    }
-                } else if (ev.key.keysym.sym == SDLK_m && loadStage_ == LoadStage::Done) {
-                    audio_.SetMusicMuted(!audio_.IsMusicMuted());
-                    hud_.ShowModeToast(audio_.IsMusicMuted() ? "MUSIC: OFF" : "MUSIC: ON");
-                } else if (ev.key.keysym.sym == SDLK_h && loadStage_ == LoadStage::Done) {
-                    photoMode_ = !photoMode_;
-                    photoDofMode_ = photoMode_;
-                    if (photoMode_) {
-                        photoYaw_ = world_.GetCarState().yawRad + 0.65f;
-                        photoPitch_ = 0.20f;
-                        photoDist_ = 6.2f;
-                        photoDofFocusDist_ = 6.2f;
-                        hud_.ShowModeToast("PHOTO MODE: ON");
-                    } else {
-                        hud_.ShowModeToast("PHOTO MODE: OFF");
-                    }
-                } else if (photoMode_ && ev.key.keysym.sym == SDLK_LEFTBRACKET) {
-                    photoDofFocusDist_ = std::max(1.5f, photoDofFocusDist_ - 1.0f);
-                } else if (photoMode_ && ev.key.keysym.sym == SDLK_RIGHTBRACKET) {
-                    photoDofFocusDist_ = std::min(60.0f, photoDofFocusDist_ + 1.0f);
-                } else if (photoMode_ && ev.key.keysym.sym == SDLK_g) {
-                    pipelineManager_.GetPostProcessPass().CycleColorGradingPreset();
-                    hud_.ShowModeToast(bgl::gpu::PostProcessPass::GetColorGradingPresetName(
-                        pipelineManager_.GetPostProcessPass().GetColorGradingPreset()));
-                } else if (photoMode_ && ev.key.keysym.sym == SDLK_F12) {
-                    const auto ts{std::chrono::duration_cast<std::chrono::seconds>(
-                                      std::chrono::system_clock::now().time_since_epoch())
-                                      .count()};
-                    SaveScreenshotPng(
-                        render::ResolveGamePath(std::format("screenshots/photo_{}.png", ts)));
-                    hud_.ShowModeToast("PHOTO SAVED!");
-                }
-            }
-            break;
-        case SDL_MOUSEBUTTONDOWN:
-            if (photoMode_ && ev.button.button == SDL_BUTTON_LEFT) {
-                photoDragging_ = true;
-            }
-            break;
-        case SDL_MOUSEBUTTONUP:
-            if (ev.button.button == SDL_BUTTON_LEFT) {
-                photoDragging_ = false;
-            }
-            break;
-        case SDL_MOUSEMOTION:
-            if (photoMode_ && photoDragging_) {
-                photoYaw_ -= static_cast<float>(ev.motion.xrel) * 0.008f;
-                photoPitch_ = std::clamp(photoPitch_ + static_cast<float>(ev.motion.yrel) * 0.006f, 0.04f, 1.15f);
-            }
-            break;
-        case SDL_MOUSEWHEEL:
-            if (photoMode_) {
-                photoDist_ = std::clamp(photoDist_ - static_cast<float>(ev.wheel.y) * 0.85f, 2.4f, 24.0f);
-            }
-            break;
-        default:
-            break;
-        }
+    (void)PumpPlatformEvents(rawDt, hud_.IsReady() ? &uiInput_ : nullptr);
+    if (!IsRunning()) {
+        return;
     }
-    bgl::engine::SyncKeyboardState();
-    gamepad_.Update(rawDt);
+
+    if (bgl::Input::IsKeyPressed(bgl::Key::Escape)) {
+        RequestClose();
+    } else if (bgl::Input::IsKeyPressed(bgl::Key::F3) || bgl::Input::IsKeyPressed(bgl::Key::F11)) {
+        showTelemetry_ = !showTelemetry_;
+        if (bgl::Input::IsKeyPressed(bgl::Key::F11)) {
+            hud_.ShowModeToast(showTelemetry_ ? "GPU PROFILER [F11]: ON" : "GPU PROFILER [F11]: OFF");
+        }
+    } else if (bgl::Input::IsKeyPressed(bgl::Key::F4)) {
+        showTuning_ = !showTuning_;
+    } else if (bgl::Input::IsKeyPressed(bgl::Key::F5) && loadStage_ == LoadStage::Done) {
+        if (auto carCfg{sim::ConfigLoader::LoadCarConfig(resolvedCarPath_)}) {
+            hud_.SetCarConfig(*carCfg);
+            world_.UpdateCarConfig(*carCfg);
+        }
+        ReloadTrackAssets();
+    } else if (bgl::Input::IsKeyPressed(bgl::Key::F6) && loadStage_ == LoadStage::Done) {
+        timeMode_ = static_cast<TimeOfDayMode>((static_cast<uint8_t>(timeMode_) + 1u) % 3u);
+        ApplyTrackLightingPreset(world_.GetTrackDef().theme);
+        const char* lbl{(timeMode_ == TimeOfDayMode::Day)
+                            ? "TIME: DAY"
+                            : ((timeMode_ == TimeOfDayMode::GoldenSunset) ? "TIME: GOLDEN SUNSET"
+                                                                          : "TIME: NIGHT NEON")};
+        hud_.ShowModeToast(lbl);
+    } else if (bgl::Input::IsKeyPressed(bgl::Key::F7) && loadStage_ == LoadStage::Done) {
+        isRain_ = !isRain_;
+        world_.SetDynamicWeather(true);
+        world_.SetWetWeather(isRain_);
+        ApplyTrackLightingPreset(world_.GetTrackDef().theme);
+        hud_.ShowModeToast(isRain_ ? "WEATHER: RAIN STORM" : "WEATHER: DRYING / CLEAR");
+    } else if (bgl::Input::IsKeyPressed(bgl::Key::F8) && loadStage_ == LoadStage::Done) {
+        const bool nextRt{!pipelineManager_.IsRayTracingEnabled()};
+        pipelineManager_.SetRayTracingEnabled(nextRt);
+        hud_.ShowModeToast(nextRt ? "RAY TRACING: ON" : "RAY TRACING: OFF");
+    } else if (bgl::Input::IsKeyPressed(bgl::Key::F9) && loadStage_ == LoadStage::Done) {
+        const auto ts{std::chrono::duration_cast<std::chrono::seconds>(
+                          std::chrono::system_clock::now().time_since_epoch())
+                          .count()};
+        const std::string dir{render::ResolveGamePath("bug_reports")};
+        std::error_code ec{};
+        std::filesystem::create_directories(dir, ec);
+        const std::string shotPath{std::format("{}/report_{}.png", dir, ts)};
+        const std::string jsonPath{std::format("{}/report_{}.json", dir, ts)};
+        (void)SaveScreenshot(shotPath);
+        nlohmann::json rep{
+            {"track", world_.GetTrackDef().id},
+            {"reverse", world_.GetTrackDef().reverse},
+            {"car", world_.GetCarConfig().name},
+            {"mode", static_cast<int>(world_.GetGameMode())},
+            {"timeMode", static_cast<int>(timeMode_)},
+            {"isRain", isRain_},
+            {"wetness", world_.GetWeatherWetness()},
+            {"fps", smoothedFps_},
+            {"speedKmh", world_.GetCarState().speedKmh},
+            {"position", world_.GetSessionState().racePosition},
+            {"lap", world_.GetSessionState().currentLap},
+            {"s", world_.GetCarState().s},
+            {"d", world_.GetCarState().d},
+        };
+        if (std::ofstream ofs{jsonPath}; ofs.is_open()) {
+            ofs << rep.dump(2);
+        }
+        hud_.ShowModeToast("BUG REPORT SAVED [F9]");
+    } else if (bgl::Input::IsKeyPressed(bgl::Key::V) && loadStage_ == LoadStage::Done) {
+        chaseCam_.CycleMode();
+        hud_.ShowModeToast(std::format("CAM: {}", chaseCam_.GetModeName()));
+    } else if (bgl::Input::IsKeyPressed(bgl::Key::U) && loadStage_ == LoadStage::Done) {
+        useMph_ = !useMph_;
+        hud_.ShowModeToast(useMph_ ? "UNITS: MPH" : "UNITS: KM/H");
+    } else if (bgl::Input::IsKeyPressed(bgl::Key::C) && loadStage_ == LoadStage::Done) {
+        colorblindMode_ = static_cast<uint8_t>((colorblindMode_ + 1u) % 4u);
+        static constexpr std::array<const char*, 4> kCbNames{
+            "PALETTE: NORMAL", "PALETTE: DEUTERANOPIA", "PALETTE: PROTANOPIA", "PALETTE: TRITANOPIA"};
+        hud_.ShowModeToast(kCbNames[colorblindMode_]);
+    } else if (bgl::Input::IsKeyPressed(bgl::Key::L) && loadStage_ == LoadStage::Done) {
+        playerLiveryIdx_ = static_cast<uint8_t>((playerLiveryIdx_ + 1u) % 6u);
+        static constexpr std::array<const char*, 6> kLivNames{
+            "LIVERY: STOCK", "LIVERY: CRIMSON", "LIVERY: EMERALD",
+            "LIVERY: PEARL WHITE", "LIVERY: OBSIDIAN", "LIVERY: SOLAR AMBER"};
+        ReloadTrackAssets();
+        hud_.ShowModeToast(kLivNames[playerLiveryIdx_]);
+    } else if (bgl::Input::IsKeyPressed(bgl::Key::I) && loadStage_ == LoadStage::Done) {
+        if (!replayActive_ && !replayBuf_.empty()) {
+            replayActive_ = true;
+            replayCursor_ = 0.0f;
+            hud_.ShowModeToast("INSTANT REPLAY: ON");
+        } else if (replayActive_) {
+            replayActive_ = false;
+            chaseCam_.Reset(world_.GetCarState(), world_.GetTrack());
+            hud_.ShowModeToast("INSTANT REPLAY: OFF");
+        }
+    } else if (bgl::Input::IsKeyPressed(bgl::Key::M) && loadStage_ == LoadStage::Done) {
+        audio_.SetMusicMuted(!audio_.IsMusicMuted());
+        hud_.ShowModeToast(audio_.IsMusicMuted() ? "MUSIC: OFF" : "MUSIC: ON");
+    } else if (bgl::Input::IsKeyPressed(bgl::Key::H) && loadStage_ == LoadStage::Done) {
+        photoMode_ = !photoMode_;
+        photoDofMode_ = photoMode_;
+        if (photoMode_) {
+            photoYaw_ = world_.GetCarState().yawRad + 0.65f;
+            photoPitch_ = 0.20f;
+            photoDist_ = 6.2f;
+            photoDofFocusDist_ = 6.2f;
+            hud_.ShowModeToast("PHOTO MODE: ON");
+        } else {
+            hud_.ShowModeToast("PHOTO MODE: OFF");
+        }
+    } else if (photoMode_ && bgl::Input::IsKeyPressed(bgl::Key::LeftBracket)) {
+        photoDofFocusDist_ = std::max(1.5f, photoDofFocusDist_ - 1.0f);
+    } else if (photoMode_ && bgl::Input::IsKeyPressed(bgl::Key::RightBracket)) {
+        photoDofFocusDist_ = std::min(60.0f, photoDofFocusDist_ + 1.0f);
+    } else if (photoMode_ && bgl::Input::IsKeyPressed(bgl::Key::G)) {
+        pipelineManager_.GetPostProcessPass().CycleColorGradingPreset();
+        hud_.ShowModeToast(bgl::gpu::PostProcessPass::GetColorGradingPresetName(
+            pipelineManager_.GetPostProcessPass().GetColorGradingPreset()));
+    } else if (photoMode_ && bgl::Input::IsKeyPressed(bgl::Key::F12)) {
+        const auto ts{std::chrono::duration_cast<std::chrono::seconds>(
+                          std::chrono::system_clock::now().time_since_epoch())
+                          .count()};
+        (void)SaveScreenshot(render::ResolveGamePath(std::format("screenshots/photo_{}.png", ts)));
+        hud_.ShowModeToast("PHOTO SAVED!");
+    }
+
+    if (photoMode_) {
+        if (bgl::Input::IsMousePressed(bgl::MouseButton::Left)) {
+            photoDragging_ = true;
+        }
+        if (bgl::Input::IsMouseReleased(bgl::MouseButton::Left)) {
+            photoDragging_ = false;
+        }
+        if (photoDragging_) {
+            const glm::vec2 delta{bgl::Input::MouseDelta()};
+            photoYaw_ -= delta.x * 0.008f;
+            photoPitch_ = std::clamp(photoPitch_ + delta.y * 0.006f, 0.04f, 1.15f);
+        }
+        const float wheel{bgl::Input::MouseWheel()};
+        if (std::abs(wheel) > 1e-4f) {
+            photoDist_ = std::clamp(photoDist_ - wheel * 0.85f, 2.4f, 24.0f);
+        }
+    } else {
+        photoDragging_ = false;
+    }
+
     inputRouter_.LatchFrameInputs(rawDt, gamepad_, hud_.WantsKeyboard());
 
     if (loadStage_ == LoadStage::Done) {
@@ -1222,15 +1181,16 @@ int RacerApp::Run() {
             continue;
         }
 
-        const auto reloadFlags{hotReload_.Poll(dtFloat)};
-        if (reloadFlags.carChanged) {
-            if (auto carCfg{sim::ConfigLoader::LoadCarConfig(resolvedCarPath_)}) {
-                hud_.SetCarConfig(*carCfg);
-                world_.UpdateCarConfig(*carCfg);
+        const auto changed{hotReload_.PollChanged(dtFloat)};
+        for (const auto& key : changed) {
+            if (key == "car") {
+                if (auto carCfg{sim::ConfigLoader::LoadCarConfig(resolvedCarPath_)}) {
+                    hud_.SetCarConfig(*carCfg);
+                    world_.UpdateCarConfig(*carCfg);
+                }
+            } else if (key == "track") {
+                ReloadTrackAssets();
             }
-        }
-        if (reloadFlags.trackChanged) {
-            ReloadTrackAssets();
         }
 
         world_.ClearEvents();
@@ -1530,7 +1490,9 @@ int RacerApp::Run() {
     }
 
     if (!appConfig_.screenshotPath.empty()) {
-        SaveScreenshotPng(appConfig_.screenshotPath);
+        if (auto sRes{SaveScreenshot(appConfig_.screenshotPath)}; !sRes) {
+            BGL_LOG_ERROR("Failed saving screenshot '{}': {}", appConfig_.screenshotPath, sRes.error());
+        }
     }
     return 0;
 }
@@ -1641,49 +1603,6 @@ void RacerApp::OnRenderOverlay(bgl::rhi::RenderPassEncoder& swapchainPass) {
                             elapsedTime_);
     }
     hud_.Render(swapchainPass, gpuContext_.GetWidth(), gpuContext_.GetHeight());
-}
-
-void RacerApp::SaveScreenshotPng(std::string_view outPath) {
-    auto rgbaRes{gpuContext_.ReadbackHeadlessRGBA8()};
-    if (!rgbaRes) {
-        BGL_LOG_ERROR("Screenshot readback failed: {}", rgbaRes.error());
-        return;
-    }
-    const uint32_t w{gpuContext_.GetWidth()};
-    const uint32_t h{gpuContext_.GetHeight()};
-    std::filesystem::path p{outPath};
-    if (p.has_parent_path()) {
-        std::error_code ec{};
-        std::filesystem::create_directories(p.parent_path(), ec);
-    }
-    std::FILE* fp{std::fopen(p.string().c_str(), "wb")};
-    if (!fp) {
-        BGL_LOG_ERROR("Cannot open screenshot output '{}'", p.string());
-        return;
-    }
-    png_structp png{png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr)};
-    png_infop info{png ? png_create_info_struct(png) : nullptr};
-    if (!png || !info || setjmp(png_jmpbuf(png))) {
-        if (png)
-            png_destroy_write_struct(&png, info ? &info : nullptr);
-        std::fclose(fp);
-        BGL_LOG_ERROR("libpng failed writing '{}'", p.string());
-        return;
-    }
-    png_init_io(png, fp);
-    png_set_IHDR(png, info, w, h, 8, PNG_COLOR_TYPE_RGBA, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT,
-                 PNG_FILTER_TYPE_DEFAULT);
-    png_write_info(png, info);
-
-    std::vector<png_bytep> rows(h);
-    for (uint32_t y{0}; y < h; ++y) {
-        rows[y] = reinterpret_cast<png_bytep>(rgbaRes->data() + static_cast<size_t>(y) * w * 4u);
-    }
-    png_write_image(png, rows.data());
-    png_write_end(png, nullptr);
-    png_destroy_write_struct(&png, &info);
-    std::fclose(fp);
-    BGL_LOG_INFO("Saved headless screenshot to '{}' ({}x{})", p.string(), w, h);
 }
 
 void RacerApp::Shutdown() {

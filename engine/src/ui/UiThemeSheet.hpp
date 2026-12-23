@@ -14,6 +14,21 @@
 namespace bgl::ui {
 
 /**
+ * @enum UiThemePreset
+ * @brief Built-in cohesive color palettes shared across engine tools and games.
+ */
+enum class UiThemePreset : uint8_t {
+    DarkStudio = 0,
+    ParchmentOak = 1,
+    NeonArcade = 2,
+};
+
+/**
+ * @brief Applies a built-in `UiThemePreset` onto `style`.
+ */
+void ApplyThemePresetTo(UiThemePreset preset, UiStyle& style) noexcept;
+
+/**
  * @class UiThemeSheet
  * @brief Stores theme overrides and named style classes parsed from a lightweight JSON stylesheet.
  */

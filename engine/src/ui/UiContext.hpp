@@ -263,6 +263,7 @@ public:
     [[nodiscard]] UiAnimator& Animator() noexcept { return animator_; }
     [[nodiscard]] UiThemeSheet& ThemeSheet() noexcept { return themeSheet_; }
     core::Result<void> ApplyThemeSheet(std::string_view jsonText);
+    void ApplyThemePreset(UiThemePreset preset) noexcept;
     void SetInspectorEnabled(bool enabled) noexcept;
     [[nodiscard]] bool IsInspectorEnabled() const noexcept { return inspectorEnabled_; }
     void SetHoverEffects(bool enabled) noexcept;
@@ -310,6 +311,12 @@ public:
     [[nodiscard]] static glm::vec3 RgbToHsv(const glm::vec3& rgb) noexcept;
     [[nodiscard]] static glm::vec3 HsvToRgb(const glm::vec3& hsv) noexcept;
     [[nodiscard]] static std::string_view SplitDisplayLabel(std::string_view label) noexcept;
+    [[nodiscard]] static std::optional<glm::vec2> ProjectWorldToScreen(const glm::vec3& worldPos,
+                                                                       const glm::mat4& viewProj, uint32_t viewportW,
+                                                                       uint32_t viewportH,
+                                                                       bool rejectOutsideViewport = true) noexcept;
+    [[nodiscard]] static glm::vec4 ComputeGridIconUv(uint32_t iconIndex, uint32_t cols, uint32_t rows,
+                                                     float pad = 0.002f) noexcept;
 
 private:
     friend class UiWidget;

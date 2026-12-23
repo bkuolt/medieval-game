@@ -1,4 +1,4 @@
-/**
+Bi/**
  * @file InputBackendSdl.cpp
  * @brief Native SDL2 backend translating window/keyboard/mouse events into engine::InputState.
  */
@@ -71,6 +71,18 @@ namespace {
         return SDL_SCANCODE_GRAVE;
     case Key::KpEnter:
         return SDL_SCANCODE_KP_ENTER;
+    case Key::LeftBracket:
+        return SDL_SCANCODE_LEFTBRACKET;
+    case Key::RightBracket:
+        return SDL_SCANCODE_RIGHTBRACKET;
+    case Key::Semicolon:
+        return SDL_SCANCODE_SEMICOLON;
+    case Key::Apostrophe:
+        return SDL_SCANCODE_APOSTROPHE;
+    case Key::KpPlus:
+        return SDL_SCANCODE_KP_PLUS;
+    case Key::KpMinus:
+        return SDL_SCANCODE_KP_MINUS;
     default:
         return SDL_SCANCODE_UNKNOWN;
     }
@@ -111,6 +123,9 @@ void FeedSdlEvent(const SDL_Event& event) noexcept {
         state.AddWheel(static_cast<float>(event.wheel.y) * sign);
     } else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
         state.ClearButtons();
+        state.SetWindowFocused(false);
+    } else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+        state.SetWindowFocused(true);
     }
 }
 
@@ -214,12 +229,15 @@ void FeedUiSdlEvent(const SDL_Event& event, ui::UiInputState& uiInput) noexcept 
 }
 
 void SyncKeyboardState() noexcept {
+    auto& state = GetInputState();
+    if (!state.IsWindowFocused()) {
+        return;
+    }
     int numKeys{0};
     const Uint8* sdlKeys = SDL_GetKeyboardState(&numKeys);
     if (!sdlKeys) {
         return;
     }
-    auto& state = GetInputState();
     for (uint16_t i = 1; i < static_cast<uint16_t>(Key::Count); ++i) {
         const Key key = static_cast<Key>(i);
         const SDL_Scancode sc = ToScancode(key);

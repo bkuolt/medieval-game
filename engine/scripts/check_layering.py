@@ -129,6 +129,20 @@ def main() -> int:
                         errors.append(
                             f"games/{game_dir.name}/src/sim/{path.relative_to(game_sim_dir)}: forbidden platform/render include \"{inc}\""
                         )
+            for subdir in ("src", "src/app", "src/render"):
+                game_app_dir = game_dir / subdir
+                if not game_app_dir.exists():
+                    continue
+                it = game_app_dir.glob("*") if subdir == "src" else game_app_dir.rglob("*")
+                for path in sorted(it):
+                    if not path.is_file() or path.suffix not in {".hpp", ".cpp", ".h"}:
+                        continue
+                    text = path.read_text(encoding="utf-8", errors="replace")
+                    for inc in INCLUDE_RE.findall(text):
+                        if inc.lower() == "png.h":
+                            errors.append(
+                                f"games/{game_dir.name}/{path.relative_to(game_dir)}: forbidden direct <png.h> include (use EngineCore::SaveScreenshot / TextureDecoder)"
+                            )
 
     for e in errors:
         print(e)

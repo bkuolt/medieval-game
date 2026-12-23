@@ -109,10 +109,8 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
     }
     ready_ = true;
 
-    auto& st{ui_.Style()};
-    st.accent = {0.10f, 0.88f, 0.98f, 1.0f};
-    st.windowBg = {0.06f, 0.09f, 0.14f, 0.86f};
-    st.panelBg = {0.06f, 0.09f, 0.14f, 0.78f};
+    ui_.ApplyThemePreset(bgl::ui::UiThemePreset::NeonArcade);
+    loadingOverlay_.Initialize(ui_, 460.0f);
 
     const bgl::ui::TextStyle outlinedTag{
         .tabularDigits = true,
@@ -440,19 +438,19 @@ bgl::core::Result<void> RacerHud::Initialize(bgl::rhi::Device* device, bgl::rhi:
 
 void RacerHud::ShowLoading(const std::string& title, const std::string& status, float progress01) {
     if (ready_) {
-        ui_.ShowLoadingScreen(title, progress01, status);
+        loadingOverlay_.Show(title, status, progress01);
     }
 }
 
 void RacerHud::UpdateLoading(float progress01, const std::string& status) {
     if (ready_) {
-        ui_.UpdateLoadingProgress(progress01, status);
+        loadingOverlay_.Update(progress01, status);
     }
 }
 
 void RacerHud::HideLoading(bool immediate) {
     if (ready_) {
-        ui_.HideLoadingScreen(immediate);
+        loadingOverlay_.Hide(immediate);
     }
 }
 
@@ -669,13 +667,10 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
     if (pendingPts > 0 || car.driftState == sim::DriftState::ActiveDrift) {
         const glm::vec3 carRight{std::cos(car.yawRad), 0.0f, std::sin(car.yawRad)};
         const glm::vec3 anchorWorld{car.worldPos + carRight * 2.25f + glm::vec3{0.0f, 0.55f, 0.0f}};
-        const glm::vec4 clip{viewProj * glm::vec4{anchorWorld, 1.0f}};
-        if (clip.w > 0.1f) {
-            const glm::vec3 ndc{glm::vec3{clip} / clip.w};
-            const float sx{std::clamp((ndc.x * 0.5f + 0.5f) * static_cast<float>(vpW), 24.0f,
-                                      std::max(24.0f, static_cast<float>(vpW) - 270.0f))};
-            const float sy{std::clamp((0.5f - ndc.y * 0.5f) * static_cast<float>(vpH), 90.0f,
-                                      std::max(90.0f, static_cast<float>(vpH) - 110.0f))};
+        if (const auto sp{bgl::ui::UiContext::ProjectWorldToScreen(anchorWorld, viewProj, vpW, vpH, false)};
+            sp.has_value()) {
+            const float sx{std::clamp(sp->x, 24.0f, std::max(24.0f, static_cast<float>(vpW) - 270.0f))};
+            const float sy{std::clamp(sp->y, 90.0f, std::max(90.0f, static_cast<float>(vpH) - 110.0f))};
             driftWorldPanel_.SetPosition(sx, sy);
         }
         if (car.comboMult > 1) {
@@ -789,12 +784,14 @@ void RacerHud::Update(float dt, uint32_t vpW, uint32_t vpH, bgl::ui::UiInputStat
     tuningPanel_.SetVisible(showTuning);
     pausePanel_.SetVisible(paused);
 
+    loadingOverlay_.Tick(dt);
     ui_.Update(dt, vpW, vpH, uiInput);
     uiInput.BeginFrame();
 }
 
 void RacerHud::Shutdown() noexcept {
     if (ready_) {
+        loadingOverlay_.Reset();
         ui_.Shutdown();
         ready_ = false;
     }

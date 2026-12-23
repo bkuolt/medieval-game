@@ -8,7 +8,7 @@
 
 #include "core/Types.hpp"
 #include "scene/AssetManager.hpp"
-#include "scene/FastGltfLoader.hpp"
+#include "scene/PrefabLibrary.hpp"
 #include "scene/Scene.hpp"
 #include "sim/RacerTypes.hpp"
 #include "sim/TrackSpline.hpp"
@@ -181,28 +181,7 @@ public:
     void Clear() noexcept;
 
 private:
-    struct PrefabData {
-        std::string resolvedPath{};
-        std::shared_ptr<bgl::scene::Scene> sourceScene{};
-        bool registered{false};
-        std::unordered_map<const bgl::scene::Mesh*, std::shared_ptr<bgl::scene::Mesh>> meshMap{};
-    };
-
-    bgl::core::Result<void> RegisterInScene(std::string_view id, bgl::scene::Scene& targetScene);
-    bgl::core::Result<CarVisualRig> SpawnCarInternal(std::string_view prefabId, bgl::scene::Scene& targetScene,
-                                                     std::string_view wrapperName, bool attachPlayerLights,
-                                                     bool attachSingleHeadlight, bool ghostHologram,
-                                                     const std::optional<glm::vec3>& paintTint = std::nullopt);
-    std::shared_ptr<bgl::scene::SceneNode> CloneSubtree(const PrefabData& data,
-                                                        const std::shared_ptr<bgl::scene::SceneNode>& srcNode,
-                                                        bgl::scene::Scene& targetScene, bool markDynamic,
-                                                        int overrideMatIdx = -1, bool disableShadow = false,
-                                                        const std::unordered_map<int, int>* matRemap = nullptr);
-    static std::shared_ptr<bgl::scene::SceneNode> FindNode(const std::shared_ptr<bgl::scene::SceneNode>& root,
-                                                           std::string_view name);
-
-    bgl::scene::FastGltfLoader loader_;
-    std::unordered_map<std::string, PrefabData> prefabs_{};
+    bgl::scene::PrefabLibrary library_;
 };
 
 } // namespace racer::render

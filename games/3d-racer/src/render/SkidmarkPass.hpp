@@ -1,20 +1,20 @@
 /**
  * @file SkidmarkPass.hpp
- * @brief Zero-allocation ring-buffered tire skidmarks rendered inside OnRenderTransparent.
+ * @brief Tire skidmarks via `bgl::gpu::RibbonTrailPass` plus soft oval contact AO decals.
  */
 #ifndef RACER_RENDER_SKIDMARKPASS_HPP
 #define RACER_RENDER_SKIDMARKPASS_HPP
 
 #include "core/Types.hpp"
-#include "gpu/Handle.hpp"
 #include "gpu/Pipeline.hpp"
+#include "gpu/PipelineBuilder.hpp"
+#include "gpu/RibbonTrailPass.hpp"
 #include "rhi/CommandList.hpp"
 #include "rhi/Device.hpp"
-#include <array>
+#include "rhi/Handles.hpp"
 #include <cstdint>
 #include <glm/glm.hpp>
 #include <span>
-#include <vector>
 
 namespace racer::render {
 
@@ -35,6 +35,13 @@ public:
     static constexpr uint32_t kMaxQuads{8192};
     static constexpr size_t kMaxTrails{16};
 
+    struct ContactShadowDesc {
+        glm::vec3 worldPos{0.0f};
+        float yawRad{0.0f};
+        float groundY{0.0f};
+        float heightAboveGroundM{0.0f};
+    };
+
     SkidmarkPass() = default;
     ~SkidmarkPass();
 
@@ -46,13 +53,6 @@ public:
     void EmitWheelTrail(int wheelIdx, const glm::vec3& contactPos, const glm::vec3& rightDir, float alpha, bool active);
     void Clear() noexcept;
 
-    struct ContactShadowDesc {
-        glm::vec3 worldPos{0.0f};
-        float yawRad{0.0f};
-        float groundY{0.0f};
-        float heightAboveGroundM{0.0f};
-    };
-
     void Render(bgl::rhi::RenderPassEncoder& transparentPass, const bgl::gpu::FrameView& frameView,
                 std::span<const ContactShadowDesc> contactShadows = {});
 
@@ -60,23 +60,14 @@ public:
 
 private:
     bgl::rhi::Device* device_{nullptr};
-    bgl::gpu::ShaderModuleHandle shader_{};
-    bgl::gpu::BindGroupLayoutHandle bgl_{};
-    bgl::gpu::PipelineLayoutHandle pipelineLayout_{};
-    bgl::gpu::RenderPipelineHandle pipeline_{};
-    bgl::gpu::BufferHandle uniformBuffer_{};
-    bgl::gpu::BindGroupHandle bindGroup_{};
-    bgl::gpu::BufferHandle vb_{};
-    bgl::gpu::BufferHandle ib_{};
-    bgl::gpu::BufferHandle contactVb_{};
+    bgl::gpu::RibbonTrailPass trails_{};
 
-    uint32_t writeCursor_{0};
-    uint32_t activeQuads_{0};
-    std::vector<SkidVertex> pendingVerts_{};
-    std::vector<uint32_t> pendingOffsets_{};
-    std::array<bool, kMaxTrails> prevValid_{};
-    std::array<glm::vec3, kMaxTrails> prevPos_{};
-    std::array<glm::vec3, kMaxTrails> prevRight_{};
+    bgl::rhi::UniqueShader contactShader_{};
+    bgl::rhi::UniquePipelineLayout contactPipelineLayout_{};
+    bgl::rhi::UniqueRenderPipeline contactPipeline_{};
+    bgl::gpu::UniformBindGroup<SkidUniforms> contactUbo_{};
+    bgl::rhi::UniqueBuffer contactVb_{};
+    bgl::rhi::UniqueBuffer contactIb_{};
 };
 
 } // namespace racer::render

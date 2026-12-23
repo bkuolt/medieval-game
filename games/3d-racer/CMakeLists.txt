@@ -17,7 +17,6 @@ target_include_directories(racer_sim PUBLIC
 target_link_libraries(racer_sim PUBLIC bgl::core nlohmann_json::nlohmann_json)
 
 if(NOT EMSCRIPTEN)
-    find_package(PNG REQUIRED)
     add_executable(3d_racer
         src/app/main.cpp
         src/app/RacerApp.cpp
@@ -25,7 +24,6 @@ if(NOT EMSCRIPTEN)
         src/app/HapticMixer.cpp
         src/app/ChaseCamController.cpp
         src/app/SaveManager.cpp
-        src/app/ConfigHotReload.cpp
         src/render/TrackMeshBuilder.cpp
         src/render/TrackPass.cpp
         src/render/BeachTerrainPass.cpp
@@ -37,7 +35,7 @@ if(NOT EMSCRIPTEN)
         src/render/RacerAudio.cpp
         src/render/RacerPrefabManager.cpp
     )
-    target_link_libraries(3d_racer PRIVATE racer_sim bgl::engine PNG::PNG)
+    target_link_libraries(3d_racer PRIVATE racer_sim bgl::engine)
 
     if(BGL_BUILD_TESTING)
         find_package(GTest REQUIRED)

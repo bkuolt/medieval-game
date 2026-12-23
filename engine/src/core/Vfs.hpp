@@ -25,6 +25,19 @@ public:
     static Vfs& Instance();
 
     /**
+     * @brief Searches upwards from `std::filesystem::current_path()` for a directory containing `markerRelPath`.
+     */
+    [[nodiscard]] static std::optional<std::filesystem::path>
+    FindProjectRoot(std::string_view markerRelPath = "engine/CMakeLists.txt");
+
+    /**
+     * @brief Mounts `"engine://"` onto `<root>/engine`, `"assets://"` onto `<root>/engine/assets`,
+     *        and optionally `appPrefix` onto `<root>/<appRelDir>`.
+     * @return `true` if at least one mountpoint was registered.
+     */
+    bool MountProjectDefaults(std::string_view appPrefix = {}, std::string_view appRelDir = {}, int priority = 10);
+
+    /**
      * @brief Mounts a virtual prefix (e.g. `"assets://"`) onto `rootDir`. Higher priority wins on overlap.
      */
     void Mount(std::string_view prefix, std::filesystem::path rootDir, int priority = 0);

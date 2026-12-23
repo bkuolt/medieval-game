@@ -1,4 +1,4 @@
-/**
+dow nabgle/**
  * @file Handle.hpp
  * @brief Backend-agnostic RAII handle aliases forwarding `bgl::rhi::Unique<H>` into `bgl::gpu`,
  *        plus a zero-overhead C++23 RAII pointer/handle wrapper template.
@@ -79,17 +79,11 @@ using OwnedShader = rhi::UniqueShader;
 using OwnedQuerySet = rhi::UniqueQuerySet;
 /// @}
 
-using BufferHandle = OwnedBuffer;
-using TextureHandle = OwnedTexture;
-using TextureViewHandle = OwnedTextureView;
-using SamplerHandle = OwnedSampler;
-using BindGroupHandle = OwnedBindGroup;
-using BindGroupLayoutHandle = OwnedBindGroupLayout;
-using PipelineLayoutHandle = OwnedPipelineLayout;
-using RenderPipelineHandle = OwnedRenderPipeline;
-using ComputePipelineHandle = OwnedComputePipeline;
-using ShaderModuleHandle = OwnedShader;
-using QuerySetHandle = OwnedQuerySet;
+    OwnedRenderPipeline;
+using ComputePipelineHandle [[deprecated("Use bgl::rhi::UniqueComputePipeline or bgl::gpu::OwnedComputePipeline")]] =
+    OwnedComputePipeline;
+using ShaderModuleHandle [[deprecated("Use bgl::rhi::UniqueShader or bgl::gpu::OwnedShader")]] = OwnedShader;
+using QuerySetHandle [[deprecated("Use bgl::rhi::UniqueQuerySet or bgl::gpu::OwnedQuerySet")]] = OwnedQuerySet;
 
 } // namespace bgl::gpu
 

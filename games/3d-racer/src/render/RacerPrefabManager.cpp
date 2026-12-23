@@ -18,12 +18,6 @@ namespace racer::render {
 
 namespace {
 
-void OffsetTexIdx(int& index, int offset) noexcept {
-    if (index >= 0) {
-        index += offset;
-    }
-}
-
 void SetSubtreeVisible(bgl::scene::SceneNode& node, bool vis) noexcept {
     node.visible = vis;
     for (auto& ch : node.children) {
@@ -57,175 +51,20 @@ bool ShouldTintCarMaterial(std::string_view matName) {
             low.find("caliper") != std::string::npos);
 }
 
-void RemapMaterial(bgl::scene::Material& mat, int imageOffset) noexcept {
-    OffsetTexIdx(mat.baseColorTextureIndex, imageOffset);
-    OffsetTexIdx(mat.metallicRoughnessTextureIndex, imageOffset);
-    OffsetTexIdx(mat.normalTextureIndex, imageOffset);
-    OffsetTexIdx(mat.occlusionTextureIndex, imageOffset);
-    OffsetTexIdx(mat.emissiveTextureIndex, imageOffset);
-    OffsetTexIdx(mat.clearcoatTextureIndex, imageOffset);
-    OffsetTexIdx(mat.transmissionTextureIndex, imageOffset);
-    OffsetTexIdx(mat.sheenColorTextureIndex, imageOffset);
-    OffsetTexIdx(mat.specularTextureIndex, imageOffset);
-    OffsetTexIdx(mat.thicknessTextureIndex, imageOffset);
-}
-
 } // namespace
 
-RacerPrefabManager::RacerPrefabManager(bgl::scene::AssetManager& assetManager) : loader_(assetManager) {}
+RacerPrefabManager::RacerPrefabManager(bgl::scene::AssetManager& assetManager) : library_(assetManager) {}
 
 bgl::core::Result<void> RacerPrefabManager::LoadPrefab(std::string_view id, std::string_view relativePath) {
-    const std::string key{id};
-    if (prefabs_.contains(key)) {
+    if (library_.Has(id)) {
         return {};
     }
     const std::string resolved{ResolveGamePath(relativePath)};
-    if (!std::filesystem::exists(resolved)) {
-        return std::unexpected(std::format("Racer prefab '{}' not found at '{}'", id, resolved));
-    }
-    auto loaded{loader_.LoadFromFile(resolved)};
-    if (!loaded) {
-        return std::unexpected(std::format("Failed loading prefab '{}' ({}): {}", id, resolved, loaded.error()));
-    }
-    PrefabData data{};
-    data.resolvedPath = resolved;
-    data.sourceScene = std::move(*loaded);
-    data.sourceScene->Update();
-
-    BGL_LOG_INFO("Loaded racer prefab '{}' from '{}' ({} meshes, {} materials)", key, resolved,
-                 data.sourceScene->meshes.size(), data.sourceScene->materials.size());
-    prefabs_.emplace(key, std::move(data));
-    return {};
+    return library_.Load(id, resolved);
 }
 
 bool RacerPrefabManager::HasPrefab(std::string_view id) const noexcept {
-    return prefabs_.contains(std::string{id});
-}
-
-bgl::core::Result<void> RacerPrefabManager::RegisterInScene(std::string_view id, bgl::scene::Scene& targetScene) {
-    const auto it{prefabs_.find(std::string{id})};
-    if (it == prefabs_.end()) {
-        return std::unexpected(std::format("Prefab '{}' is not loaded", id));
-    }
-    PrefabData& data{it->second};
-    if (data.registered) {
-        return {};
-    }
-
-    const auto& src{*data.sourceScene};
-    const int imageOffset{static_cast<int>(targetScene.cpuImages.size())};
-    const int materialOffset{static_cast<int>(targetScene.materials.size())};
-
-    targetScene.cpuImages.insert(targetScene.cpuImages.end(), src.cpuImages.begin(), src.cpuImages.end());
-    targetScene.gpuTextures.resize(targetScene.cpuImages.size());
-
-    targetScene.materials.reserve(targetScene.materials.size() + src.materials.size());
-    for (const auto& srcMat : src.materials) {
-        bgl::scene::Material matCopy{srcMat};
-        RemapMaterial(matCopy, imageOffset);
-        targetScene.materials.push_back(std::move(matCopy));
-    }
-
-    for (const auto& srcMesh : src.meshes) {
-        if (!srcMesh) {
-            continue;
-        }
-        auto meshCopy{std::make_shared<bgl::scene::Mesh>()};
-        meshCopy->name = srcMesh->name;
-        meshCopy->primitives.reserve(srcMesh->primitives.size());
-        for (const auto& srcPrim : srcMesh->primitives) {
-            bgl::scene::MeshPrimitive primCopy{srcPrim};
-            if (primCopy.materialIndex >= 0) {
-                primCopy.materialIndex += materialOffset;
-            }
-            meshCopy->primitives.push_back(std::move(primCopy));
-        }
-        targetScene.meshes.push_back(meshCopy);
-        data.meshMap.emplace(srcMesh.get(), meshCopy);
-    }
-
-    data.registered = true;
-    return {};
-}
-
-std::shared_ptr<bgl::scene::SceneNode>
-RacerPrefabManager::CloneSubtree(const PrefabData& data, const std::shared_ptr<bgl::scene::SceneNode>& srcNode,
-                                 bgl::scene::Scene& targetScene, bool markDynamic, int overrideMatIdx,
-                                 bool disableShadow, const std::unordered_map<int, int>* matRemap) {
-    auto copy{std::make_shared<bgl::scene::SceneNode>()};
-    copy->name = srcNode->name;
-    copy->translation = srcNode->translation;
-    copy->rotation = srcNode->rotation;
-    copy->scale = srcNode->scale;
-    copy->isDynamic = markDynamic;
-    copy->castsShadow = disableShadow ? false : srcNode->castsShadow;
-    copy->canOcclude = !markDynamic && !disableShadow && srcNode->canOcclude;
-    copy->maxRenderDistance = srcNode->maxRenderDistance;
-    copy->nodeIndex = static_cast<int>(targetScene.allNodes.size());
-    targetScene.allNodes.push_back(copy);
-
-    if (srcNode->mesh) {
-        if (const auto mit{data.meshMap.find(srcNode->mesh.get())}; mit != data.meshMap.end()) {
-            if (overrideMatIdx >= 0) {
-                auto holoMesh{std::make_shared<bgl::scene::Mesh>()};
-                holoMesh->name = mit->second->name + "_Ghost";
-                holoMesh->primitives = mit->second->primitives;
-                for (auto& prim : holoMesh->primitives) {
-                    prim.materialIndex = overrideMatIdx;
-                }
-                targetScene.meshes.push_back(holoMesh);
-                copy->mesh = holoMesh;
-            } else if (matRemap && !matRemap->empty()) {
-                bool needsClone{false};
-                for (const auto& prim : mit->second->primitives) {
-                    if (matRemap->contains(prim.materialIndex)) {
-                        needsClone = true;
-                        break;
-                    }
-                }
-                if (needsClone) {
-                    auto tintedMesh{std::make_shared<bgl::scene::Mesh>()};
-                    tintedMesh->name = mit->second->name + "_Tinted";
-                    tintedMesh->primitives = mit->second->primitives;
-                    for (auto& prim : tintedMesh->primitives) {
-                        if (const auto rit{matRemap->find(prim.materialIndex)}; rit != matRemap->end()) {
-                            prim.materialIndex = rit->second;
-                        }
-                    }
-                    targetScene.meshes.push_back(tintedMesh);
-                    copy->mesh = tintedMesh;
-                } else {
-                    copy->mesh = mit->second;
-                }
-            } else {
-                copy->mesh = mit->second;
-            }
-        }
-    }
-
-    copy->children.reserve(srcNode->children.size());
-    for (const auto& ch : srcNode->children) {
-        copy->children.push_back(
-            CloneSubtree(data, ch, targetScene, markDynamic, overrideMatIdx, disableShadow, matRemap));
-    }
-    copy->UpdateLocalTransform();
-    return copy;
-}
-
-std::shared_ptr<bgl::scene::SceneNode> RacerPrefabManager::FindNode(const std::shared_ptr<bgl::scene::SceneNode>& root,
-                                                                    std::string_view name) {
-    if (!root) {
-        return nullptr;
-    }
-    if (root->name == name) {
-        return root;
-    }
-    for (const auto& ch : root->children) {
-        if (auto hit{FindNode(ch, name)}) {
-            return hit;
-        }
-    }
-    return nullptr;
+    return library_.Has(id);
 }
 
 bgl::core::Result<CarVisualRig> RacerPrefabManager::SpawnCarInternal(std::string_view prefabId,
@@ -234,13 +73,8 @@ bgl::core::Result<CarVisualRig> RacerPrefabManager::SpawnCarInternal(std::string
                                                                      bool attachPlayerLights,
                                                                      bool attachSingleHeadlight, bool ghostHologram,
                                                                      const std::optional<glm::vec3>& paintTint) {
-    if (auto r{RegisterInScene(prefabId, targetScene)}; !r) {
-        return std::unexpected(r.error());
-    }
-    const PrefabData& data{prefabs_.at(std::string{prefabId})};
-
     int ghostMatIdx{-1};
-    std::unordered_map<int, int> matRemap{};
+    std::vector<bgl::scene::MaterialOverrideRule> rules{};
     if (ghostHologram) {
         bgl::scene::Material holo{};
         holo.name = "Ghost_Cyan_Hologram";
@@ -254,78 +88,73 @@ bgl::core::Result<CarVisualRig> RacerPrefabManager::SpawnCarInternal(std::string
         ghostMatIdx = static_cast<int>(targetScene.materials.size());
         targetScene.materials.push_back(holo);
     } else if (paintTint.has_value()) {
-        for (const auto& [srcMeshPtr, regMesh] : data.meshMap) {
-            (void)srcMeshPtr;
-            if (!regMesh) continue;
-            for (const auto& prim : regMesh->primitives) {
-                const int mIdx{prim.materialIndex};
-                if (mIdx < 0 || static_cast<size_t>(mIdx) >= targetScene.materials.size() || matRemap.contains(mIdx)) {
-                    continue;
-                }
-                const auto& baseMat{targetScene.materials[static_cast<size_t>(mIdx)]};
-                if (ShouldTintCarMaterial(baseMat.name)) {
-                    bgl::scene::Material tinted{baseMat};
-                    tinted.name = std::format("{}_{}", baseMat.name, wrapperName);
-                    tinted.baseColorFactor = glm::vec4{*paintTint, 1.0f};
-                    const int newIdx{static_cast<int>(targetScene.materials.size())};
-                    targetScene.materials.push_back(std::move(tinted));
-                    matRemap.emplace(mIdx, newIdx);
-                }
-            }
-        }
+        const glm::vec3 tint{*paintTint};
+        const std::string wrap{wrapperName};
+        rules.push_back(bgl::scene::MaterialOverrideRule{
+            .predicate = [](const bgl::scene::Material& m) { return ShouldTintCarMaterial(m.name); },
+            .mutate = [tint, wrap](bgl::scene::Material& m) {
+                m.name = std::format("{}_{}", m.name, wrap);
+                m.baseColorFactor = glm::vec4{tint, 1.0f};
+            },
+        });
+    }
+
+    auto instRes{library_.Instantiate(prefabId, targetScene,
+                                      bgl::scene::InstantiateOptions{
+                                          .scale = ghostHologram ? glm::vec3{0.0f} : glm::vec3{1.0f},
+                                          .instanceName = wrapperName,
+                                          .isDynamic = true,
+                                          .castsShadow = !ghostHologram,
+                                          .canOcclude = false,
+                                          .overrideMaterialIndex = ghostMatIdx,
+                                          .materialRules = rules,
+                                      })};
+    if (!instRes) {
+        return std::unexpected(instRes.error());
     }
 
     CarVisualRig rig{};
-    auto wrapper{std::make_shared<bgl::scene::SceneNode>()};
-    wrapper->name = std::string{wrapperName};
-    wrapper->isDynamic = true;
-    wrapper->canOcclude = false;
-    wrapper->castsShadow = !ghostHologram;
-    wrapper->nodeIndex = static_cast<int>(targetScene.allNodes.size());
-    targetScene.allNodes.push_back(wrapper);
-
-    for (const auto& srcRoot : data.sourceScene->rootNodes) {
-        wrapper->children.push_back(
-            CloneSubtree(data, srcRoot, targetScene, true, ghostMatIdx, ghostHologram, &matRemap));
-    }
-    if (ghostHologram) {
+    auto wrapper{instRes->rootNode};
+    if (ghostHologram && wrapper) {
         SetSubtreeVisible(*wrapper, false);
         wrapper->scale = glm::vec3{0.0f};
+        wrapper->UpdateLocalTransform();
+        wrapper->UpdateTransforms(glm::mat4{1.0f});
     }
-    wrapper->UpdateLocalTransform();
-    wrapper->UpdateTransforms(glm::mat4{1.0f});
-    targetScene.rootNodes.push_back(wrapper);
+    auto find = [](const std::shared_ptr<bgl::scene::SceneNode>& r, std::string_view n) {
+        return bgl::scene::SceneNode::FindByName(r, n);
+    };
 
     rig.wrapperRoot = wrapper;
-    rig.chassisSprung = FindNode(wrapper, "Chassis_Sprung");
-    rig.brakelightNode = FindNode(wrapper, "Brakelight_Red_LED");
-    rig.wheelHubs[0] = FindNode(wrapper, "Wheel_Hub_FL");
-    rig.wheelHubs[1] = FindNode(wrapper, "Wheel_Hub_FR");
-    rig.wheelHubs[2] = FindNode(wrapper, "Wheel_Hub_RL");
-    rig.wheelHubs[3] = FindNode(wrapper, "Wheel_Hub_RR");
-    rig.wheelFL = FindNode(wrapper, "Wheel_FL");
-    rig.wheelFR = FindNode(wrapper, "Wheel_FR");
-    rig.wheelRL = FindNode(wrapper, "Wheel_RL");
-    rig.wheelRR = FindNode(wrapper, "Wheel_RR");
-    rig.exhaustL = FindNode(wrapper, "Socket_Exhaust_L");
-    rig.exhaustR = FindNode(wrapper, "Socket_Exhaust_R");
-    rig.flameL = FindNode(wrapper, "Socket_Flame_L");
-    rig.flameR = FindNode(wrapper, "Socket_Flame_R");
-    rig.smokeRL = FindNode(wrapper, "Socket_Smoke_RL");
-    rig.smokeRR = FindNode(wrapper, "Socket_Smoke_RR");
-    rig.headlightL = FindNode(wrapper, "Socket_Headlight_L");
-    rig.headlightR = FindNode(wrapper, "Socket_Headlight_R");
-    rig.taillightCenter = FindNode(wrapper, "Socket_Taillight_Center");
-    rig.aeroWingFlap = FindNode(wrapper, "Aero_Wing_Flap");
-    rig.wiperL = FindNode(wrapper, "Wiper_L");
-    rig.wiperR = FindNode(wrapper, "Wiper_R");
-    rig.driverWheelRig = FindNode(wrapper, "Driver_Wheel_Rig");
-    rig.driverHelmet = FindNode(wrapper, "Driver_Helmet");
-    rig.coolingFan = FindNode(wrapper, "Cooling_Fan");
+    rig.chassisSprung = find(wrapper, "Chassis_Sprung");
+    rig.brakelightNode = find(wrapper, "Brakelight_Red_LED");
+    rig.wheelHubs[0] = find(wrapper, "Wheel_Hub_FL");
+    rig.wheelHubs[1] = find(wrapper, "Wheel_Hub_FR");
+    rig.wheelHubs[2] = find(wrapper, "Wheel_Hub_RL");
+    rig.wheelHubs[3] = find(wrapper, "Wheel_Hub_RR");
+    rig.wheelFL = find(wrapper, "Wheel_FL");
+    rig.wheelFR = find(wrapper, "Wheel_FR");
+    rig.wheelRL = find(wrapper, "Wheel_RL");
+    rig.wheelRR = find(wrapper, "Wheel_RR");
+    rig.exhaustL = find(wrapper, "Socket_Exhaust_L");
+    rig.exhaustR = find(wrapper, "Socket_Exhaust_R");
+    rig.flameL = find(wrapper, "Socket_Flame_L");
+    rig.flameR = find(wrapper, "Socket_Flame_R");
+    rig.smokeRL = find(wrapper, "Socket_Smoke_RL");
+    rig.smokeRR = find(wrapper, "Socket_Smoke_RR");
+    rig.headlightL = find(wrapper, "Socket_Headlight_L");
+    rig.headlightR = find(wrapper, "Socket_Headlight_R");
+    rig.taillightCenter = find(wrapper, "Socket_Taillight_Center");
+    rig.aeroWingFlap = find(wrapper, "Aero_Wing_Flap");
+    rig.wiperL = find(wrapper, "Wiper_L");
+    rig.wiperR = find(wrapper, "Wiper_R");
+    rig.driverWheelRig = find(wrapper, "Driver_Wheel_Rig");
+    rig.driverHelmet = find(wrapper, "Driver_Helmet");
+    rig.coolingFan = find(wrapper, "Cooling_Fan");
     static constexpr std::array<const char*, 4> kCorners{"FL", "FR", "RL", "RR"};
     for (size_t i{0}; i < 4u; ++i) {
-        rig.suspensionArms[i] = FindNode(wrapper, std::format("Suspension_Arm_{}", kCorners[i]));
-        rig.brakeGlows[i] = FindNode(wrapper, std::format("Brake_Glow_{}", kCorners[i]));
+        rig.suspensionArms[i] = find(wrapper, std::format("Suspension_Arm_{}", kCorners[i]));
+        rig.brakeGlows[i] = find(wrapper, std::format("Brake_Glow_{}", kCorners[i]));
         if (rig.suspensionArms[i]) rig.suspArmBaseRot[i] = rig.suspensionArms[i]->rotation;
         if (rig.brakeGlows[i]) rig.brakeGlows[i]->visible = false;
     }
@@ -643,46 +472,32 @@ void RacerPrefabManager::UpdateStartLights(bgl::scene::Scene& targetScene, Scene
 }
 
 void RacerPrefabManager::ResetSceneRegistrations() noexcept {
-    for (auto& [id, data] : prefabs_) {
-        data.registered = false;
-        data.meshMap.clear();
-    }
+    library_.ResetRegistrations();
 }
 
 void RacerPrefabManager::Clear() noexcept {
-    prefabs_.clear();
+    library_.Clear();
 }
 
 bgl::core::Result<std::shared_ptr<bgl::scene::SceneNode>>
 RacerPrefabManager::SpawnStaticLandmark(std::string_view prefabId, bgl::scene::Scene& targetScene,
                                         const glm::vec3& worldPos, float yawRad, float scale, float maxRenderDistance,
                                         bool markDynamic) {
-    if (auto r{RegisterInScene(prefabId, targetScene)}; !r) {
-        return std::unexpected(r.error());
+    auto res{library_.Instantiate(prefabId, targetScene,
+                                  bgl::scene::InstantiateOptions{
+                                      .position = worldPos,
+                                      .rotation = glm::angleAxis(yawRad, glm::vec3{0.0f, 1.0f, 0.0f}),
+                                      .scale = glm::vec3{scale},
+                                      .instanceName = std::format("Landmark_{}", prefabId),
+                                      .isDynamic = markDynamic,
+                                      .castsShadow = true,
+                                      .canOcclude = false,
+                                      .maxRenderDistance = maxRenderDistance,
+                                  })};
+    if (!res) {
+        return std::unexpected(res.error());
     }
-    const PrefabData& data{prefabs_.at(std::string{prefabId})};
-    auto wrapper{std::make_shared<bgl::scene::SceneNode>()};
-    wrapper->name = std::format("Landmark_{}", prefabId);
-    wrapper->translation = worldPos;
-    wrapper->rotation = glm::angleAxis(yawRad, glm::vec3{0.0f, 1.0f, 0.0f});
-    wrapper->scale = glm::vec3{scale};
-    wrapper->isDynamic = markDynamic;
-    wrapper->canOcclude = false;
-    wrapper->castsShadow = true;
-    wrapper->maxRenderDistance = maxRenderDistance;
-    wrapper->nodeIndex = static_cast<int>(targetScene.allNodes.size());
-    targetScene.allNodes.push_back(wrapper);
-
-    for (const auto& srcRoot : data.sourceScene->rootNodes) {
-        auto child{CloneSubtree(data, srcRoot, targetScene, markDynamic)};
-        child->canOcclude = false;
-        child->maxRenderDistance = maxRenderDistance;
-        wrapper->children.push_back(std::move(child));
-    }
-    wrapper->UpdateLocalTransform();
-    wrapper->UpdateTransforms(glm::mat4{1.0f});
-    targetScene.rootNodes.push_back(wrapper);
-    return wrapper;
+    return res->rootNode;
 }
 
 bgl::core::Result<void> RacerPrefabManager::SpawnInstancedProps(std::string_view prefabId,
@@ -692,65 +507,27 @@ bgl::core::Result<void> RacerPrefabManager::SpawnInstancedProps(std::string_view
     if (instances.empty()) {
         return {};
     }
-    if (auto r{RegisterInScene(prefabId, targetScene)}; !r) {
-        return r;
-    }
-    const PrefabData& data{prefabs_.at(std::string{prefabId})};
-
-    constexpr float kClusterSize{150.0f};
-    std::map<std::pair<int, int>, std::vector<PropInstance>> clusters{};
+    std::vector<bgl::scene::ClusterInstance> clusterInsts{};
+    clusterInsts.reserve(instances.size());
     for (const auto& inst : instances) {
-        const int cx{static_cast<int>(std::floor(inst.position.x / kClusterSize))};
-        const int cz{static_cast<int>(std::floor(inst.position.z / kClusterSize))};
-        clusters[{cx, cz}].push_back(inst);
+        clusterInsts.push_back(bgl::scene::ClusterInstance{
+            .position = inst.position,
+            .yawRad = inst.yawRad,
+            .scale = inst.scale,
+            .customData = glm::vec4{inst.tint, inst.windPhase},
+        });
     }
-
-    auto attachInstances = [](const auto& self, const std::shared_ptr<bgl::scene::SceneNode>& node,
-                              const std::vector<glm::mat4>& xforms, const std::vector<glm::vec4>& customData,
-                              float maxDist, bool shadow) -> void {
-        node->canOcclude = false;
-        node->castsShadow = shadow;
-        node->maxRenderDistance = maxDist;
-        if (node->mesh) {
-            node->instanceTransforms = xforms;
-            node->instanceCustomData = customData;
-        }
-        for (const auto& ch : node->children) {
-            self(self, ch, xforms, customData, maxDist, shadow);
-        }
-    };
-
-    for (const auto& [cell, bucket] : clusters) {
-        std::vector<glm::mat4> xforms{};
-        std::vector<glm::vec4> customData{};
-        xforms.reserve(bucket.size());
-        customData.reserve(bucket.size());
-        for (const auto& inst : bucket) {
-            glm::mat4 m{1.0f};
-            m = glm::translate(m, inst.position);
-            m = glm::rotate(m, inst.yawRad, glm::vec3{0.0f, 1.0f, 0.0f});
-            m = glm::scale(m, glm::vec3{inst.scale});
-            xforms.push_back(m);
-            customData.push_back(glm::vec4{inst.tint, inst.windPhase});
-        }
-
-        auto wrapper{std::make_shared<bgl::scene::SceneNode>()};
-        wrapper->name = std::format("Props_{}_{}_{}", prefabId, cell.first, cell.second);
-        wrapper->isDynamic = false;
-        wrapper->canOcclude = false;
-        wrapper->castsShadow = castsShadow;
-        wrapper->maxRenderDistance = maxRenderDistance;
-        wrapper->nodeIndex = static_cast<int>(targetScene.allNodes.size());
-        targetScene.allNodes.push_back(wrapper);
-
-        for (const auto& srcRoot : data.sourceScene->rootNodes) {
-            auto ch{CloneSubtree(data, srcRoot, targetScene, false)};
-            attachInstances(attachInstances, ch, xforms, customData, maxRenderDistance, castsShadow);
-            wrapper->children.push_back(std::move(ch));
-        }
-        wrapper->UpdateLocalTransform();
-        wrapper->UpdateTransforms(glm::mat4{1.0f});
-        targetScene.rootNodes.push_back(std::move(wrapper));
+    const std::string prefix{std::format("Props_{}", prefabId)};
+    auto res{library_.InstantiateClustered(prefabId, targetScene, clusterInsts,
+                                           bgl::scene::ClusterOptions{
+                                               .cellSizeM = 150.0f,
+                                               .maxRenderDistance = maxRenderDistance,
+                                               .castsShadow = castsShadow,
+                                               .generateTintAndWindPhase = false,
+                                               .namePrefix = prefix,
+                                           })};
+    if (!res) {
+        return std::unexpected(res.error());
     }
     return {};
 }
@@ -840,18 +617,20 @@ void RacerPrefabManager::PopulateTrackScenery(const sim::TrackDef& trackDef, con
             if (isOceanAnim) {
                 outAnims->oceanProps.push_back({node, nullptr, nullptr, nullptr, {}, pos, yawRad, nextFloat01() * 6.283f});
             } else if (isBird) {
-                outAnims->flyingBirds.push_back({node, FindNode(node, "Wing_L"), FindNode(node, "Wing_R"), nullptr, {},
-                                                 pos, yawRad, nextFloat01() * 6.283f});
+                outAnims->flyingBirds.push_back({node, bgl::scene::SceneNode::FindByName(node, "Wing_L"),
+                                                 bgl::scene::SceneNode::FindByName(node, "Wing_R"), nullptr, {}, pos,
+                                                 yawRad, nextFloat01() * 6.283f});
             } else if (isTumble) {
                 outAnims->tumbleweeds.push_back(
                     {node, nullptr, nullptr, nullptr, {}, pos, yawRad, nextFloat01() * 6.283f});
             } else if (isFerris) {
                 outAnims->rotatingProps.push_back(
-                    {node, nullptr, nullptr, FindNode(node, "Wheel_Rotor"), {}, pos, yawRad, 0.0f});
+                    {node, nullptr, nullptr, bgl::scene::SceneNode::FindByName(node, "Wheel_Rotor"), {}, pos, yawRad,
+                     0.0f});
             } else if (isDrone) {
                 AnimatedPropHandle dh{node, nullptr, nullptr, nullptr, {}, pos, yawRad, nextFloat01() * 6.283f};
                 for (size_t ri{0}; ri < 4u; ++ri) {
-                    dh.droneRotors[ri] = FindNode(node, std::format("Rotor_{}", ri));
+                    dh.droneRotors[ri] = bgl::scene::SceneNode::FindByName(node, std::format("Rotor_{}", ri));
                 }
                 outAnims->drones.push_back(std::move(dh));
             } else if (lm.prefab == "start_arch.glb") {
@@ -865,7 +644,7 @@ void RacerPrefabManager::PopulateTrackScenery(const sim::TrackDef& trackDef, con
                 targetScene.materials.push_back(greenLampMat);
 
                 for (size_t li{0}; li < 4u; ++li) {
-                    auto redLamp{FindNode(node, std::format("StartLamp_{}", li))};
+                    auto redLamp{bgl::scene::SceneNode::FindByName(node, std::format("StartLamp_{}", li))};
                     outAnims->startLamps[li] = redLamp;
                     if (redLamp && redLamp->mesh) {
                         auto greenMesh{std::make_shared<bgl::scene::Mesh>()};

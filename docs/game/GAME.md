@@ -73,3 +73,8 @@ blender -b --python-exit-code 1 --python game/tools/assets/gen_villager.py
   - *Gameplay & Controls:* Parchment-and-oak icon HUD (`ui_icons_atlas.png`) with live FPS counter, 5 foods (`Bread`, `Apples`, `Vegetables`, `Cheese`, `Fish`) + village feast (`TriggerFeast`), close zoom (`4.2 m`), shoulder camera (`[F]` / `L3`), and PS5 DualSense with haptics.
 
 Open graphics/engine bugs and upcoming improvements are tracked in [`flaws.md`](../../flaws.md).
+
+## Shared Engine Runtime & Shader Layout
+
+- Game-specific WGSL shaders live under `games/<game>/src/render/shaders/` (e.g. `games/medieval/src/render/shaders/{terrain,water}.wgsl` and `games/3d-racer/src/render/shaders/*.wgsl`) and are compiled/validated via `node engine/scripts/compile_shaders_spirv.mjs` (`task compile-shaders`).
+- Both `medieval_game` and `3d_racer` mount their project VFS root via `Vfs::MountProjectDefaults`, register their shader directory via `ShaderManager::AddShaderDirectory`, parse standard flags via `ParseCommonCliArgs`, pump SDL events/gamepad via `EngineCore::PumpPlatformEvents` + `bgl::Input`, export PNG screenshots via `EngineCore::SaveScreenshot` (no direct `libpng` linkage or `<png.h>`), and reuse `PrefabLibrary`, `SubtreeAnimator`, `GraphicsPipelineBuilder`, `GpuTextureUtils`, `SelectionRingPass`, `RibbonTrailPass`, `UiThemePreset`, and `UiLoadingOverlay`.

@@ -3,6 +3,7 @@
  * @brief Keyboard + Gamepad input shaping, steering ramps, and substep edge latching.
  */
 #include "app/InputRouter.hpp"
+#include "core/InputActionMap.hpp"
 #include "core/Log.hpp"
 #include <algorithm>
 #include <cmath>
@@ -15,45 +16,7 @@ namespace racer::app {
 namespace {
 
 [[nodiscard]] bgl::Key ParseKeyName(std::string_view name) noexcept {
-    if (name == "A")
-        return bgl::Key::A;
-    if (name == "D")
-        return bgl::Key::D;
-    if (name == "W")
-        return bgl::Key::W;
-    if (name == "S")
-        return bgl::Key::S;
-    if (name == "C")
-        return bgl::Key::C;
-    if (name == "R")
-        return bgl::Key::R;
-    if (name == "Left")
-        return bgl::Key::Left;
-    if (name == "Right")
-        return bgl::Key::Right;
-    if (name == "Up")
-        return bgl::Key::Up;
-    if (name == "Down")
-        return bgl::Key::Down;
-    if (name == "Space")
-        return bgl::Key::Space;
-    if (name == "LeftShift")
-        return bgl::Key::LeftShift;
-    if (name == "RightShift")
-        return bgl::Key::RightShift;
-    if (name == "Backspace")
-        return bgl::Key::Backspace;
-    if (name == "Tab")
-        return bgl::Key::Tab;
-    if (name == "P")
-        return bgl::Key::P;
-    if (name == "E")
-        return bgl::Key::E;
-    if (name == "Q")
-        return bgl::Key::Q;
-    if (name == "Escape")
-        return bgl::Key::Escape;
-    return bgl::Key::Unknown;
+    return bgl::core::KeyFromName(name);
 }
 
 void ParseKeyList(const nlohmann::json& obj, const char* field, std::vector<bgl::Key>& out) {

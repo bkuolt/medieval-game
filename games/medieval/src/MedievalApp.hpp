@@ -5,12 +5,11 @@
 #ifndef MEDIEVAL_GAME_MEDIEVALAPP_HPP
 #define MEDIEVAL_GAME_MEDIEVALAPP_HPP
 
-#include "core/Gamepad.hpp"
 #include "engine/EngineCore.hpp"
+#include "gpu/SelectionRingPass.hpp"
 #include "render/AudioAdapter.hpp"
 #include "render/FloraSystem.hpp"
 #include "render/GameHud.hpp"
-#include "render/Overlay3D.hpp"
 #include "render/PrefabRegistry.hpp"
 #include "render/TerrainPass.hpp"
 #include "render/VillagerAnim.hpp"
@@ -87,7 +86,6 @@ private:
     void HandleToolInteraction(const sim::RtsInputState& in);
     void SaveWorldToDisk();
     void LoadWorldFromDisk();
-    void SaveScreenshotPng(std::string_view outPath);
 
     void SpawnBuildingVisual(const sim::BuildingEntity& b);
     void SpawnDecoVisual(const sim::DecoPropEntity& p);
@@ -97,7 +95,7 @@ private:
     std::unique_ptr<render::PrefabRegistry> prefabs_{};
     render::TerrainPass terrainPass_{};
     render::WaterPass waterPass_{};
-    render::Overlay3D overlay3D_{};
+    bgl::gpu::SelectionRingPass overlay3D_{};
     render::VillagerAnim actorAnims_{};
     render::FloraSystem flora_{};
     render::AudioAdapter audioAdapter_{};
@@ -137,8 +135,6 @@ private:
     float rainWetness_{0.0f};
     float fpsSmooth_{60.0f};
     uint64_t frameCount_{0};
-    bgl::core::Gamepad gamepad_{};
-    bgl::core::GamepadState prevPadState_{};
 };
 
 } // namespace medieval

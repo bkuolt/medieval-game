@@ -166,3 +166,11 @@ Detailed, line-verified bugs and the prioritized execution roadmap live in [`fla
 - **`bgl_rhi`:** `RenderBundle` support, `QueryRing<N=3>` async timestamps/occlusion queries, subgroup negotiation, Vulkan frame overlap (`DeletionQueue`, staging ring, `VkPipelineCache`, precise barriers).
 - **`bgl_gpu`:** 4-cascade texel-snapped CSM, TAA + motion vectors, 256-bin luminance histogram auto-exposure, roughness-aware Hi-Z SSR & ambient-only GTAO, GPU-driven `DrawIndexedIndirect` + compute skinning, live diagnostic render modes (`asset_inspector`), 4K/8K offscreen capture.
 - **`bgl_scene` / `bgl_ui` / `bgl_engine` / `bgl_audio`:** Pure CPU `GpuScene` decoupling, async KTX2 streaming, dirty-subtree UI batching, curve/gradient editors, DPI font-atlas rebuilds, `IWindowSurface` abstraction, `GpuServices` DI, and ray-occluded spatial audio.
+
+## Reusable Cross-Game Components (Cleanup Refactor)
+
+- **`bgl_core`:** `Vfs::FindProjectRoot()` / `Vfs::MountProjectDefaults()`, `FileWatcher`, `FrameStats`, `InputTypes.hpp` (`Key`, `MouseButton`, `GamepadButton`), `InputActionMap` + `KeyFromName` / `NameFromKey`.
+- **`bgl_scene`:** `TextureDecoder::EncodePNG` / `SavePNG`, `SceneNode::WorldPosition` / `FindByName` / `AttachChild`, `Scene::DetachNode`, `PrefabLibrary` (multi-scene registration, 10-slot material remapping, skin cloning, spatial clustering), and `SubtreeAnimator` (crossfades, animation LOD, socket prop attachment).
+- **`bgl_gpu`:** `ShaderManager::AddShaderDirectory()` (VFS + multi-dir + fresh external `.spv` loading, `std::to_array` embedded tables), `GraphicsPipelineBuilder` / `UniformBindGroup<T>`, `GpuTextureUtils` (exact sRGB-linear mip downsampling), `SelectionRingPass`, and `RibbonTrailPass`. Legacy `bgl::gpu::*Handle` aliases in `Handle.hpp` are `[[deprecated]]` in favor of `bgl::rhi::Unique*` / `bgl::gpu::Owned*`.
+- **`bgl_ui`:** `UiThemePreset` (`DarkStudio`, `ParchmentOak`, `NeonArcade`), `UiContext::ProjectWorldToScreen()`, `UiContext::ComputeGridIconUv()`, and `UiLoadingOverlay`.
+- **`bgl_engine`:** `ParseCommonCliArgs()`, `EngineCore::PumpPlatformEvents()`, `EngineCore::Run()`, `EngineCore::SaveScreenshot()`, `EngineCore::LoadSpriteTexture()`, HiDPI resize handling (`SDL_GetWindowSizeInPixels`), and full `bgl::Input` gamepad + sub-frame edge latch facade.

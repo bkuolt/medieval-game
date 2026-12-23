@@ -52,6 +52,10 @@ protected:
     void OnPrepareOverlay() override;
     /** @brief Records retained UI draw commands into `swapchainPass`. */
     void OnRenderOverlay(rhi::RenderPassEncoder& swapchainPass) override;
+    /** @brief Forwards HiDPI drawable resize notifications to user callbacks. */
+    void OnResize(uint32_t width, uint32_t height) override;
+    /** @brief Dispatches dropped URIs to user callbacks and optional auto-load. */
+    void OnFileDropUri(std::string_view sanitizedUri) override;
 };
 
 } // namespace bgl

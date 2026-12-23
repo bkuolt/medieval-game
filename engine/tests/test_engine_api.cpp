@@ -1,6 +1,8 @@
 #include "bgl/bgl.hpp"
+#include "engine/EngineCore.hpp"
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <type_traits>
@@ -205,4 +207,98 @@ TEST(EnginePublicApi, GuiWantsMouseStartsFalseOnEngineUpdate) {
     engine.Update(0.016f);
     EXPECT_FALSE(bgl::gui::WantsMouse());
     engine.Quit();
+}
+
+TEST(EngineCoreTest, HeadlessRunAndScreenshotPng) {
+    const auto outPath{std::filesystem::temp_directory_path() / "bgl_enginecore_run_test.png"};
+    std::error_code ec{};
+    std::filesystem::remove(outPath, ec);
+
+    bgl::engine::EngineCore core;
+    bgl::engine::EngineCoreConfig cfg{};
+    cfg.headless = true;
+    cfg.width = 160;
+    cfg.height = 120;
+    auto initRes{core.Initialize(cfg)};
+    if (!initRes) {
+        GTEST_SKIP() << "Skipping headless GPU EngineCore screenshot test: " << initRes.error();
+    }
+
+    bgl::engine::EngineRunConfig runCfg{};
+    runCfg.maxFrames = 2;
+    runCfg.screenshotPath = outPath.string();
+    EXPECT_EQ(core.Run(runCfg), 0);
+
+    ASSERT_TRUE(std::filesystem::is_regular_file(outPath, ec));
+    std::ifstream ifs{outPath, std::ios::binary};
+    std::array<uint8_t, 8> sig{};
+    ifs.read(reinterpret_cast<char*>(sig.data()), static_cast<std::streamsize>(sig.size()));
+    const std::array<uint8_t, 8> kPngSig{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    EXPECT_EQ(sig, kPngSig);
+
+    core.Shutdown();
+    std::filesystem::remove(outPath, ec);
+}
+
+#include "engine/CliArgs.hpp"
+#include "engine/EngineCore.hpp"
+#include <filesystem>
+
+TEST(CommonCliArgsTest, ParsesEngineFlagsAndPreservesGameArgs) {
+    const char* arg0{"app"};
+    const char* arg1{"--width=1600"};
+    const char* arg2{"-H"};
+    const char* arg3{"900"};
+    const char* arg4{"--backend"};
+    const char* arg5{"webgpu"};
+    const char* arg6{"--track"};
+    const char* arg7{"coral_coast"};
+    const char* arg8{"--screenshot=/tmp/cli_test.png"};
+    const char* arg9{"--validation"};
+    std::array<char*, 10> argv{
+        const_cast<char*>(arg0), const_cast<char*>(arg1), const_cast<char*>(arg2), const_cast<char*>(arg3),
+        const_cast<char*>(arg4), const_cast<char*>(arg5), const_cast<char*>(arg6), const_cast<char*>(arg7),
+        const_cast<char*>(arg8), const_cast<char*>(arg9),
+    };
+    const auto opts{bgl::engine::ParseCommonCliArgs(static_cast<int>(argv.size()), argv.data(), 12u)};
+    EXPECT_EQ(opts.width, 1600u);
+    EXPECT_EQ(opts.height, 900u);
+    EXPECT_EQ(opts.backend, bgl::core::BackendType::WebGpu);
+    EXPECT_TRUE(opts.headless);
+    EXPECT_TRUE(opts.enableValidation);
+    EXPECT_EQ(opts.screenshotPath, "/tmp/cli_test.png");
+    EXPECT_EQ(opts.maxFrames, 12u);
+    ASSERT_EQ(opts.remainingArgs.size(), 2u);
+    EXPECT_EQ(opts.remainingArgs[0], "--track");
+    EXPECT_EQ(opts.remainingArgs[1], "coral_coast");
+}
+
+TEST(EngineCoreTest, HeadlessRunAndScreenshotPng) {
+    const auto outPng{std::filesystem::temp_directory_path() / "bgl_engine_core_headless_test.png"};
+    std::error_code ec{};
+    std::filesystem::remove(outPng, ec);
+
+    bgl::engine::EngineCore core{};
+    bgl::engine::EngineCoreConfig cfg{};
+    cfg.width = 160;
+    cfg.height = 120;
+    cfg.headless = true;
+    auto initRes{core.Initialize(cfg)};
+    if (!initRes) {
+        GTEST_SKIP() << "Skipping headless GPU test: " << initRes.error();
+    }
+
+    bgl::engine::EngineRunConfig runCfg{};
+    runCfg.maxFrames = 2u;
+    runCfg.screenshotPath = outPng.string();
+    EXPECT_EQ(core.Run(runCfg), 0);
+    core.Shutdown();
+
+    ASSERT_TRUE(std::filesystem::exists(outPng, ec));
+    std::ifstream ifs{outPng, std::ios::binary};
+    std::array<uint8_t, 8> sig{};
+    ifs.read(reinterpret_cast<char*>(sig.data()), static_cast<std::streamsize>(sig.size()));
+    const std::array<uint8_t, 8> kPngSig{0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au};
+    EXPECT_EQ(sig, kPngSig);
+    std::filesystem::remove(outPng, ec);
 }

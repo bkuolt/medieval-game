@@ -5,8 +5,6 @@
  */
 #include "render/FloraSystem.hpp"
 #include "core/Log.hpp"
-#include "core/NetworkFetcher.hpp"
-#include "scene/TextureDecoder.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -17,18 +15,10 @@ namespace medieval::render {
 
 namespace {
 
-std::shared_ptr<const bgl::core::SpriteTexture> LoadSpritePng(const char* relPath) {
-    const std::string path{ResolveAssetPath(relPath)};
-    auto bytes{bgl::core::NetworkFetcher::FetchSync(path)};
-    if (!bytes) {
-        return {};
-    }
-    auto img{bgl::scene::TextureDecoder::DecodePNG(*bytes)};
-    if (!img) {
-        return {};
-    }
-    auto tex{bgl::core::SpriteTexture::FromRGBA8(img->rgbaData, img->width, img->height, false, true)};
-    return (tex && tex->IsValid()) ? tex : std::shared_ptr<const bgl::core::SpriteTexture>{};
+std::shared_ptr<const bgl::core::SpriteTexture> LoadSpriteViaEngine(bgl::engine::EngineCore& engine,
+                                                                    const char* vfsUri) {
+    auto tex{engine.LoadSpriteTexture(vfsUri, false)};
+    return (tex && *tex && (*tex)->IsValid()) ? *tex : std::shared_ptr<const bgl::core::SpriteTexture>{};
 }
 
 void CollectMeshNodes(const std::shared_ptr<bgl::scene::SceneNode>& node,
@@ -382,8 +372,7 @@ void FloraSystem::ClearRadius(const glm::vec2& centerXZ, float radiusMeters, Pre
         }
         if (changed) {
             if (grp.transforms.empty() && grp.rootNode) {
-                auto& roots{scene.rootNodes};
-                roots.erase(std::remove(roots.begin(), roots.end(), grp.rootNode), roots.end());
+                scene.DetachNode(grp.rootNode);
                 it = groups_.erase(it);
                 continue;
             }
@@ -402,10 +391,10 @@ void FloraSystem::ClearRadius(const glm::vec2& centerXZ, float radiusMeters, Pre
     }
 }
 
-void FloraSystem::InitializeParticles(bgl::gpu::SpriteRenderer& /*sprites*/) {
-    smokeTex_ = LoadSpritePng("games/medieval/assets/textures/particle_smoke.png");
-    dustTex_ = LoadSpritePng("games/medieval/assets/textures/particle_dust.png");
-    rainTex_ = LoadSpritePng("games/medieval/assets/textures/particle_rain_drop.png");
+void FloraSystem::InitializeParticles(bgl::engine::EngineCore& engine) {
+    smokeTex_ = LoadSpriteViaEngine(engine, "medieval://assets/textures/particle_smoke.png");
+    dustTex_ = LoadSpriteViaEngine(engine, "medieval://assets/textures/particle_dust.png");
+    rainTex_ = LoadSpriteViaEngine(engine, "medieval://assets/textures/particle_rain_drop.png");
     glowTex_ = bgl::core::SpriteTexture::CreateRadialGlow(32, glm::vec4{1.0f, 1.0f, 1.0f, 1.0f}, false);
     particles_.reserve(384);
 }

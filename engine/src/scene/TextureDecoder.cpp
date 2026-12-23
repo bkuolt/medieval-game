@@ -4,6 +4,7 @@
  */
 #include "scene/TextureDecoder.hpp"
 #include "core/Log.hpp"
+#include "core/Vfs.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -11,6 +12,9 @@
 #include <charconv>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <limits>
 #include <memory>
 #include <string>
 
@@ -32,6 +36,34 @@ static void PngReadCallback(png_structp png_ptr, png_bytep outBytes, png_size_t 
     }
     std::memcpy(outBytes, reader->data + reader->offset, byteCountToRead);
     reader->offset += byteCountToRead;
+}
+
+static void PngWriteCallback(png_structp png_ptr, png_bytep data, png_size_t length) {
+    auto* out = static_cast<std::vector<uint8_t>*>(png_get_io_ptr(png_ptr));
+    if (data && length > 0) {
+        out->insert(out->end(), data, data + length);
+    }
+}
+
+static void PngFlushCallback(png_structp) noexcept {}
+
+static bool WritePngStreamIsolateSetjmp(png_structp png_ptr, png_infop info_ptr, std::span<const uint8_t> rgba,
+                                        uint32_t width, uint32_t height, std::vector<uint8_t>& outBytes,
+                                        std::vector<png_bytep>& rows) {
+    if (setjmp(png_jmpbuf(png_ptr))) {
+        return false;
+    }
+    png_set_write_fn(png_ptr, &outBytes, PngWriteCallback, PngFlushCallback);
+    png_set_IHDR(png_ptr, info_ptr, width, height, 8, PNG_COLOR_TYPE_RGBA, PNG_INTERLACE_NONE,
+                 PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
+    png_write_info(png_ptr, info_ptr);
+    const size_t stride{static_cast<size_t>(width) * 4u};
+    for (uint32_t y{0}; y < height; ++y) {
+        rows[y] = const_cast<png_bytep>(rgba.data() + static_cast<size_t>(y) * stride);
+    }
+    png_write_image(png_ptr, rows.data());
+    png_write_end(png_ptr, nullptr);
+    return true;
 }
 #endif
 
@@ -610,6 +642,72 @@ core::Result<DecodedImage> TextureDecoder::DecodeAuto(std::span<const uint8_t> d
 
     // 3. No matching magic header or extension hint found
     return std::unexpected("Unrecognized image format (expected PNG, JPEG, WebP, or KTX2)");
+}
+
+core::Result<std::vector<uint8_t>> TextureDecoder::EncodePNG(std::span<const uint8_t> rgba, uint32_t width,
+                                                             uint32_t height) {
+#if defined(BGL_PLATFORM_NATIVE) && defined(BGL_ENABLE_PNG)
+    if (width == 0 || height == 0 || width > kMaxTextureDimension || height > kMaxTextureDimension) {
+        return std::unexpected("Invalid PNG dimensions for encoding");
+    }
+    const size_t rowStride{static_cast<size_t>(width) * 4u};
+    if (height > (std::numeric_limits<size_t>::max() / rowStride) || rgba.size() < rowStride * height) {
+        return std::unexpected("RGBA buffer too small for requested PNG dimensions");
+    }
+    png_structp png_ptr{png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr)};
+    if (!png_ptr) {
+        return std::unexpected("Failed to create libpng write struct");
+    }
+    png_infop info_ptr{png_create_info_struct(png_ptr)};
+    if (!info_ptr) {
+        png_destroy_write_struct(&png_ptr, nullptr);
+        return std::unexpected("Failed to create libpng info struct");
+    }
+
+    std::vector<uint8_t> outBytes{};
+    outBytes.reserve(std::min<size_t>(rgba.size() / 2u + 1024u, 64ULL * 1024ULL * 1024ULL));
+    std::vector<png_bytep> rows(height);
+    const bool ok{WritePngStreamIsolateSetjmp(png_ptr, info_ptr, rgba, width, height, outBytes, rows)};
+    png_destroy_write_struct(&png_ptr, &info_ptr);
+    if (!ok) {
+        return std::unexpected("libpng failed while encoding PNG stream");
+    }
+    return outBytes;
+#else
+    (void)rgba;
+    (void)width;
+    (void)height;
+    return std::unexpected("PNG encoding not supported in this build");
+#endif
+}
+
+core::Result<void> TextureDecoder::SavePNG(std::string_view filePath, std::span<const uint8_t> rgba, uint32_t width,
+                                           uint32_t height) {
+    if (filePath.empty()) {
+        return std::unexpected("PNG output path cannot be empty");
+    }
+    auto encoded{EncodePNG(rgba, width, height)};
+    if (!encoded) {
+        return std::unexpected(encoded.error());
+    }
+    std::filesystem::path outPath{filePath};
+    if (const auto vfsResolved{core::Vfs::Instance().Resolve(filePath)}; vfsResolved.has_value()) {
+        outPath = *vfsResolved;
+    }
+    if (outPath.has_parent_path()) {
+        std::error_code ec{};
+        std::filesystem::create_directories(outPath.parent_path(), ec);
+    }
+    std::ofstream ofs{outPath, std::ios::binary | std::ios::trunc};
+    if (!ofs.is_open()) {
+        return std::unexpected("Failed to open PNG output file: " + outPath.string());
+    }
+    ofs.write(reinterpret_cast<const char*>(encoded->data()), static_cast<std::streamsize>(encoded->size()));
+    ofs.flush();
+    if (!ofs.good()) {
+        return std::unexpected("Failed to write PNG output file: " + outPath.string());
+    }
+    return {};
 }
 
 std::vector<std::string_view> TextureDecoder::GetSupportedFormats() {

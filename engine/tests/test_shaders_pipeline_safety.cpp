@@ -6,10 +6,13 @@
 #include "core/Types.hpp"
 #include "gpu/DrawHelpers.hpp"
 #include "gpu/GpuCuller.hpp"
+#include "gpu/GpuTextureUtils.hpp"
 #include "gpu/Handle.hpp"
 #include "gpu/Pipeline.hpp"
 #include "gpu/PipelineHelpers.hpp"
 #include "gpu/PostProcessPass.hpp"
+#include "gpu/RibbonTrailPass.hpp"
+#include "gpu/SelectionRingPass.hpp"
 #include "gpu/ShaderManager.hpp"
 #include "gpu/Shaders.hpp"
 #include "gpu/ShadowPass.hpp"
@@ -724,4 +727,140 @@ TEST(RenderQueueSortingSafetyTest, StrictWeakOrderingHoldsAcrossNaNAndMixedBucke
 
     std::sort(items.begin(), items.end(), cmp);
     EXPECT_TRUE(std::is_sorted(items.begin(), items.end(), cmp));
+}
+
+TEST(ShaderManagerTest, ExtraDirectoryAndExternalSpirv) {
+    const auto tmpDir{std::filesystem::temp_directory_path() / "bgl_shader_mgr_extra_test"};
+    std::error_code ec{};
+    std::filesystem::remove_all(tmpDir, ec);
+    std::filesystem::create_directories(tmpDir, ec);
+    const auto shaderFile{tmpDir / "custom_phase5_test.wgsl"};
+    {
+        std::ofstream ofs{shaderFile};
+        ofs << "@vertex fn vs_main() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0); }\n";
+    }
+
+    auto& mgr{gpu::ShaderManager::Instance()};
+    mgr.AddShaderDirectory(tmpDir);
+    auto loaded{mgr.LoadShader("custom_phase5_test.wgsl")};
+    ASSERT_TRUE(loaded.has_value()) << loaded.error();
+    EXPECT_NE(loaded->find("vs_main"), std::string::npos);
+    EXPECT_TRUE(gpu::ShaderManager::GetEmbeddedPreprocessed("custom_phase5_test.wgsl").empty());
+
+    // Update mtime and verify PollModifiedShaders detects the external file
+    const auto oldTime{std::filesystem::last_write_time(shaderFile, ec)};
+    std::filesystem::last_write_time(shaderFile, oldTime + std::chrono::seconds(2), ec);
+    const auto modified{mgr.PollModifiedShaders()};
+    EXPECT_NE(std::ranges::find(modified, std::string{"custom_phase5_test.wgsl"}), modified.end());
+
+    mgr.ClearExtraShaderDirectories();
+    std::filesystem::remove_all(tmpDir, ec);
+}
+
+TEST(GpuTextureUtilsTest, SrgbMipDoesNotDarkenLinearHalf) {
+    // 2x2 checkerboard: two white (255) pixels and two black (0) pixels -> linear average is 0.5 -> sRGB ~188
+    const std::array<uint8_t, 16> src{
+        255, 255, 255, 255, 0,   0,   0,   255,
+        0,   0,   0,   255, 255, 255, 255, 255,
+    };
+    const auto mipSrgb{gpu::DownsampleMipRGBA8(src, 2, 2, 1, 1, true)};
+    ASSERT_EQ(mipSrgb.size(), 4u);
+    EXPECT_GE(mipSrgb[0], 184u);
+    EXPECT_LE(mipSrgb[0], 192u);
+    EXPECT_EQ(mipSrgb[0], mipSrgb[1]);
+    EXPECT_EQ(mipSrgb[0], mipSrgb[2]);
+    EXPECT_EQ(mipSrgb[3], 255u);
+
+    const auto mipLin{gpu::DownsampleMipRGBA8(src, 2, 2, 1, 1, false)};
+    ASSERT_EQ(mipLin.size(), 4u);
+    EXPECT_GE(mipLin[0], 126u);
+    EXPECT_LE(mipLin[0], 129u);
+}
+
+TEST(SelectionRingAndRibbonTrailTest, HeadlessInitAndEmit) {
+    auto devRes{rhi::Device::Create({.preferredBackend = core::BackendType::Auto, .width = 160, .height = 120})};
+    if (!devRes) {
+        GTEST_SKIP() << "Skipping headless GPU SelectionRing/RibbonTrail test: " << devRes.error();
+    }
+    auto& dev{*devRes};
+
+    gpu::SelectionRingPass ring{};
+    ASSERT_TRUE(ring.Initialize(&dev, 1u).has_value());
+
+    gpu::RibbonTrailPass trails{};
+    ASSERT_TRUE(trails.Initialize(&dev, 1u, {.maxQuads = 64u, .maxTrails = 4u, .widthM = 0.25f}).has_value());
+    trails.EmitSegment(0u, {0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, 0.8f, true);
+    trails.EmitSegment(0u, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}, 0.8f, true);
+    EXPECT_EQ(trails.ActiveQuadCount(), 1u);
+
+    trails.Shutdown();
+    ring.Shutdown();
+}
+
+TEST(ShaderManagerTest, ExtraDirectoryAndExternalSpirv) {
+    const auto tmpDir{std::filesystem::temp_directory_path() / "bgl_shader_mgr_extra_test"};
+    std::error_code ec{};
+    std::filesystem::remove_all(tmpDir, ec);
+    std::filesystem::create_directories(tmpDir, ec);
+    const auto shaderFile{tmpDir / "custom_phase5_test.wgsl"};
+    {
+        std::ofstream ofs{shaderFile};
+        ofs << "@vertex fn vs_main() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0); }\n";
+    }
+
+    auto& mgr{gpu::ShaderManager::Instance()};
+    mgr.AddShaderDirectory(tmpDir);
+    auto loaded{mgr.LoadShader("custom_phase5_test.wgsl")};
+    ASSERT_TRUE(loaded.has_value()) << loaded.error();
+    EXPECT_NE(loaded->find("vs_main"), std::string::npos);
+    EXPECT_TRUE(gpu::ShaderManager::GetEmbeddedPreprocessed("custom_phase5_test.wgsl").empty());
+
+    // Update mtime and verify PollModifiedShaders detects the external file
+    const auto oldTime{std::filesystem::last_write_time(shaderFile, ec)};
+    std::filesystem::last_write_time(shaderFile, oldTime + std::chrono::seconds(2), ec);
+    const auto modified{mgr.PollModifiedShaders()};
+    EXPECT_NE(std::ranges::find(modified, std::string{"custom_phase5_test.wgsl"}), modified.end());
+
+    mgr.ClearExtraShaderDirectories();
+    std::filesystem::remove_all(tmpDir, ec);
+}
+
+TEST(GpuTextureUtilsTest, SrgbMipDoesNotDarkenLinearHalf) {
+    // 2x2 checkerboard: two white (255) pixels and two black (0) pixels -> linear average is 0.5 -> sRGB ~188
+    const std::array<uint8_t, 16> src{
+        255, 255, 255, 255, 0,   0,   0,   255,
+        0,   0,   0,   255, 255, 255, 255, 255,
+    };
+    const auto mipSrgb{gpu::DownsampleRgba8MipLevel(src, 2, 2, 1, 1, true)};
+    ASSERT_EQ(mipSrgb.size(), 4u);
+    EXPECT_GE(mipSrgb[0], 184u);
+    EXPECT_LE(mipSrgb[0], 192u);
+    EXPECT_EQ(mipSrgb[0], mipSrgb[1]);
+    EXPECT_EQ(mipSrgb[0], mipSrgb[2]);
+    EXPECT_EQ(mipSrgb[3], 255u);
+
+    const auto mipLin{gpu::DownsampleRgba8MipLevel(src, 2, 2, 1, 1, false)};
+    ASSERT_EQ(mipLin.size(), 4u);
+    EXPECT_GE(mipLin[0], 126u);
+    EXPECT_LE(mipLin[0], 129u);
+}
+
+TEST(SelectionRingAndRibbonTrailTest, HeadlessInitAndEmit) {
+    auto devRes{rhi::Device::Create({.preferredBackend = core::BackendType::Auto, .width = 160, .height = 120})};
+    if (!devRes) {
+        GTEST_SKIP() << "Skipping headless GPU SelectionRing/RibbonTrail test: " << devRes.error();
+    }
+    auto& dev{*devRes};
+
+    gpu::SelectionRingPass ring{};
+    ASSERT_TRUE(ring.Initialize(&dev, 1u).has_value());
+
+    gpu::RibbonTrailPass trails{};
+    ASSERT_TRUE(trails.Initialize(&dev, 1u, {.maxQuads = 64u, .maxTrails = 4u, .widthM = 0.25f}).has_value());
+    trails.EmitSegment(0u, {0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, 0.8f, true);
+    trails.EmitSegment(0u, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}, 0.8f, true);
+    EXPECT_EQ(trails.ActiveQuadCount(), 1u);
+
+    trails.Shutdown();
+    ring.Shutdown();
 }

@@ -78,6 +78,18 @@ public:
     static core::Result<DecodedImage> DecodePNG(std::span<const uint8_t> data);
 
     /**
+     * @brief Encodes tightly packed RGBA8 pixels (`width * height * 4` bytes) into an in-memory PNG byte buffer.
+     */
+    [[nodiscard]] static core::Result<std::vector<uint8_t>> EncodePNG(std::span<const uint8_t> rgba, uint32_t width,
+                                                                      uint32_t height);
+
+    /**
+     * @brief Encodes and writes an RGBA8 image as a PNG file (creating missing parent directories).
+     */
+    [[nodiscard]] static core::Result<void> SavePNG(std::string_view filePath, std::span<const uint8_t> rgba,
+                                                    uint32_t width, uint32_t height);
+
+    /**
      * @brief Decodes an in-memory JPEG image byte buffer into uncompressed 32-bit RGBA pixels.
      * @param data Byte span containing the JPEG file data.
      * @return DecodedImage structure on success, or an error string.

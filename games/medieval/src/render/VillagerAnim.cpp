@@ -1,6 +1,7 @@
 /**
  * @file VillagerAnim.cpp
  * @brief Implementation of independent per-villager/animal skeletal animation and prop attachment.
+ * @brief Game-side animation policy delegating clip evaluation, crossfade, and LOD to bgl::scene::SubtreeAnimator.
  */
 #include "render/VillagerAnim.hpp"
 #include <algorithm>
@@ -10,6 +11,22 @@
 namespace medieval::render {
 
 namespace {
+
+constexpr bgl::scene::AnimationLodPolicy kVillagerLod{
+    .cullRadiusM = 2.2f,
+    .fullRateDistM = 14.0f,
+    .midRateDistM = 30.0f,
+    .farIntervalSec = 0.066f,
+    .maxAnimDistM = 0.0f,
+};
+
+constexpr bgl::scene::AnimationLodPolicy kAnimalLod{
+    .cullRadiusM = 1.4f,
+    .fullRateDistM = 13.0f,
+    .midRateDistM = 25.0f,
+    .farIntervalSec = 0.066f,
+    .maxAnimDistM = 0.0f,
+};
 
 std::string_view ClipForVillagerState(const sim::VillagerEntity& v) noexcept {
     switch (v.state) {
@@ -77,12 +94,19 @@ void VillagerAnim::RegisterVillager(uint32_t entityId, std::string_view prefabId
     actor.animEvalAccum = 1.0f;
     if (actor.prefab.rootNode) {
         actor.prefab.rootNode->isDynamic = true;
+    actor.rootNode = prefab.rootNode;
+    if (actor.rootNode) {
+        actor.rootNode->isDynamic = true;
     }
 
     actor.socketCarryNode = PrefabRegistry::FindNodeByName(actor.prefab.rootNode, "socket_carry");
     actor.socketPushNode = PrefabRegistry::FindNodeByName(actor.prefab.rootNode, "socket_push");
     actor.socketHandRNode = PrefabRegistry::FindNodeByName(actor.prefab.rootNode, "socket_hand_r");
     actor.socketHandLNode = PrefabRegistry::FindNodeByName(actor.prefab.rootNode, "socket_hand_l");
+    actor.socketCarryNode = PrefabRegistry::FindNodeByName(actor.rootNode, "socket_carry");
+    actor.socketPushNode = PrefabRegistry::FindNodeByName(actor.rootNode, "socket_push");
+    actor.socketHandRNode = PrefabRegistry::FindNodeByName(actor.rootNode, "socket_hand_r");
+    actor.socketHandLNode = PrefabRegistry::FindNodeByName(actor.rootNode, "socket_hand_l");
 
     auto reparentZero{[&scene](const std::shared_ptr<bgl::scene::SceneNode>& parent,
                                const std::shared_ptr<bgl::scene::SceneNode>& child, const glm::vec3& offset) {
@@ -93,11 +117,20 @@ void VillagerAnim::RegisterVillager(uint32_t entityId, std::string_view prefabId
         child->UpdateLocalTransform();
         parent->children.push_back(child);
     }};
+    auto attachHidden = [&](const std::shared_ptr<bgl::scene::SceneNode>& socket,
+                            const std::shared_ptr<bgl::scene::SceneNode>& prop, const glm::vec3& offset) {
+        bgl::scene::SubtreeAnimator::AttachPropToSocket(scene, socket, prop, offset);
+        if (prop) {
+            prop->scale = glm::vec3{0.0f};
+            prop->UpdateLocalTransform();
+        }
+    };
 
     if (actor.socketCarryNode) {
         for (const char* propId : {"crate_goods", "flour_sack", "log_bundle", "bread_basket"}) {
             if (auto propInst{registry.InstantiatePrefab(propId, scene, glm::vec3{0.0f}, 0.0f, 0.0f)}; propInst) {
                 reparentZero(actor.socketCarryNode, propInst->rootNode, glm::vec3{0.0f, -0.18f, 0.12f});
+                attachHidden(actor.socketCarryNode, propInst->rootNode, glm::vec3{0.0f, -0.18f, 0.12f});
                 actor.carryPropNodes.emplace(propId, propInst->rootNode);
             }
         }
@@ -107,6 +140,7 @@ void VillagerAnim::RegisterVillager(uint32_t entityId, std::string_view prefabId
     if (actor.socketPushNode) {
         if (auto wbInst{registry.InstantiatePrefab("wheelbarrow", scene, glm::vec3{0.0f}, 0.0f, 0.0f)}; wbInst) {
             reparentZero(actor.socketPushNode, wbInst->rootNode, glm::vec3{0.0f});
+            attachHidden(actor.socketPushNode, wbInst->rootNode, glm::vec3{0.0f});
             actor.wheelbarrowWheelNode = PrefabRegistry::FindNodeByName(wbInst->rootNode, "Wheel");
             actor.carryPropNodes.emplace("wheelbarrow", wbInst->rootNode);
         }
@@ -116,6 +150,7 @@ void VillagerAnim::RegisterVillager(uint32_t entityId, std::string_view prefabId
         for (const char* toolId : {"hammer_tool", "axe_tool", "scythe_tool"}) {
             if (auto tInst{registry.InstantiatePrefab(toolId, scene, glm::vec3{0.0f}, 0.0f, 0.0f)}; tInst) {
                 reparentZero(actor.socketHandRNode, tInst->rootNode, glm::vec3{0.0f});
+                attachHidden(actor.socketHandRNode, tInst->rootNode, glm::vec3{0.0f});
                 actor.handToolNodes.emplace(toolId, tInst->rootNode);
             }
         }
@@ -124,16 +159,21 @@ void VillagerAnim::RegisterVillager(uint32_t entityId, std::string_view prefabId
     if (actor.socketHandLNode) {
         if (auto uInst{registry.InstantiatePrefab("umbrella_prop", scene, glm::vec3{0.0f}, 0.0f, 0.0f)}; uInst) {
             reparentZero(actor.socketHandLNode, uInst->rootNode, glm::vec3{-0.05f, 0.45f, 0.05f});
+            attachHidden(actor.socketHandLNode, uInst->rootNode, glm::vec3{-0.05f, 0.45f, 0.05f});
             actor.umbrellaNode = uInst->rootNode;
         }
     }
 
     CacheRestPoses(actor, &registry, scene);
+    const PrefabEntry* entry{registry.FindPrefab(prefabId)};
+    animator_.RegisterActorWithId(entityId, entry ? entry->base : nullptr, prefab, scene,
+                                  static_cast<float>(entityId % 7u) * 0.27f);
     actors_.emplace(entityId, std::move(actor));
 }
 
 void VillagerAnim::RegisterAnimal(uint32_t entityId, std::string_view prefabId, InstantiatedPrefab prefab,
                                   const PrefabRegistry* registry) {
+                                  const PrefabRegistry* registry, const bgl::scene::Scene& scene) {
     AnimatedActorVisual actor{};
     actor.sourcePrefabId = std::string{prefabId};
     actor.prefab = std::move(prefab);
@@ -141,14 +181,21 @@ void VillagerAnim::RegisterAnimal(uint32_t entityId, std::string_view prefabId, 
     actor.animEvalAccum = 1.0f;
     if (actor.prefab.rootNode) {
         actor.prefab.rootNode->isDynamic = true;
+    actor.rootNode = prefab.rootNode;
+    if (actor.rootNode) {
+        actor.rootNode->isDynamic = true;
     }
     if (registry) {
         actor.cachedEntry = registry->FindPrefab(prefabId);
     }
+    const PrefabEntry* entry{registry ? registry->FindPrefab(prefabId) : nullptr};
+    animator_.RegisterActorWithId(entityId, entry ? entry->base : nullptr, prefab, scene,
+                                  static_cast<float>(entityId % 5u) * 0.35f);
     actors_.emplace(entityId, std::move(actor));
 }
 
 void VillagerAnim::UnregisterActor(uint32_t entityId) {
+    animator_.UnregisterActor(entityId);
     actors_.erase(entityId);
 }
 
@@ -264,9 +311,11 @@ void VillagerAnim::EvaluateClipOnClonedNodes(AnimatedActorVisual& actor, std::st
 
 void VillagerAnim::UpdateVillager(uint32_t entityId, const sim::VillagerEntity& simVillager, float dt,
                                   const PrefabRegistry& registry, bgl::scene::Scene& scene, bool isRaining,
+                                  const PrefabRegistry&, bgl::scene::Scene& scene, bool isRaining,
                                   const glm::vec3* camPos, const bgl::core::Frustum* frustum) {
     auto it{actors_.find(entityId)};
     if (it == actors_.end() || !it->second.prefab.rootNode) {
+    if (it == actors_.end() || !it->second.rootNode) {
         return;
     }
     AnimatedActorVisual& actor{it->second};
@@ -274,6 +323,9 @@ void VillagerAnim::UpdateVillager(uint32_t entityId, const sim::VillagerEntity& 
     actor.prevAnimTime += dt;
     actor.blendTime += dt;
     actor.animEvalAccum += dt;
+    actor.rootNode->translation = simVillager.position;
+    actor.rootNode->rotation = glm::angleAxis(simVillager.yawRad, glm::vec3{0.0f, 1.0f, 0.0f});
+    actor.rootNode->UpdateLocalTransform();
 
     auto& root{actor.prefab.rootNode};
     root->translation = simVillager.position;
@@ -302,6 +354,10 @@ void VillagerAnim::UpdateVillager(uint32_t entityId, const sim::VillagerEntity& 
     }
     if (actor.animEvalAccum < evalPeriod) {
         root->UpdateTransforms(glm::mat4{1.0f});
+    const std::string_view clip{ClipForVillagerState(simVillager)};
+    animator_.PlayClip(entityId, clip, 0.18f);
+    if (!animator_.UpdateActor(entityId, dt, scene, simVillager.position, kVillagerLod, camPos, frustum)) {
+        actor.rootNode->UpdateTransforms(glm::mat4{1.0f});
         return;
     }
     actor.animEvalAccum = 0.0f;
@@ -345,13 +401,16 @@ void VillagerAnim::UpdateVillager(uint32_t entityId, const sim::VillagerEntity& 
     }
 
     root->UpdateTransforms(glm::mat4{1.0f});
+    actor.rootNode->UpdateTransforms(glm::mat4{1.0f});
 }
 
 void VillagerAnim::UpdateAnimal(uint32_t entityId, const sim::AnimalEntity& simAnimal, float dt,
                                 const PrefabRegistry& registry, bgl::scene::Scene& scene, const glm::vec3* camPos,
+                                const PrefabRegistry&, bgl::scene::Scene& scene, const glm::vec3* camPos,
                                 const bgl::core::Frustum* frustum) {
     auto it{actors_.find(entityId)};
     if (it == actors_.end() || !it->second.prefab.rootNode) {
+    if (it == actors_.end() || !it->second.rootNode) {
         return;
     }
     AnimatedActorVisual& actor{it->second};
@@ -362,6 +421,9 @@ void VillagerAnim::UpdateAnimal(uint32_t entityId, const sim::AnimalEntity& simA
     actor.prefab.rootNode->translation = simAnimal.position;
     actor.prefab.rootNode->rotation = glm::angleAxis(simAnimal.yawRad, glm::vec3{0.0f, 1.0f, 0.0f});
     actor.prefab.rootNode->UpdateLocalTransform();
+    actor.rootNode->translation = simAnimal.position;
+    actor.rootNode->rotation = glm::angleAxis(simAnimal.yawRad, glm::vec3{0.0f, 1.0f, 0.0f});
+    actor.rootNode->UpdateLocalTransform();
 
     float evalPeriod{0.0f};
     if (frustum) {
@@ -390,6 +452,9 @@ void VillagerAnim::UpdateAnimal(uint32_t entityId, const sim::AnimalEntity& simA
 
     EvaluateClipOnClonedNodes(actor, ClipForAnimal(simAnimal), registry, scene);
     actor.prefab.rootNode->UpdateTransforms(glm::mat4{1.0f});
+    animator_.PlayClip(entityId, ClipForAnimal(simAnimal), 0.18f);
+    (void)animator_.UpdateActor(entityId, dt, scene, simAnimal.position, kAnimalLod, camPos, frustum);
+    actor.rootNode->UpdateTransforms(glm::mat4{1.0f});
 }
 
 void VillagerAnim::UpdateBuildingVisual(const std::shared_ptr<bgl::scene::SceneNode>& root,
@@ -459,6 +524,7 @@ void VillagerAnim::UpdateBuildingVisual(const std::shared_ptr<bgl::scene::SceneN
 }
 
 void VillagerAnim::Clear() noexcept {
+    animator_.Clear();
     actors_.clear();
 }
 

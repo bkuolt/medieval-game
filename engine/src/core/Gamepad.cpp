@@ -74,6 +74,12 @@ bool Gamepad::ReadButton(const GamepadState& s, GamepadButton btn) noexcept {
         return s.dpadLeft;
     case GamepadButton::DpadRight:
         return s.dpadRight;
+    case GamepadButton::LeftStick:
+        return s.leftStickBtn;
+    case GamepadButton::RightStick:
+        return s.rightStickBtn;
+    case GamepadButton::Count:
+        return false;
     }
     return false;
 }

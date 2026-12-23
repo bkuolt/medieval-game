@@ -6,6 +6,7 @@
 #define MEDIEVAL_RENDER_TERRAINPASS_HPP
 
 #include "core/Types.hpp"
+#include "gpu/GpuTextureUtils.hpp"
 #include "gpu/Pipeline.hpp"
 #include "rhi/CommandList.hpp"
 #include "rhi/Device.hpp"
@@ -32,6 +33,7 @@ static_assert(sizeof(TerrainUniforms) == 176, "TerrainUniforms must be 176 bytes
 /**
  * @class TerrainPass
  * @brief Owns the 4×4 chunk meshes, splatmap/AO GPU textures, 4 material layers, and terrain pipeline.
+ * @brief Owns the 4x4 chunk meshes, splatmap/AO GPU textures, 4 material layers, and terrain pipeline.
  */
 class TerrainPass {
 public:
@@ -62,12 +64,6 @@ private:
         bgl::core::AABB bounds{};
     };
 
-    struct LayerTexture {
-        bgl::rhi::UniqueTexture texture{};
-        bgl::rhi::UniqueTextureView view{};
-    };
-
-    bgl::core::Result<LayerTexture> LoadPngTexture(const char* relativePath, const char* label);
     void BuildChunkMeshes(const sim::TerrainWorld& terrain, uint16_t dirtyMask);
 
     bgl::rhi::Device* device_{nullptr};
@@ -79,12 +75,22 @@ private:
     bgl::rhi::UniqueSampler sampler_{};
     bgl::rhi::UniqueBindGroup group1Bg_{};
 
-    LayerTexture splatTex_{};
-    LayerTexture aoTex_{};
-    LayerTexture grassTex_{};
-    LayerTexture dirtTex_{};
-    LayerTexture cobbleTex_{};
-    LayerTexture rockTex_{};
+    bgl::rhi::UniqueTexture splatTex_{};
+    bgl::rhi::UniqueTextureView splatView_{};
+    bgl::rhi::UniqueTexture aoTex_{};
+    bgl::rhi::UniqueTextureView aoView_{};
+    bgl::rhi::UniqueTexture grassTex_{};
+    bgl::rhi::UniqueTextureView grassView_{};
+    bgl::rhi::UniqueTexture dirtTex_{};
+    bgl::rhi::UniqueTextureView dirtView_{};
+    bgl::rhi::UniqueTexture cobbleTex_{};
+    bgl::rhi::UniqueTextureView cobbleView_{};
+    bgl::rhi::UniqueTexture rockTex_{};
+    bgl::rhi::UniqueTextureView rockView_{};
+    bgl::gpu::LoadedTexture2D grassTex_{};
+    bgl::gpu::LoadedTexture2D dirtTex_{};
+    bgl::gpu::LoadedTexture2D cobbleTex_{};
+    bgl::gpu::LoadedTexture2D rockTex_{};
 
     bgl::rhi::UniqueBuffer sharedIndexBuffer_{};
     uint32_t sharedIndexCount_{0};

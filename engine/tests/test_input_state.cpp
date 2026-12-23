@@ -146,3 +146,47 @@ TEST(InputState, ExtendedKeysAndGamepadEdges) {
     EXPECT_GT(bgl::core::Gamepad::ApplySteeringCurve(0.5f, 0.12f, 1.4f), 0.0f);
     EXPECT_LT(bgl::core::Gamepad::ApplySteeringCurve(-0.5f, 0.12f, 1.4f), 0.0f);
 }
+
+#include "core/InputActionMap.hpp"
+
+TEST(InputState, SubFrameClickReleaseLatchAndFocusBlock) {
+    InputState in;
+    in.BeginFrame();
+    in.SetMouseButton(MouseButton::Left, true);
+    in.SetMouseButton(MouseButton::Left, false);
+    EXPECT_FALSE(in.IsMouseDown(MouseButton::Left));
+    EXPECT_TRUE(in.IsMousePressed(MouseButton::Left));
+    EXPECT_TRUE(in.IsMouseReleased(MouseButton::Left));
+
+    in.SetKey(Key::LeftBracket, true);
+    in.SetKey(Key::LeftBracket, false);
+    EXPECT_TRUE(in.IsKeyPressed(Key::LeftBracket));
+    EXPECT_TRUE(in.IsKeyReleased(Key::LeftBracket));
+
+    in.SetWindowFocused(false);
+    EXPECT_FALSE(in.IsWindowFocused());
+    in.SetWindowFocused(true);
+    EXPECT_TRUE(in.IsWindowFocused());
+}
+
+TEST(InputActionMapTest, KeyLookupRampingAndBuffering) {
+    EXPECT_EQ(bgl::core::KeyFromName("LeftBracket"), Key::LeftBracket);
+    EXPECT_EQ(bgl::core::NameFromKey(Key::LeftBracket), "LeftBracket");
+
+    bgl::core::InputActionMap map;
+    map.BindAction("Boost", {Key::LeftShift}, {GamepadButton::South});
+    map.BindAxis("Steer", {Key::A}, {Key::D}, bgl::core::GamepadAxisSource::LeftX, 0.12f, 1.4f, 4.0f, 8.0f);
+
+    bool holdD{true};
+    bool pressShift{true};
+    map.Update(
+        0.1f, [&](Key k) { return (k == Key::D && holdD) || (k == Key::LeftShift && pressShift); },
+        [&](Key k) { return (k == Key::LeftShift && pressShift); }, nullptr, false);
+    EXPECT_NEAR(map.GetAxis("Steer"), 0.4f, 1e-4f);
+    EXPECT_TRUE(map.IsPressed("Boost"));
+    map.TriggerBuffer("Boost", 0.15f);
+    pressShift = false;
+    map.Update(0.05f, [](Key) { return false; }, [](Key) { return false; }, nullptr, false);
+    EXPECT_TRUE(map.ConsumeBuffered("Boost"));
+    EXPECT_FALSE(map.ConsumeBuffered("Boost"));
+}

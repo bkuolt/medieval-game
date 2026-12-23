@@ -193,6 +193,17 @@ public:
      */
     void DrawBillboard(const Billboard& billboard);
 
+    /** @brief Captures the current headless presentation surface as a PNG file. */
+    [[nodiscard]] Result<void> SaveScreenshot(std::string_view outputPath);
+    /** @brief Sets the diurnal time of day in hours (`[0, 24)`). */
+    void SetTimeOfDay(float hours) noexcept;
+    /** @brief Returns the active diurnal time of day in hours. */
+    [[nodiscard]] float GetTimeOfDay() const noexcept;
+    /** @brief Configures fixed-timestep rate in Hz (0 disables fixed ticks). */
+    void SetFixedTimestepHz(float hz) noexcept;
+    /** @brief Returns `true` when running without an OS window. */
+    [[nodiscard]] bool IsHeadless() const noexcept;
+
     struct Impl;
 
 private:

@@ -647,6 +647,13 @@ core::Result<void> UiContext::ApplyThemeSheet(std::string_view jsonText) {
     return {};
 }
 
+void UiContext::ApplyThemePreset(UiThemePreset preset) noexcept {
+    ApplyThemePresetTo(preset, style_);
+    MarkAllTextDirty();
+    layoutDirty_ = true;
+    geometryDirty_ = true;
+}
+
 void UiContext::SetInspectorEnabled(bool enabled) noexcept {
     if (inspectorEnabled_ != enabled) {
         inspectorEnabled_ = enabled;

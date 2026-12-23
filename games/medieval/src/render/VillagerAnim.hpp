@@ -2,12 +2,14 @@
  * @file VillagerAnim.hpp
  * @brief Per-character independent skeletal clip evaluation, socket_carry prop attachment,
  *        rotating building parts (SailWheel/WaterWheel/CraneArm), and crop growth scaling.
+ * @brief Game-side animation adapter delegating skeletal playback and LOD to `bgl::scene::SubtreeAnimator`.
  */
 #ifndef MEDIEVAL_RENDER_VILLAGERANIM_HPP
 #define MEDIEVAL_RENDER_VILLAGERANIM_HPP
 
 #include "render/PrefabRegistry.hpp"
 #include "scene/Scene.hpp"
+#include "scene/SubtreeAnimator.hpp"
 #include "sim/GameTypes.hpp"
 #include <cstdint>
 #include <glm/glm.hpp>
@@ -57,6 +59,7 @@ struct AnimatedActorVisual {
  * @class VillagerAnim
  * @brief Drives independent skeletal clips with 0.18 s crossfades, animation LOD, socket props,
  *        and staged building growth / rotating sub-parts (`SailWheel`, `WaterWheel`, `CraneArm`).
+ * @brief Maps simulation states to clip names and socket props, delegating skeletal eval to `SubtreeAnimator`.
  */
 class VillagerAnim {
 public:
@@ -67,6 +70,7 @@ public:
     void RegisterAnimal(uint32_t entityId, std::string_view prefabId, InstantiatedPrefab prefab,
                         const PrefabRegistry* registry = nullptr);
     /** @brief Removes an actor's animation state by entity ID. */
+                        const PrefabRegistry* registry = nullptr, const bgl::scene::Scene* scene = nullptr);
     void UnregisterActor(uint32_t entityId);
 
     /** @brief Updates a villager's world transform, clip crossfade, socket visibility, and animation LOD. */
@@ -91,6 +95,7 @@ private:
     void SampleClipIntoSceneNodes(const AnimatedActorVisual& actor, std::string_view clipName, float timeSec,
                                   const PrefabRegistry& registry, bgl::scene::Scene& scene);
 
+    bgl::scene::SubtreeAnimator animator_{};
     std::unordered_map<uint32_t, AnimatedActorVisual> actors_{};
     std::vector<RestNodePose> scratchPrevPose_{};
 };

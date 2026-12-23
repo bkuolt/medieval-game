@@ -33,10 +33,21 @@ async function loadNaga() {
     throw new Error("Could not load 'naga-wasm'. Set NAGA_WASM_PATH or install naga-wasm.");
 }
 
-function preprocessWgsl(entryRelPath, shaderRootDir) {
+function preprocessWgsl(entryRelPath, shaderRootDir, extraIncludeRoots = []) {
     const pragmaOnceSet = new Set();
     const activeStack = [];
     const outputLines = [];
+    const searchRoots = [shaderRootDir, ...extraIncludeRoots];
+
+    function findIncludePath(relPath) {
+        for (const root of searchRoots) {
+            const candidate = path.resolve(root, relPath);
+            if (fs.existsSync(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
 
     function processFile(relPath) {
         const normPath = path.posix.normalize(relPath.replace(/\\/g, "/"));
@@ -47,9 +58,9 @@ function preprocessWgsl(entryRelPath, shaderRootDir) {
             return;
         }
 
-        const fullPath = path.resolve(shaderRootDir, normPath);
-        if (!fs.existsSync(fullPath)) {
-            throw new Error(`WGSL include not found: ${fullPath}`);
+        const fullPath = findIncludePath(normPath);
+        if (!fullPath) {
+            throw new Error(`WGSL include not found: ${path.resolve(shaderRootDir, normPath)}`);
         }
         const content = fs.readFileSync(fullPath, "utf8");
         activeStack.push(normPath);
@@ -70,7 +81,7 @@ function preprocessWgsl(entryRelPath, shaderRootDir) {
                 let resolved = path.posix.normalize(target);
                 if (baseDir !== "." && !resolved.startsWith(baseDir + "/")) {
                     const relCandidate = path.posix.normalize(`${baseDir}/${target}`);
-                    if (fs.existsSync(path.resolve(shaderRootDir, relCandidate))) {
+                    if (findIncludePath(relCandidate)) {
                         resolved = relCandidate;
                     }
                 }
@@ -193,54 +204,74 @@ function sanitizeSpirvExplicitLayouts(words) {
 
 async function main() {
     const checkOnly = process.argv.includes("--check");
+    const extraDirs = [];
+    for (let i = 2; i < process.argv.length; i++) {
+        if (process.argv[i] === "--dir" && i + 1 < process.argv.length) {
+            extraDirs.push(path.resolve(process.argv[++i]));
+        } else if (process.argv[i].startsWith("--dir=")) {
+            extraDirs.push(path.resolve(process.argv[i].slice("--dir=".length)));
+        }
+    }
     const naga = await loadNaga();
     const gpuShaderRoot = path.join(repoRoot, "src/gpu/shaders");
     const gpuSpirvOutDir = path.join(gpuShaderRoot, "spirv");
     fs.mkdirSync(gpuSpirvOutDir, { recursive: true });
 
-    const gpuEntries = fs
-        .readdirSync(gpuShaderRoot, { withFileTypes: true })
-        .filter((d) => d.isFile() && d.name.endsWith(".wgsl"))
-        .map((d) => d.name)
-        .sort();
-
     const jobs = [];
-    for (const fileName of gpuEntries) {
-        const stem = fileName.replace(/\.wgsl$/, "");
-        jobs.push({
-            label: `gpu/${fileName}`,
-            entryRelPath: fileName,
-            shaderRoot: gpuShaderRoot,
-            outPath: path.join(gpuSpirvOutDir, `${stem}.spv`),
-        });
-    }
+    const seenRoots = new Set();
 
-    jobs.push({
-        label: "ui/ui.wgsl",
-        entryRelPath: "ui.wgsl",
-        shaderRoot: path.join(repoRoot, "src/ui/shaders"),
-        outPath: path.join(repoRoot, "src/ui/shaders/ui.spv"),
-    });
-
-    const racerShaderRoot = path.resolve(repoRoot, "../games/3d-racer/src/render/shaders");
-    if (fs.existsSync(racerShaderRoot)) {
-        const racerSpirvDir = path.join(racerShaderRoot, "spirv");
-        if (!checkOnly) {
-            fs.mkdirSync(racerSpirvDir, { recursive: true });
+    function enqueueShaderDir(labelPrefix, rootDir, includeFallbacks = []) {
+        const resolvedRoot = path.resolve(rootDir);
+        if (!fs.existsSync(resolvedRoot) || seenRoots.has(resolvedRoot)) {
+            return;
         }
-        const racerEntries = fs
-            .readdirSync(racerShaderRoot, { withFileTypes: true })
+        seenRoots.add(resolvedRoot);
+        const spirvDir = path.join(resolvedRoot, "spirv");
+        if (!checkOnly) {
+            fs.mkdirSync(spirvDir, { recursive: true });
+        }
+        const entries = fs
+            .readdirSync(resolvedRoot, { withFileTypes: true })
             .filter((d) => d.isFile() && d.name.endsWith(".wgsl"))
             .map((d) => d.name)
             .sort();
-        for (const fileName of racerEntries) {
+        for (const fileName of entries) {
             const stem = fileName.replace(/\.wgsl$/, "");
             jobs.push({
-                label: `3d-racer/${fileName}`,
+                label: `${labelPrefix}/${fileName}`,
                 entryRelPath: fileName,
-                shaderRoot: racerShaderRoot,
-                outPath: path.join(racerSpirvDir, `${stem}.spv`),
+                shaderRoot: resolvedRoot,
+                includeRoots: includeFallbacks,
+                outPath: path.join(spirvDir, `${stem}.spv`),
             });
+        }
+    }
+
+    if (extraDirs.length > 0) {
+        for (const dir of extraDirs) {
+            enqueueShaderDir(path.basename(dir), dir, [gpuShaderRoot]);
+        }
+    } else {
+        enqueueShaderDir("gpu", gpuShaderRoot, []);
+
+        jobs.push({
+            label: "ui/ui.wgsl",
+            entryRelPath: "ui.wgsl",
+            shaderRoot: path.join(repoRoot, "src/ui/shaders"),
+            includeRoots: [],
+            outPath: path.join(repoRoot, "src/ui/shaders/ui.spv"),
+        });
+
+        const gamesDir = path.resolve(repoRoot, "../games");
+        if (fs.existsSync(gamesDir)) {
+            const gameNames = fs
+                .readdirSync(gamesDir, { withFileTypes: true })
+                .filter((d) => d.isDirectory())
+                .map((d) => d.name)
+                .sort();
+            for (const gameName of gameNames) {
+                enqueueShaderDir(gameName, path.join(gamesDir, gameName, "src/render/shaders"), [gpuShaderRoot]);
+            }
         }
     }
 
@@ -248,7 +279,7 @@ async function main() {
     let compiledCount = 0;
 
     for (const job of jobs) {
-        let wgslSource = preprocessWgsl(job.entryRelPath, job.shaderRoot);
+        let wgslSource = preprocessWgsl(job.entryRelPath, job.shaderRoot, job.includeRoots || []);
         if (wgslSource.includes("binding_array<") && !wgslSource.includes("enable wgpu_binding_array;")) {
             wgslSource = "enable wgpu_binding_array;\n" + wgslSource;
         }

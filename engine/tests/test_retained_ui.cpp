@@ -4,6 +4,7 @@
  */
 #include "rhi/Device.hpp"
 #include "ui/UiContext.hpp"
+#include "ui/UiLoadingOverlay.hpp"
 #include <gtest/gtest.h>
 #include <string>
 #include <vector>
@@ -1370,4 +1371,64 @@ TEST(RetainedUITest, VirtualListDragDropKeybindSplitViewThemeSheetInspector) {
     ui.Update(0.016f, 1280, 720, in);
     EXPECT_GT(ui.GetVertexCount(), vertsBefore);
     EXPECT_TRUE(ui.ValidateInvariants());
+}
+
+TEST(UiHelpersTest, ProjectWorldToScreenClipping) {
+    const glm::mat4 view{glm::lookAt(glm::vec3{0.0f, 0.0f, 5.0f}, glm::vec3{0.0f}, glm::vec3{0.0f, 1.0f, 0.0f})};
+    const glm::mat4 proj{glm::perspectiveRH_ZO(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 100.0f)};
+    const glm::mat4 vp{proj * view};
+
+    const auto center{ui::UiContext::ProjectWorldToScreen({0.0f, 0.0f, 0.0f}, vp, 1280, 720)};
+    ASSERT_TRUE(center.has_value());
+    EXPECT_NEAR(center->x, 640.0f, 1.0f);
+    EXPECT_NEAR(center->y, 360.0f, 1.0f);
+
+    const auto behind{ui::UiContext::ProjectWorldToScreen({0.0f, 0.0f, 10.0f}, vp, 1280, 720)};
+    EXPECT_FALSE(behind.has_value());
+
+    const auto outside{ui::UiContext::ProjectWorldToScreen({100.0f, 0.0f, 0.0f}, vp, 1280, 720, true)};
+    EXPECT_FALSE(outside.has_value());
+    const auto outsideAllowed{ui::UiContext::ProjectWorldToScreen({100.0f, 0.0f, 0.0f}, vp, 1280, 720, false)};
+    EXPECT_TRUE(outsideAllowed.has_value());
+}
+
+TEST(UiHelpersTest, ComputeGridIconUv) {
+    const glm::vec4 uv0{ui::UiContext::ComputeGridIconUv(0, 8, 8, 0.002f)};
+    EXPECT_NEAR(uv0.x, 0.002f, 1e-6f);
+    EXPECT_NEAR(uv0.y, 0.002f, 1e-6f);
+    EXPECT_NEAR(uv0.z, 0.123f, 1e-6f);
+    EXPECT_NEAR(uv0.w, 0.123f, 1e-6f);
+
+    const glm::vec4 uv9{ui::UiContext::ComputeGridIconUv(9, 8, 8, 0.0f)};
+    EXPECT_NEAR(uv9.x, 0.125f, 1e-6f);
+    EXPECT_NEAR(uv9.y, 0.125f, 1e-6f);
+    EXPECT_NEAR(uv9.z, 0.250f, 1e-6f);
+    EXPECT_NEAR(uv9.w, 0.250f, 1e-6f);
+}
+
+TEST(UiHelpersTest, ThemePresetsAndLoadingOverlay) {
+    ui::UiContext ui;
+    ASSERT_TRUE(ui.SetDefaultFont("embedded", 24.0f));
+
+    ui.ApplyThemePreset(ui::UiThemePreset::ParchmentOak);
+    EXPECT_NEAR(ui.Style().accent.r, 0.84f, 1e-4f);
+    ui.ApplyThemePreset(ui::UiThemePreset::NeonArcade);
+    EXPECT_NEAR(ui.Style().accent.b, 0.98f, 1e-4f);
+    ui.ApplyThemePreset(ui::UiThemePreset::DarkStudio);
+    EXPECT_NEAR(ui.Style().accent.r, 0.24f, 1e-4f);
+
+    ui::UiLoadingOverlay overlay;
+    overlay.Initialize(ui);
+    EXPECT_FALSE(overlay.IsVisible());
+    overlay.Show("Loading Track", "Parsing...", 0.4f);
+    EXPECT_TRUE(overlay.IsVisible());
+    EXPECT_FLOAT_EQ(overlay.Alpha(), 1.0f);
+    overlay.Update(0.9f, "Uploading...");
+    overlay.Hide(false);
+    overlay.Tick(0.2f);
+    EXPECT_TRUE(overlay.IsVisible());
+    EXPECT_LT(overlay.Alpha(), 1.0f);
+    overlay.Tick(1.0f);
+    EXPECT_FALSE(overlay.IsVisible());
+    overlay.Reset();
 }

@@ -59,16 +59,16 @@ public:
 
 private:
     bgl::rhi::Device* device_{nullptr};
-    bgl::gpu::ShaderModuleHandle shader_{};
-    bgl::gpu::BindGroupLayoutHandle bgl_{};
-    bgl::gpu::PipelineLayoutHandle pipelineLayout_{};
-    bgl::gpu::RenderPipelineHandle pipeline_{};
-    bgl::gpu::BufferHandle uniformBuffer_{};
-    bgl::gpu::BindGroupHandle bindGroup_{};
-    bgl::gpu::BufferHandle vb_{};
-    bgl::gpu::BufferHandle ib_{};
-    bgl::gpu::BufferHandle dynVb_{};
-    bgl::gpu::BufferHandle dynIb_{};
+    bgl::rhi::UniqueShader shader_{};
+    bgl::rhi::UniqueBindGroupLayout bgl_{};
+    bgl::rhi::UniquePipelineLayout pipelineLayout_{};
+    bgl::rhi::UniqueRenderPipeline pipeline_{};
+    bgl::rhi::UniqueBuffer uniformBuffer_{};
+    bgl::rhi::UniqueBindGroup bindGroup_{};
+    bgl::rhi::UniqueBuffer vb_{};
+    bgl::rhi::UniqueBuffer ib_{};
+    bgl::rhi::UniqueBuffer dynVb_{};
+    bgl::rhi::UniqueBuffer dynIb_{};
     uint32_t indexCount_{0};
 };
 

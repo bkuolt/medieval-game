@@ -3,7 +3,8 @@
  * @brief GPU-rotated circular minimap with track loop, context roads, and player arrow.
  */
 #include "render/MinimapPass.hpp"
-#include "render/ShaderLoader.hpp"
+#include "gpu/PipelineBuilder.hpp"
+#include "gpu/ShaderManager.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -61,7 +62,7 @@ bgl::core::Result<void> MinimapPass::Initialize(bgl::rhi::Device* device, bgl::r
     }
     device_ = device;
 
-    auto shRes{LoadRacerShader(device_, "minimap.wgsl", "MinimapShader", true)};
+    auto shRes{bgl::gpu::ShaderManager::Instance().LoadAndCompile(device_, "minimap.wgsl", "MinimapShader", true)};
     if (!shRes) {
         return std::unexpected(std::format("MinimapPass shader failed: {}", shRes.error()));
     }
@@ -77,13 +78,6 @@ bgl::core::Result<void> MinimapPass::Initialize(bgl::rhi::Device* device, bgl::r
     }
     bgl_ = std::move(*bglRes);
 
-    const std::array<bgl::rhi::BindGroupLayoutHandle, 1> layouts{bgl_.Get()};
-    auto plRes{device_->CreatePipelineLayout({.label = "MinimapPipelineLayout", .bindGroupLayouts = layouts})};
-    if (!plRes) {
-        return std::unexpected(plRes.error());
-    }
-    pipelineLayout_ = std::move(*plRes);
-
     const std::array<bgl::rhi::VertexAttribute, 3> attrs{{
         {bgl::rhi::VertexFormat::Float32x2, offsetof(MinimapVertex, pos), 0},
         {bgl::rhi::VertexFormat::Float32x4, offsetof(MinimapVertex, color), 1},
@@ -96,32 +90,22 @@ bgl::core::Result<void> MinimapPass::Initialize(bgl::rhi::Device* device, bgl::r
             .attributes = attrs,
         },
     }};
-    const std::array<bgl::rhi::ColorTargetState, 1> colorTargets{{
-        {
-            .format = swapchainFormat,
-            .blend = bgl::rhi::BlendState::AlphaBlend(),
-            .writeMask = bgl::rhi::ColorWriteMask::All,
-        },
-    }};
-
-    auto pipeRes{device_->CreateRenderPipeline({
-        .label = "MinimapPipeline",
-        .layout = pipelineLayout_.Get(),
-        .vertexShader = shader_.Get(),
-        .vertexEntry = "vs_minimap",
-        .vertexBuffers = vbLayouts,
-        .fragmentShader = shader_.Get(),
-        .fragmentEntry = "fs_minimap",
-        .colorTargets = colorTargets,
-        .depthStencil = std::nullopt,
-        .topology = bgl::rhi::Topology::TriangleList,
-        .cullMode = bgl::rhi::CullMode::None,
-        .sampleCount = 1u,
-    })};
-    if (!pipeRes) {
-        return std::unexpected(pipeRes.error());
+    auto built{bgl::gpu::GraphicsPipelineBuilder{}
+                   .SetLabel("MinimapPipeline")
+                   .SetShader(shader_.Get(), "vs_minimap", "fs_minimap")
+                   .AddBindGroupLayout(bgl_.Get())
+                   .SetVertexLayouts(vbLayouts)
+                   .SetColorFormat(swapchainFormat)
+                   .SetBlendState(bgl::rhi::BlendState::AlphaBlend())
+                   .DisableDepth()
+                   .SetCullMode(bgl::rhi::CullMode::None)
+                   .SetSampleCount(1u)
+                   .Build(device_)};
+    if (!built) {
+        return std::unexpected(built.error());
     }
-    pipeline_ = std::move(*pipeRes);
+    pipelineLayout_ = std::move(built->layout);
+    pipeline_ = std::move(built->pipeline);
 
     auto uboRes{device_->CreateBuffer({
         .label = "MinimapUniforms",

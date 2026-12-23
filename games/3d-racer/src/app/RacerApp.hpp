@@ -6,10 +6,10 @@
 #define RACER_APP_RACERAPP_HPP
 
 #include "app/ChaseCamController.hpp"
-#include "app/ConfigHotReload.hpp"
 #include "app/HapticMixer.hpp"
 #include "app/InputRouter.hpp"
 #include "app/SaveManager.hpp"
+#include "core/FileWatcher.hpp"
 #include "core/Sprite.hpp"
 #include "core/Types.hpp"
 #include "engine/EngineCore.hpp"
@@ -108,7 +108,6 @@ private:
     void SwitchTrack(const std::string& newTrackRelPath);
     void SwitchCar(const std::string& newCarRelPath);
     bool SaveCarConfigToDisk(const sim::CarConfig& cfg);
-    void SaveScreenshotPng(std::string_view outPath);
 
     RacerAppConfig appConfig_{};
     sim::RaceWorld world_{};
@@ -116,7 +115,7 @@ private:
     HapticMixer hapticMixer_{};
     ChaseCamController chaseCam_{};
     SaveManager saveManager_{};
-    ConfigHotReload hotReload_{};
+    bgl::core::FileWatcher hotReload_{0.5f};
 
     std::shared_ptr<bgl::scene::Scene> masterScene_{};
     std::unique_ptr<render::RacerPrefabManager> prefabs_{};

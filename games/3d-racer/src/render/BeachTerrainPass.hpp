@@ -55,15 +55,15 @@ public:
 
 private:
     bgl::rhi::Device* device_{nullptr};
-    bgl::gpu::ShaderModuleHandle shader_{};
-    bgl::gpu::BindGroupLayoutHandle group1Bgl_{};
-    bgl::gpu::PipelineLayoutHandle pipelineLayout_{};
-    bgl::gpu::RenderPipelineHandle pipeline_{};
-    bgl::gpu::BufferHandle uniformBuffer_{};
-    bgl::gpu::SamplerHandle envSampler_{};
-    bgl::gpu::BindGroupHandle group1Bg_{};
-    bgl::gpu::BufferHandle vb_{};
-    bgl::gpu::BufferHandle ib_{};
+    bgl::rhi::UniqueShader shader_{};
+    bgl::rhi::UniqueBindGroupLayout group1Bgl_{};
+    bgl::rhi::UniquePipelineLayout pipelineLayout_{};
+    bgl::rhi::UniqueRenderPipeline pipeline_{};
+    bgl::rhi::UniqueBuffer uniformBuffer_{};
+    bgl::rhi::UniqueSampler envSampler_{};
+    bgl::rhi::UniqueBindGroup group1Bg_{};
+    bgl::rhi::UniqueBuffer vb_{};
+    bgl::rhi::UniqueBuffer ib_{};
     struct TerrainChunk {
         bgl::core::AABB bounds{};
         uint32_t lod0FirstIndex{0};

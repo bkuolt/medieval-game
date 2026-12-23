@@ -58,12 +58,12 @@ public:
 
 private:
     bgl::rhi::Device* device_{nullptr};
-    bgl::gpu::ShaderModuleHandle shader_{};
-    bgl::gpu::BindGroupLayoutHandle bgl_{};
-    bgl::gpu::PipelineLayoutHandle pipelineLayout_{};
-    bgl::gpu::RenderPipelineHandle pipeline_{};
-    bgl::gpu::BufferHandle uniformBuffer_{};
-    bgl::gpu::BindGroupHandle bindGroup_{};
+    bgl::rhi::UniqueShader shader_{};
+    bgl::rhi::UniqueBindGroupLayout bgl_{};
+    bgl::rhi::UniquePipelineLayout pipelineLayout_{};
+    bgl::rhi::UniqueRenderPipeline pipeline_{};
+    bgl::rhi::UniqueBuffer uniformBuffer_{};
+    bgl::rhi::UniqueBindGroup bindGroup_{};
     bgl::rhi::TextureViewHandle envView_{};
     bgl::rhi::SamplerHandle envSampler_{};
     struct OceanChunk {
@@ -72,8 +72,8 @@ private:
         uint32_t indexCount{0};
     };
 
-    bgl::gpu::BufferHandle vb_{};
-    bgl::gpu::BufferHandle ib_{};
+    bgl::rhi::UniqueBuffer vb_{};
+    bgl::rhi::UniqueBuffer ib_{};
     std::vector<OceanChunk> chunks_{};
     uint32_t indexCount_{0};
     float oceanLevelY_{0.0f};

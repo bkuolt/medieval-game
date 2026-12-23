@@ -1,11 +1,11 @@
 /**
  * @file main.cpp
- * @brief CLI entry point for the 3D Arcade Racer (supports --track, --car, --weather, --time, --rt, --headless,
- *        --frames, --screenshot, --backend).
+ * @brief CLI entry point for the 3D Arcade Racer (reuses `bgl::engine::ParseCommonCliArgs`).
  */
 #include "app/RacerApp.hpp"
 #include "core/CrashHandler.hpp"
 #include "core/Log.hpp"
+#include "engine/CliArgs.hpp"
 #include <charconv>
 #include <cstdint>
 #include <string_view>
@@ -18,22 +18,30 @@ bool ParseU64(std::string_view sv, uint64_t& out) noexcept {
 }
 
 racer::app::RacerAppConfig ParseArgs(int argc, char** argv) {
+    const auto common{bgl::engine::ParseCommonCliArgs(argc, argv, 12)};
     racer::app::RacerAppConfig cfg{};
-    for (int i{1}; i < argc; ++i) {
-        const std::string_view arg{argv[i]};
-        if (arg == "--headless") {
-            cfg.headless = true;
-        } else if (arg == "--windowed") {
+    cfg.width = common.width;
+    cfg.height = common.height;
+    cfg.backend = (common.backend == bgl::core::BackendType::Auto) ? bgl::core::BackendType::WebGpu : common.backend;
+    cfg.headless = common.headless;
+    cfg.enableValidation = common.enableValidation;
+    cfg.maxFrames = common.maxFrames;
+    cfg.screenshotPath = common.screenshotPath;
+
+    const auto& args{common.remainingArgs};
+    for (size_t i{0}; i < args.size(); ++i) {
+        const std::string_view arg{args[i]};
+        if (arg == "--windowed") {
             cfg.fullscreen = false;
         } else if (arg == "--no-vsync") {
             cfg.vsync = false;
-        } else if (arg == "--msaa" && i + 1 < argc) {
+        } else if (arg == "--msaa" && i + 1 < args.size()) {
             uint64_t m{0};
-            if (ParseU64(argv[++i], m) && (m == 1 || m == 2 || m == 4)) {
+            if (ParseU64(args[++i], m) && (m == 1 || m == 2 || m == 4)) {
                 cfg.msaaSamples = static_cast<uint32_t>(m);
             }
-        } else if (arg == "--quality" && i + 1 < argc) {
-            const std::string_view val{argv[++i]};
+        } else if (arg == "--quality" && i + 1 < args.size()) {
+            const std::string_view val{args[++i]};
             if (val == "low") {
                 cfg.qualityPreset = racer::app::QualityPreset::LowWasm;
             } else if (val == "high") {
@@ -43,28 +51,17 @@ racer::app::RacerAppConfig ParseArgs(int argc, char** argv) {
             } else {
                 cfg.qualityPreset = racer::app::QualityPreset::BalancedWebGpu;
             }
-        } else if (arg == "--validation") {
-            cfg.enableValidation = true;
         } else if (arg == "--no-focus-pause") {
             cfg.pauseOnFocusLost = false;
         } else if (arg == "--rt") {
             cfg.enableRayTracing = true;
         } else if (arg == "--reverse") {
             cfg.reverseTrack = true;
-        } else if (arg == "--backend" && i + 1 < argc) {
-            const std::string_view val{argv[++i]};
-            if (val == "vulkan") {
-                cfg.backend = bgl::core::BackendType::Vulkan;
-            } else if (val == "webgpu") {
-                cfg.backend = bgl::core::BackendType::WebGpu;
-            } else {
-                cfg.backend = bgl::core::BackendType::Auto;
-            }
-        } else if (arg == "--weather" && i + 1 < argc) {
-            const std::string_view val{argv[++i]};
+        } else if (arg == "--weather" && i + 1 < args.size()) {
+            const std::string_view val{args[++i]};
             cfg.initialRain = (val == "rain" || val == "storm");
-        } else if (arg == "--time" && i + 1 < argc) {
-            const std::string_view val{argv[++i]};
+        } else if (arg == "--time" && i + 1 < args.size()) {
+            const std::string_view val{args[++i]};
             if (val == "sunset" || val == "golden") {
                 cfg.initialTimeMode = racer::app::TimeOfDayMode::GoldenSunset;
             } else if (val == "night" || val == "neon") {
@@ -72,31 +69,10 @@ racer::app::RacerAppConfig ParseArgs(int argc, char** argv) {
             } else {
                 cfg.initialTimeMode = racer::app::TimeOfDayMode::Day;
             }
-        } else if (arg == "--frames" && i + 1 < argc) {
-            uint64_t frames{0};
-            if (ParseU64(argv[++i], frames)) {
-                cfg.maxFrames = frames;
-            }
-        } else if (arg == "--width" && i + 1 < argc) {
-            uint64_t w{0};
-            if (ParseU64(argv[++i], w) && w > 0) {
-                cfg.width = static_cast<uint32_t>(w);
-            }
-        } else if (arg == "--height" && i + 1 < argc) {
-            uint64_t h{0};
-            if (ParseU64(argv[++i], h) && h > 0) {
-                cfg.height = static_cast<uint32_t>(h);
-            }
-        } else if (arg == "--screenshot" && i + 1 < argc) {
-            cfg.screenshotPath = argv[++i];
-            cfg.headless = true;
-            if (cfg.maxFrames == 0) {
-                cfg.maxFrames = 12;
-            }
-        } else if (arg == "--track" && i + 1 < argc) {
-            cfg.trackPath = argv[++i];
-        } else if (arg == "--car" && i + 1 < argc) {
-            cfg.carPath = argv[++i];
+        } else if (arg == "--track" && i + 1 < args.size()) {
+            cfg.trackPath = std::string{args[++i]};
+        } else if (arg == "--car" && i + 1 < args.size()) {
+            cfg.carPath = std::string{args[++i]};
         }
     }
     return cfg;

@@ -5,6 +5,7 @@
 #ifndef MEDIEVAL_RENDER_GAMEHUD_HPP
 #define MEDIEVAL_RENDER_GAMEHUD_HPP
 
+#include "core/FrameStats.hpp"
 #include "rhi/Device.hpp"
 #include "sim/GameTypes.hpp"
 #include "ui/UiContext.hpp"
@@ -80,6 +81,7 @@ private:
     uint64_t lastUiStateVersion_{UINT64_MAX};
     float fpsEma_{60.0f};
     float frameMsEma_{16.6f};
+    bgl::core::FrameStats frameStats_{60u, 0.0f};
     float fpsTextAccum_{0.25f};
     std::vector<float> frameMsHistory_{};
 

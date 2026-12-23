@@ -1,4 +1,4 @@
-struct RingVertexInput {
+sttruct RingVertexInput {
     @location(0) position : vec3<f32>,
     @location(1) normal : vec3<f32>,
     @location(2) tangent : vec4<f32>,
@@ -31,7 +31,8 @@ fn vs_ring(in : RingVertexInput) -> RingVsOut {
 @fragment
 fn fs_ring(in : RingVsOut) -> @location(0) vec4<f32> {
     let r = length(in.localXz);
-    let band = smoothstep(0.80, 0.85, r) * (1.0 - smoothstep(0.94, 0.99, r));
+    let aa = max(fwidth(r), 0.008);
+    let band = smoothstep(0.825 - aa, 0.825 + aa, r) * (1.0 - smoothstep(0.965 - aa, 0.965 + aa, r));
     if (band <= 0.01) {
         discard;
     }

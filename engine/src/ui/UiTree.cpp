@@ -27,6 +27,43 @@ std::string_view UiContext::SplitDisplayLabel(std::string_view label) noexcept {
     return (sep == std::string_view::npos) ? label : label.substr(0, sep);
 }
 
+std::optional<glm::vec2> UiContext::ProjectWorldToScreen(const glm::vec3& worldPos, const glm::mat4& viewProj,
+                                                         uint32_t viewportW, uint32_t viewportH,
+                                                         bool rejectOutsideViewport) noexcept {
+    if (viewportW == 0u || viewportH == 0u) {
+        return std::nullopt;
+    }
+    const glm::vec4 clip{viewProj * glm::vec4{worldPos, 1.0f}};
+    if (clip.w <= 1e-4f) {
+        return std::nullopt;
+    }
+    const glm::vec3 ndc{glm::vec3{clip} / clip.w};
+    if (rejectOutsideViewport && (ndc.x < -1.0f || ndc.x > 1.0f || ndc.y < -1.0f || ndc.y > 1.0f ||
+                                  ndc.z < 0.0f || ndc.z > 1.0f)) {
+        return std::nullopt;
+    }
+    return glm::vec2{
+        (ndc.x * 0.5f + 0.5f) * static_cast<float>(viewportW),
+        (0.5f - ndc.y * 0.5f) * static_cast<float>(viewportH),
+    };
+}
+
+glm::vec4 UiContext::ComputeGridIconUv(uint32_t iconIndex, uint32_t cols, uint32_t rows, float pad) noexcept {
+    if (cols == 0u || rows == 0u) {
+        return {0.0f, 0.0f, 1.0f, 1.0f};
+    }
+    const float invCols{1.0f / static_cast<float>(cols)};
+    const float invRows{1.0f / static_cast<float>(rows)};
+    const float col{static_cast<float>(iconIndex % cols)};
+    const float row{static_cast<float>((iconIndex / cols) % rows)};
+    return {
+        col * invCols + pad,
+        row * invRows + pad,
+        (col + 1.0f) * invCols - pad,
+        (row + 1.0f) * invRows - pad,
+    };
+}
+
 void UiContext::ClearActiveRefsFor(UiId id) noexcept {
     if (hoveredId_ == id) {
         hoveredId_ = {};

@@ -5,7 +5,8 @@
 #include "render/TrackPass.hpp"
 #include "core/Log.hpp"
 #include "gpu/Context.hpp"
-#include "render/ShaderLoader.hpp"
+#include "gpu/PipelineBuilder.hpp"
+#include "gpu/ShaderManager.hpp"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -27,13 +28,14 @@ bgl::core::Result<void> TrackPass::Initialize(bgl::rhi::Device* device, bgl::rhi
     }
     device_ = device;
 
-    auto shRes{LoadRacerShader(device_, "track.wgsl", "TrackShader", true)};
+    auto shRes{bgl::gpu::ShaderManager::Instance().LoadAndCompile(device_, "track.wgsl", "TrackShader", true)};
     if (!shRes) {
         return std::unexpected(std::format("TrackPass shader failed: {}", shRes.error()));
     }
     shader_ = std::move(*shRes);
 
-    auto shShadowRes{LoadRacerShader(device_, "track_shadow.wgsl", "TrackShadowShader", true)};
+    auto shShadowRes{
+        bgl::gpu::ShaderManager::Instance().LoadAndCompile(device_, "track_shadow.wgsl", "TrackShadowShader", true)};
     if (!shShadowRes) {
         return std::unexpected(std::format("TrackPass shadow shader failed: {}", shShadowRes.error()));
     }
@@ -52,13 +54,6 @@ bgl::core::Result<void> TrackPass::Initialize(bgl::rhi::Device* device, bgl::rhi
     }
     group1Bgl_ = std::move(*g1BglRes);
 
-    const std::array<bgl::rhi::BindGroupLayoutHandle, 2> layouts{sceneGlobalsBgl, group1Bgl_.Get()};
-    auto plRes{device_->CreatePipelineLayout({.label = "TrackPipelineLayout", .bindGroupLayouts = layouts})};
-    if (!plRes) {
-        return std::unexpected(plRes.error());
-    }
-    pipelineLayout_ = std::move(*plRes);
-
     const std::array<bgl::rhi::VertexAttribute, 4> attrs{{
         {bgl::rhi::VertexFormat::Float32x3, offsetof(TrackVertex, position), 0},
         {bgl::rhi::VertexFormat::Float32x3, offsetof(TrackVertex, normal), 1},
@@ -72,37 +67,24 @@ bgl::core::Result<void> TrackPass::Initialize(bgl::rhi::Device* device, bgl::rhi
             .attributes = attrs,
         },
     }};
-    const std::array<bgl::rhi::ColorTargetState, 1> colorTargets{{
-        {
-            .format = bgl::gpu::Context::GetHdrFormat(),
-            .blend = std::nullopt,
-            .writeMask = bgl::rhi::ColorWriteMask::All,
-        },
-    }};
-    const bgl::rhi::DepthStencilState depthState{
-        .format = bgl::rhi::Format::Depth32Float,
-        .depthWriteEnabled = true,
-        .depthCompare = bgl::rhi::CompareOp::Less,
-    };
-
-    auto pipeRes{device_->CreateRenderPipeline({
-        .label = "TrackPipeline",
-        .layout = pipelineLayout_.Get(),
-        .vertexShader = shader_.Get(),
-        .vertexEntry = "vs_track",
-        .vertexBuffers = vbLayouts,
-        .fragmentShader = shader_.Get(),
-        .fragmentEntry = "fs_track",
-        .colorTargets = colorTargets,
-        .depthStencil = depthState,
-        .topology = bgl::rhi::Topology::TriangleList,
-        .cullMode = bgl::rhi::CullMode::Back,
-        .sampleCount = std::max(1u, sampleCount),
-    })};
-    if (!pipeRes) {
-        return std::unexpected(pipeRes.error());
+    auto builtTrack{bgl::gpu::GraphicsPipelineBuilder{}
+                        .SetLabel("TrackPipeline")
+                        .SetShader(shader_.Get(), "vs_track", "fs_track")
+                        .AddBindGroupLayout(sceneGlobalsBgl)
+                        .AddBindGroupLayout(group1Bgl_.Get())
+                        .SetVertexLayouts(vbLayouts)
+                        .SetColorFormat(bgl::gpu::Context::GetHdrFormat())
+                        .SetDepthFormat(bgl::gpu::Context::GetDepthFormat())
+                        .SetDepthWrite(true)
+                        .SetDepthCompare(bgl::rhi::CompareOp::Less)
+                        .SetCullMode(bgl::rhi::CullMode::Back)
+                        .SetSampleCount(sampleCount)
+                        .Build(device_)};
+    if (!builtTrack) {
+        return std::unexpected(builtTrack.error());
     }
-    pipeline_ = std::move(*pipeRes);
+    pipelineLayout_ = std::move(builtTrack->layout);
+    pipeline_ = std::move(builtTrack->pipeline);
 
     auto uboRes{device_->CreateBuffer({
         .label = "TrackUniforms",
@@ -150,20 +132,6 @@ bgl::core::Result<void> TrackPass::Initialize(bgl::rhi::Device* device, bgl::rhi
     }
     shadowBgl_ = std::move(*shBglRes);
 
-    const std::array<bgl::rhi::BindGroupLayoutHandle, 1> shLayouts{shadowBgl_.Get()};
-    auto shPlRes{device_->CreatePipelineLayout({.label = "TrackShadowLayout", .bindGroupLayouts = shLayouts})};
-    if (!shPlRes) {
-        return std::unexpected(shPlRes.error());
-    }
-    shadowPipelineLayout_ = std::move(*shPlRes);
-
-    const bgl::rhi::DepthStencilState shadowDepth{
-        .format = bgl::rhi::Format::Depth32Float,
-        .depthWriteEnabled = true,
-        .depthCompare = bgl::rhi::CompareOp::LessEqual,
-        .depthBias = 2,
-        .depthBiasSlopeScale = 2.0f,
-    };
     const std::array<bgl::rhi::VertexAttribute, 1> shadowAttrs{{
         {bgl::rhi::VertexFormat::Float32x3, offsetof(TrackVertex, position), 0},
     }};
@@ -174,24 +142,24 @@ bgl::core::Result<void> TrackPass::Initialize(bgl::rhi::Device* device, bgl::rhi
             .attributes = shadowAttrs,
         },
     }};
-    auto shPipeRes{device_->CreateRenderPipeline({
-        .label = "TrackShadowPipeline",
-        .layout = shadowPipelineLayout_.Get(),
-        .vertexShader = shadowShader_.Get(),
-        .vertexEntry = "vs_track_shadow",
-        .vertexBuffers = shadowVbLayouts,
-        .fragmentShader = nullptr,
-        .fragmentEntry = "",
-        .colorTargets = {},
-        .depthStencil = shadowDepth,
-        .topology = bgl::rhi::Topology::TriangleList,
-        .cullMode = bgl::rhi::CullMode::None,
-        .sampleCount = 1u,
-    })};
-    if (!shPipeRes) {
-        return std::unexpected(shPipeRes.error());
+    auto builtShadow{bgl::gpu::GraphicsPipelineBuilder{}
+                         .SetLabel("TrackShadowPipeline")
+                         .SetShader(shadowShader_.Get(), "vs_track_shadow", "")
+                         .AddBindGroupLayout(shadowBgl_.Get())
+                         .SetVertexLayouts(shadowVbLayouts)
+                         .SetDepthOnly()
+                         .SetDepthFormat(bgl::gpu::Context::GetDepthFormat())
+                         .SetDepthWrite(true)
+                         .SetDepthCompare(bgl::rhi::CompareOp::LessEqual)
+                         .SetDepthBias(2, 2.0f)
+                         .SetCullMode(bgl::rhi::CullMode::None)
+                         .SetSampleCount(1u)
+                         .Build(device_)};
+    if (!builtShadow) {
+        return std::unexpected(builtShadow.error());
     }
-    shadowPipeline_ = std::move(*shPipeRes);
+    shadowPipelineLayout_ = std::move(builtShadow->layout);
+    shadowPipeline_ = std::move(builtShadow->pipeline);
 
     auto shUboRes{device_->CreateBuffer({
         .label = "TrackShadowUniforms",

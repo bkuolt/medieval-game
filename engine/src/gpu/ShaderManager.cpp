@@ -4,6 +4,7 @@
  */
 #include "gpu/ShaderManager.hpp"
 #include "core/Log.hpp"
+#include "core/Vfs.hpp"
 #include "rhi/Device.hpp"
 #include <algorithm>
 #include <array>
@@ -140,14 +141,11 @@ constexpr char kEmbRtPathtrace[] = {
 constexpr char kEmbRtPathtraceBindless[] = {
 #embed "shaders/rt_pathtrace_bindless.wgsl"
 };
-constexpr char kEmbTerrain[] = {
-#embed "shaders/terrain.wgsl"
-};
-constexpr char kEmbWater[] = {
-#embed "shaders/water.wgsl"
-};
 constexpr char kEmbSelectionRing[] = {
 #embed "shaders/selection_ring.wgsl"
+};
+constexpr char kEmbRibbonTrail[] = {
+#embed "shaders/ribbon_trail.wgsl"
 };
 constexpr char kEmbParticlesSim[] = {
 #embed "shaders/particles_sim.wgsl"
@@ -253,6 +251,12 @@ alignas(uint32_t) constexpr unsigned char kEmbSpvRtPathtrace[] = {
 alignas(uint32_t) constexpr unsigned char kEmbSpvRtPathtraceBindless[] = {
 #embed "shaders/spirv/rt_pathtrace_bindless.spv"
 };
+alignas(uint32_t) constexpr unsigned char kEmbSpvSelectionRing[] = {
+#embed "shaders/spirv/selection_ring.spv"
+};
+alignas(uint32_t) constexpr unsigned char kEmbSpvRibbonTrail[] = {
+#embed "shaders/spirv/ribbon_trail.spv"
+};
 alignas(uint32_t) constexpr unsigned char kEmbSpvParticlesSim[] = {
 #embed "shaders/spirv/particles_sim.spv"
 };
@@ -276,7 +280,7 @@ struct EmbeddedEntry {
     std::string_view bytes;
 };
 
-constexpr std::array<EmbeddedEntry, 44> kEmbeddedShaders{{
+constexpr auto kEmbeddedShaders = std::to_array<EmbeddedEntry>({
     {"common/uniforms.wgsl", {kEmbCommonUniforms, sizeof(kEmbCommonUniforms)}},
     {"common/ggx_sample.wgsl", {kEmbCommonGgxSample, sizeof(kEmbCommonGgxSample)}},
     {"common/weather.wgsl", {kEmbCommonWeather, sizeof(kEmbCommonWeather)}},
@@ -315,13 +319,12 @@ constexpr std::array<EmbeddedEntry, 44> kEmbeddedShaders{{
     {"rt_composite.wgsl", {kEmbRtComposite, sizeof(kEmbRtComposite)}},
     {"rt_pathtrace.wgsl", {kEmbRtPathtrace, sizeof(kEmbRtPathtrace)}},
     {"rt_pathtrace_bindless.wgsl", {kEmbRtPathtraceBindless, sizeof(kEmbRtPathtraceBindless)}},
-    {"terrain.wgsl", {kEmbTerrain, sizeof(kEmbTerrain)}},
-    {"water.wgsl", {kEmbWater, sizeof(kEmbWater)}},
     {"selection_ring.wgsl", {kEmbSelectionRing, sizeof(kEmbSelectionRing)}},
+    {"ribbon_trail.wgsl", {kEmbRibbonTrail, sizeof(kEmbRibbonTrail)}},
     {"particles_sim.wgsl", {kEmbParticlesSim, sizeof(kEmbParticlesSim)}},
     {"particles_render.wgsl", {kEmbParticlesRender, sizeof(kEmbParticlesRender)}},
     {"weather_sim.wgsl", {kEmbWeatherSim, sizeof(kEmbWeatherSim)}},
-}};
+});
 
 #if defined(BGL_GPU_SPIRV_EMBEDDED)
 struct EmbeddedSpirvEntry {
@@ -330,7 +333,7 @@ struct EmbeddedSpirvEntry {
     size_t byteSize;
 };
 
-constexpr std::array<EmbeddedSpirvEntry, 34> kEmbeddedSpirvShaders{{
+constexpr auto kEmbeddedSpirvShaders = std::to_array<EmbeddedSpirvEntry>({
     {"brdf_lut.wgsl", kEmbSpvBrdfLut, sizeof(kEmbSpvBrdfLut)},
     {"ggx_prefilter.wgsl", kEmbSpvGgxPrefilter, sizeof(kEmbSpvGgxPrefilter)},
     {"tonemap.wgsl", kEmbSpvTonemap, sizeof(kEmbSpvTonemap)},
@@ -362,10 +365,12 @@ constexpr std::array<EmbeddedSpirvEntry, 34> kEmbeddedSpirvShaders{{
     {"rt_composite.wgsl", kEmbSpvRtComposite, sizeof(kEmbSpvRtComposite)},
     {"rt_pathtrace.wgsl", kEmbSpvRtPathtrace, sizeof(kEmbSpvRtPathtrace)},
     {"rt_pathtrace_bindless.wgsl", kEmbSpvRtPathtraceBindless, sizeof(kEmbSpvRtPathtraceBindless)},
+    {"selection_ring.wgsl", kEmbSpvSelectionRing, sizeof(kEmbSpvSelectionRing)},
+    {"ribbon_trail.wgsl", kEmbSpvRibbonTrail, sizeof(kEmbSpvRibbonTrail)},
     {"particles_sim.wgsl", kEmbSpvParticlesSim, sizeof(kEmbSpvParticlesSim)},
     {"particles_render.wgsl", kEmbSpvParticlesRender, sizeof(kEmbSpvParticlesRender)},
     {"weather_sim.wgsl", kEmbSpvWeatherSim, sizeof(kEmbSpvWeatherSim)},
-}};
+});
 #endif
 #endif
 
@@ -431,6 +436,9 @@ std::string_view ShaderManager::GetEmbeddedPreprocessed(std::string_view virtual
     static std::unordered_map<std::string, std::string> cache{};
 
     const std::string norm{NormalizeVirtualPath(virtualPath)};
+    if (GetEmbeddedRaw(norm).empty()) {
+        return {};
+    }
     std::lock_guard lock{cacheMutex};
     if (const auto it{cache.find(norm)}; it != cache.end()) {
         return it->second;
@@ -454,11 +462,12 @@ std::string_view ShaderManager::GetEmbeddedPreprocessed(std::string_view virtual
 
 std::filesystem::path ShaderManager::DetectDefaultShaderDirectory() const {
 #if defined(BGL_PLATFORM_NATIVE)
-    static constexpr std::array<std::string_view, 4> kCandidates{
+    static constexpr std::array<std::string_view, 5> kCandidates{
+        "engine/src/gpu/shaders",
+        "../engine/src/gpu/shaders",
+        "../../engine/src/gpu/shaders",
         "src/gpu/shaders",
         "../src/gpu/shaders",
-        "../../src/gpu/shaders",
-        "shaders",
     };
     std::error_code ec;
     for (std::string_view candidate : kCandidates) {
@@ -475,6 +484,21 @@ void ShaderManager::SetShaderDirectory(std::filesystem::path dir) {
     std::lock_guard lock{mutex_};
     shaderDir_ = std::move(dir);
     trackedEntries_.clear();
+}
+
+void ShaderManager::AddShaderDirectory(std::filesystem::path dir) {
+    if (dir.empty()) {
+        return;
+    }
+    std::lock_guard lock{mutex_};
+    if (std::ranges::find(extraShaderDirs_, dir) == extraShaderDirs_.end()) {
+        extraShaderDirs_.push_back(std::move(dir));
+    }
+}
+
+void ShaderManager::ClearExtraShaderDirectories() noexcept {
+    std::lock_guard lock{mutex_};
+    extraShaderDirs_.clear();
 }
 
 std::filesystem::path ShaderManager::GetShaderDirectory() const {
@@ -497,10 +521,82 @@ std::string ShaderManager::ResolveIncludePath(std::string_view includingVirtualP
     return targetNorm;
 }
 
+std::optional<std::filesystem::path> ShaderManager::ResolveDiskFile(std::string_view virtualPath,
+                                                                     std::filesystem::path* outRoot,
+                                                                     std::string* outRelPath) const {
+#if defined(BGL_PLATFORM_NATIVE)
+    if (virtualPath.empty()) {
+        return std::nullopt;
+    }
+    if (virtualPath.find("://") != std::string_view::npos) {
+        auto resolved{core::Vfs::Instance().Resolve(virtualPath)};
+        if (resolved && std::filesystem::is_regular_file(*resolved)) {
+            if (outRoot) {
+                *outRoot = resolved->parent_path();
+            }
+            if (outRelPath) {
+                *outRelPath = resolved->filename().generic_string();
+            }
+            return resolved;
+        }
+        return std::nullopt;
+    }
+
+    const std::filesystem::path rawPath{virtualPath};
+    const std::string norm{NormalizeVirtualPath(virtualPath)};
+    if (norm.empty() || rawPath.is_absolute() || std::filesystem::path{norm}.is_absolute() || norm.starts_with('/') ||
+        norm.starts_with("..")) {
+        return std::nullopt;
+    }
+
+    std::vector<std::filesystem::path> roots{};
+    {
+        std::lock_guard lock{mutex_};
+        if (!shaderDir_.empty()) {
+            roots.push_back(shaderDir_);
+        }
+        roots.insert(roots.end(), extraShaderDirs_.begin(), extraShaderDirs_.end());
+    }
+
+    std::error_code ec;
+    for (const auto& root : roots) {
+        if (root.empty()) {
+            continue;
+        }
+        const std::filesystem::path fullPath{root / norm};
+        if (std::filesystem::is_symlink(fullPath, ec)) {
+            continue;
+        }
+        const std::filesystem::path canonRoot{std::filesystem::weakly_canonical(root, ec)};
+        const std::filesystem::path canonFull{std::filesystem::weakly_canonical(fullPath, ec)};
+        const std::filesystem::path rel{canonFull.lexically_relative(canonRoot)};
+        if (!ec && !rel.empty() && rel != "." && *rel.begin() != ".." && !rel.is_absolute() &&
+            std::filesystem::is_regular_file(canonFull, ec)) {
+            if (outRoot) {
+                *outRoot = canonRoot;
+            }
+            if (outRelPath) {
+                *outRelPath = norm;
+            }
+            return canonFull;
+        }
+    }
+#else
+    (void)virtualPath;
+    (void)outRoot;
+    (void)outRelPath;
+#endif
+    return std::nullopt;
+}
+
 core::Result<std::string> ShaderManager::ReadSourceFile(std::string_view virtualPath) const {
     if (virtualPath.empty()) {
         return std::unexpected("Invalid empty WGSL shader path");
     }
+    if (virtualPath.find("://") != std::string_view::npos) {
+        return core::Vfs::Instance().ReadText(virtualPath);
+    }
+
     const std::filesystem::path rawPath{virtualPath};
     const std::string norm{NormalizeVirtualPath(virtualPath)};
     if (norm.empty() || rawPath.is_absolute() || std::filesystem::path{norm}.is_absolute() || norm.starts_with('/') ||
@@ -508,32 +604,17 @@ core::Result<std::string> ShaderManager::ReadSourceFile(std::string_view virtual
         return std::unexpected("Invalid WGSL shader path traversal outside shader root: " + norm);
     }
 
-    std::filesystem::path dirCopy{};
-    {
-        std::lock_guard lock{mutex_};
-        dirCopy = shaderDir_;
-    }
-
 #if defined(BGL_PLATFORM_NATIVE)
-    if (!dirCopy.empty()) {
+    if (auto diskPath{ResolveDiskFile(norm)}; diskPath.has_value()) {
         std::error_code ec;
-        const std::filesystem::path fullPath{dirCopy / norm};
-        if (!std::filesystem::is_symlink(fullPath, ec)) {
-            const std::filesystem::path canonRoot{std::filesystem::weakly_canonical(dirCopy, ec)};
-            const std::filesystem::path canonFull{std::filesystem::weakly_canonical(fullPath, ec)};
-            const std::filesystem::path rel{canonFull.lexically_relative(canonRoot)};
-            if (!ec && !rel.empty() && rel != "." && *rel.begin() != ".." && !rel.is_absolute() &&
-                std::filesystem::is_regular_file(canonFull, ec)) {
-                constexpr uintmax_t kMaxShaderFileBytes{2u * 1024u * 1024u};
-                const uintmax_t fileSize{std::filesystem::file_size(canonFull, ec)};
-                if (!ec && fileSize <= kMaxShaderFileBytes) {
-                    std::ifstream ifs{canonFull, std::ios::binary};
-                    if (ifs) {
-                        std::ostringstream ss;
-                        ss << ifs.rdbuf();
-                        return ss.str();
-                    }
-                }
+        constexpr uintmax_t kMaxShaderFileBytes{2u * 1024u * 1024u};
+        const uintmax_t fileSize{std::filesystem::file_size(*diskPath, ec)};
+        if (!ec && fileSize <= kMaxShaderFileBytes) {
+            std::ifstream ifs{*diskPath, std::ios::binary};
+            if (ifs) {
+                std::ostringstream ss;
+                ss << ifs.rdbuf();
+                return ss.str();
             }
         }
     }
@@ -660,30 +741,83 @@ core::Result<PreprocessedShader> ShaderManager::Preprocess(std::string_view virt
 }
 
 core::Result<std::string> ShaderManager::LoadShader(std::string_view virtualPath) {
-    const std::string normEntry{NormalizeVirtualPath(virtualPath)};
+    const bool isVfsUri = virtualPath.find("://") != std::string_view::npos;
+    const std::string normEntry{isVfsUri ? std::string{virtualPath} : NormalizeVirtualPath(virtualPath)};
     auto res{Preprocess(normEntry)};
     if (!res) {
         return std::unexpected(res.error());
     }
 
-    std::lock_guard lock{mutex_};
+#if defined(BGL_PLATFORM_NATIVE)
     std::vector<TrackedDep> deps{};
-    if (!shaderDir_.empty()) {
-        std::error_code ec;
-        deps.reserve(res->dependencyVirtualPaths.size());
-        for (const auto& depVirtual : res->dependencyVirtualPaths) {
-            TrackedDep td{};
-            td.diskPath = shaderDir_ / depVirtual;
-            td.existedOnDisk =
-                std::filesystem::exists(td.diskPath, ec) && std::filesystem::is_regular_file(td.diskPath, ec);
-            if (td.existedOnDisk) {
-                td.lastWriteTime = std::filesystem::last_write_time(td.diskPath, ec);
+    std::error_code ec;
+    deps.reserve(res->dependencyVirtualPaths.size());
+    for (const auto& depVirtual : res->dependencyVirtualPaths) {
+        TrackedDep td{};
+        if (auto resolved{ResolveDiskFile(depVirtual)}; resolved.has_value()) {
+            td.diskPath = *resolved;
+            td.existedOnDisk = true;
+            td.lastWriteTime = std::filesystem::last_write_time(td.diskPath, ec);
+        }
+        deps.push_back(std::move(td));
+    }
+    std::lock_guard lock{mutex_};
+    trackedEntries_[normEntry] = std::move(deps);
+#endif
+    return std::move(res->code);
+}
+
+std::vector<uint32_t> ShaderManager::LoadExternalSpirvIfFresh(std::string_view entryVirtualPath) const {
+#if defined(BGL_PLATFORM_NATIVE)
+    std::filesystem::path root{};
+    std::string relPath{};
+    auto entryDisk{ResolveDiskFile(entryVirtualPath, &root, &relPath)};
+    if (!entryDisk.has_value()) {
+        return {};
+    }
+
+    const std::filesystem::path relP{relPath};
+    const std::filesystem::path spvPath{root / relP.parent_path() / "spirv" / (relP.stem().string() + ".spv")};
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(spvPath, ec)) {
+        return {};
+    }
+    const auto spvTime{std::filesystem::last_write_time(spvPath, ec)};
+    if (ec) {
+        return {};
+    }
+
+    {
+        std::lock_guard lock{mutex_};
+        const std::string key{entryVirtualPath.find("://") != std::string_view::npos
+                                  ? std::string{entryVirtualPath}
+                                  : NormalizeVirtualPath(entryVirtualPath)};
+        if (auto it{trackedEntries_.find(key)}; it != trackedEntries_.end()) {
+            for (const auto& dep : it->second) {
+                if (dep.existedOnDisk && dep.lastWriteTime > spvTime) {
+                    return {};
+                }
             }
-            deps.push_back(std::move(td));
         }
     }
-    trackedEntries_[normEntry] = std::move(deps);
-    return std::move(res->code);
+
+    const uintmax_t byteSize{std::filesystem::file_size(spvPath, ec)};
+    if (ec || byteSize == 0u || (byteSize % sizeof(uint32_t)) != 0u || byteSize > 16u * 1024u * 1024u) {
+        return {};
+    }
+    std::ifstream ifs{spvPath, std::ios::binary};
+    if (!ifs) {
+        return {};
+    }
+    std::vector<uint32_t> words(static_cast<size_t>(byteSize / sizeof(uint32_t)));
+    if (!ifs.read(reinterpret_cast<char*>(words.data()), static_cast<std::streamsize>(byteSize))) {
+        return {};
+    }
+    return words;
+#else
+    (void)entryVirtualPath;
+    return {};
+#endif
 }
 
 core::Result<ShaderModuleHandle> ShaderManager::LoadAndCompile(rhi::Device* device, std::string_view virtualPath,
@@ -694,8 +828,14 @@ core::Result<ShaderModuleHandle> ShaderManager::LoadAndCompile(rhi::Device* devi
     }
     const std::string_view embeddedPre{GetEmbeddedPreprocessed(virtualPath)};
     const bool matchesEmbedded = !embeddedPre.empty() && (*codeRes == embeddedPre);
-    const std::span<const uint32_t> spirv =
-        matchesEmbedded ? GetEmbeddedSpirv(virtualPath) : std::span<const uint32_t>{};
+    std::vector<uint32_t> externalSpirv{};
+    std::span<const uint32_t> spirv{};
+    if (matchesEmbedded) {
+        spirv = GetEmbeddedSpirv(virtualPath);
+    } else {
+        externalSpirv = LoadExternalSpirvIfFresh(virtualPath);
+        spirv = externalSpirv;
+    }
     return CompileShaderModule(device, *codeRes, spirv, label, validateScope);
 }
 
@@ -720,14 +860,14 @@ std::vector<std::string> ShaderManager::PollModifiedShaders() {
     std::vector<std::string> modified{};
 #if defined(BGL_PLATFORM_NATIVE)
     std::lock_guard lock{mutex_};
-    if (shaderDir_.empty()) {
-        return modified;
-    }
 
     std::error_code ec;
     for (auto& [entryName, deps] : trackedEntries_) {
         bool changed{false};
         for (auto& dep : deps) {
+            if (dep.diskPath.empty()) {
+                continue;
+            }
             const bool nowExists =
                 std::filesystem::exists(dep.diskPath, ec) && std::filesystem::is_regular_file(dep.diskPath, ec);
             if (nowExists != dep.existedOnDisk) {

@@ -5,8 +5,9 @@
 #include "render/OceanPass.hpp"
 #include "core/Log.hpp"
 #include "gpu/Context.hpp"
+#include "gpu/PipelineBuilder.hpp"
+#include "gpu/ShaderManager.hpp"
 #include "render/BiomeTerrainHeight.hpp"
-#include "render/ShaderLoader.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -40,7 +41,7 @@ bgl::core::Result<void> OceanPass::Initialize(bgl::rhi::Device* device, uint32_t
     device_ = device;
     oceanLevelY_ = oceanLevelY;
 
-    auto shRes{LoadRacerShader(device_, "ocean.wgsl", "OceanShader", true)};
+    auto shRes{bgl::gpu::ShaderManager::Instance().LoadAndCompile(device_, "ocean.wgsl", "OceanShader", true)};
     if (!shRes) {
         return std::unexpected(std::format("OceanPass shader failed: {}", shRes.error()));
     }
@@ -60,13 +61,6 @@ bgl::core::Result<void> OceanPass::Initialize(bgl::rhi::Device* device, uint32_t
     }
     bgl_ = std::move(*bglRes);
 
-    const std::array<bgl::rhi::BindGroupLayoutHandle, 1> layouts{bgl_.Get()};
-    auto plRes{device_->CreatePipelineLayout({.label = "OceanPipelineLayout", .bindGroupLayouts = layouts})};
-    if (!plRes) {
-        return std::unexpected(plRes.error());
-    }
-    pipelineLayout_ = std::move(*plRes);
-
     const std::array<bgl::rhi::VertexAttribute, 2> attrs{{
         {bgl::rhi::VertexFormat::Float32x3, offsetof(OceanVertex, position), 0},
         {bgl::rhi::VertexFormat::Float32, offsetof(OceanVertex, shoreDepth), 1},
@@ -78,37 +72,24 @@ bgl::core::Result<void> OceanPass::Initialize(bgl::rhi::Device* device, uint32_t
             .attributes = attrs,
         },
     }};
-    const std::array<bgl::rhi::ColorTargetState, 1> colorTargets{{
-        {
-            .format = bgl::gpu::Context::GetHdrFormat(),
-            .blend = bgl::rhi::BlendState::AlphaBlend(),
-            .writeMask = bgl::rhi::ColorWriteMask::All,
-        },
-    }};
-    const bgl::rhi::DepthStencilState depthState{
-        .format = bgl::rhi::Format::Depth32Float,
-        .depthWriteEnabled = false,
-        .depthCompare = bgl::rhi::CompareOp::LessEqual,
-    };
-
-    auto pipeRes{device_->CreateRenderPipeline({
-        .label = "OceanPipeline",
-        .layout = pipelineLayout_.Get(),
-        .vertexShader = shader_.Get(),
-        .vertexEntry = "vs_ocean",
-        .vertexBuffers = vbLayouts,
-        .fragmentShader = shader_.Get(),
-        .fragmentEntry = "fs_ocean",
-        .colorTargets = colorTargets,
-        .depthStencil = depthState,
-        .topology = bgl::rhi::Topology::TriangleList,
-        .cullMode = bgl::rhi::CullMode::None,
-        .sampleCount = std::max(1u, sampleCount),
-    })};
-    if (!pipeRes) {
-        return std::unexpected(pipeRes.error());
+    auto built{bgl::gpu::GraphicsPipelineBuilder{}
+                   .SetLabel("OceanPipeline")
+                   .SetShader(shader_.Get(), "vs_ocean", "fs_ocean")
+                   .AddBindGroupLayout(bgl_.Get())
+                   .SetVertexLayouts(vbLayouts)
+                   .SetColorFormat(bgl::gpu::Context::GetHdrFormat())
+                   .SetBlendState(bgl::rhi::BlendState::AlphaBlend())
+                   .SetDepthFormat(bgl::gpu::Context::GetDepthFormat())
+                   .SetDepthWrite(false)
+                   .SetDepthCompare(bgl::rhi::CompareOp::LessEqual)
+                   .SetCullMode(bgl::rhi::CullMode::None)
+                   .SetSampleCount(sampleCount)
+                   .Build(device_)};
+    if (!built) {
+        return std::unexpected(built.error());
     }
-    pipeline_ = std::move(*pipeRes);
+    pipelineLayout_ = std::move(built->layout);
+    pipeline_ = std::move(built->pipeline);
 
     auto uboRes{device_->CreateBuffer({
         .label = "OceanUniforms",

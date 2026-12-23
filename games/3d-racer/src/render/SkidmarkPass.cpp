@@ -1,15 +1,15 @@
 /**
  * @file SkidmarkPass.cpp
- * @brief Ring-buffer tire skidmark decals with zero per-frame heap allocations.
+ * @brief Delegates tire skidmark trails to `bgl::gpu::RibbonTrailPass` and draws oval contact AO decals.
  */
 #include "render/SkidmarkPass.hpp"
 #include "gpu/Context.hpp"
-#include "render/ShaderLoader.hpp"
+#include "gpu/ShaderManager.hpp"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <format>
-#include <span>
 #include <vector>
 
 namespace racer::render {
@@ -25,27 +25,30 @@ bgl::core::Result<void> SkidmarkPass::Initialize(bgl::rhi::Device* device, uint3
     }
     device_ = device;
 
-    auto shRes{LoadRacerShader(device_, "skidmark.wgsl", "SkidmarkShader", true)};
+    const bgl::gpu::RibbonTrailConfig trailCfg{
+        .maxQuads = kMaxQuads,
+        .maxTrails = static_cast<uint32_t>(kMaxTrails),
+        .widthM = 0.32f,
+        .minSegmentDistM = 0.35f,
+        .maxSegmentDistM = 8.0f,
+        .baseColor = {0.06f, 0.06f, 0.07f, 0.90f},
+        .depthBias = -2,
+        .depthBiasSlopeScale = -1.0f,
+        .additiveBlend = false,
+    };
+    if (auto res{trails_.Initialize(device_, sampleCount, trailCfg)}; !res) {
+        return res;
+    }
+
+    auto shRes{bgl::gpu::ShaderManager::Instance().LoadAndCompile(device_, "skidmark.wgsl", "SkidContactShader", true)};
     if (!shRes) {
-        return std::unexpected(std::format("SkidmarkPass shader failed: {}", shRes.error()));
+        return std::unexpected(std::format("SkidmarkPass contact shader failed: {}", shRes.error()));
     }
-    shader_ = std::move(*shRes);
+    contactShader_ = std::move(*shRes);
 
-    const std::array<bgl::rhi::BindGroupLayoutEntry, 1> entries{{
-        bgl::rhi::BindGroupLayoutEntry::UniformBuffer(0, bgl::rhi::ShaderStage::Vertex, false, sizeof(SkidUniforms)),
-    }};
-    auto bglRes{device_->CreateBindGroupLayout({.label = "SkidBgl", .entries = entries})};
-    if (!bglRes) {
-        return std::unexpected(bglRes.error());
+    if (auto uboRes{contactUbo_.Initialize(device_, "SkidContactUbo", bgl::rhi::ShaderStage::Vertex)}; !uboRes) {
+        return uboRes;
     }
-    bgl_ = std::move(*bglRes);
-
-    const std::array<bgl::rhi::BindGroupLayoutHandle, 1> layouts{bgl_.Get()};
-    auto plRes{device_->CreatePipelineLayout({.label = "SkidPipelineLayout", .bindGroupLayouts = layouts})};
-    if (!plRes) {
-        return std::unexpected(plRes.error());
-    }
-    pipelineLayout_ = std::move(*plRes);
 
     const std::array<bgl::rhi::VertexAttribute, 3> attrs{{
         {bgl::rhi::VertexFormat::Float32x3, offsetof(SkidVertex, position), 0},
@@ -59,229 +62,110 @@ bgl::core::Result<void> SkidmarkPass::Initialize(bgl::rhi::Device* device, uint3
             .attributes = attrs,
         },
     }};
-    const std::array<bgl::rhi::ColorTargetState, 1> colorTargets{{
-        {
-            .format = bgl::gpu::Context::GetHdrFormat(),
-            .blend = bgl::rhi::BlendState::AlphaBlend(),
-            .writeMask = bgl::rhi::ColorWriteMask::All,
-        },
-    }};
-    const bgl::rhi::DepthStencilState depthState{
-        .format = bgl::rhi::Format::Depth32Float,
-        .depthWriteEnabled = false,
-        .depthCompare = bgl::rhi::CompareOp::LessEqual,
-        .depthBias = -2,
-        .depthBiasSlopeScale = -1.0f,
-    };
 
-    auto pipeRes{device_->CreateRenderPipeline({
-        .label = "SkidmarkPipeline",
-        .layout = pipelineLayout_.Get(),
-        .vertexShader = shader_.Get(),
-        .vertexEntry = "vs_skid",
-        .vertexBuffers = vbLayouts,
-        .fragmentShader = shader_.Get(),
-        .fragmentEntry = "fs_skid",
-        .colorTargets = colorTargets,
-        .depthStencil = depthState,
-        .topology = bgl::rhi::Topology::TriangleList,
-        .cullMode = bgl::rhi::CullMode::None,
-        .sampleCount = std::max(1u, sampleCount),
-    })};
-    if (!pipeRes) {
-        return std::unexpected(pipeRes.error());
+    auto built{bgl::gpu::GraphicsPipelineBuilder{}
+                   .SetLabel("SkidContactPipeline")
+                   .SetShader(contactShader_.Get(), "vs_skid", "fs_skid")
+                   .AddBindGroupLayout(contactUbo_.layout.Get())
+                   .SetVertexLayouts(vbLayouts)
+                   .SetColorFormat(bgl::gpu::Context::GetHdrFormat())
+                   .SetBlendState(bgl::rhi::BlendState::AlphaBlend())
+                   .SetDepthFormat(bgl::gpu::Context::GetDepthFormat())
+                   .SetDepthWrite(false)
+                   .SetDepthCompare(bgl::rhi::CompareOp::LessEqual)
+                   .SetDepthBias(-2, -1.0f)
+                   .SetCullMode(bgl::rhi::CullMode::None)
+                   .SetSampleCount(sampleCount)
+                   .Build(device_)};
+    if (!built) {
+        return std::unexpected(built.error());
     }
-    pipeline_ = std::move(*pipeRes);
+    contactPipelineLayout_ = std::move(built->layout);
+    contactPipeline_ = std::move(built->pipeline);
 
-    auto uboRes{device_->CreateBuffer({
-        .label = "SkidUniforms",
-        .size = sizeof(SkidUniforms),
-        .usage = bgl::rhi::BufferUsage::Uniform | bgl::rhi::BufferUsage::CopyDst,
-    })};
-    if (!uboRes) {
-        return std::unexpected(uboRes.error());
-    }
-    uniformBuffer_ = std::move(*uboRes);
-
-    const std::array<bgl::rhi::BindGroupEntry, 1> bgEntries{{
-        bgl::rhi::BindGroupEntry::Buffer(0, uniformBuffer_.Get(), 0, sizeof(SkidUniforms)),
-    }};
-    auto bgRes{device_->CreateBindGroup({.label = "SkidBg", .layout = bgl_.Get(), .entries = bgEntries})};
-    if (!bgRes) {
-        return std::unexpected(bgRes.error());
-    }
-    bindGroup_ = std::move(*bgRes);
-
-    auto vbRes{device_->CreateBuffer({
-        .label = "SkidVB",
-        .size = static_cast<size_t>(kMaxQuads) * 4u * sizeof(SkidVertex),
+    auto cvb{device_->CreateBuffer({
+        .label = "ContactShadowVB",
+        .size = 8u * 4u * sizeof(SkidVertex),
         .usage = bgl::rhi::BufferUsage::Vertex | bgl::rhi::BufferUsage::CopyDst,
     })};
-    auto ibRes{device_->CreateBuffer({
-        .label = "SkidIB",
-        .size = static_cast<size_t>(kMaxQuads) * 6u * sizeof(uint32_t),
+    auto cib{device_->CreateBuffer({
+        .label = "ContactShadowIB",
+        .size = 8u * 6u * sizeof(uint32_t),
         .usage = bgl::rhi::BufferUsage::Index | bgl::rhi::BufferUsage::CopyDst,
     })};
-    if (!vbRes || !ibRes) {
-        return std::unexpected("Failed to allocate SkidmarkPass GPU buffers");
+    if (!cvb || !cib) {
+        return std::unexpected("Failed to allocate SkidmarkPass contact shadow buffers");
     }
-    vb_ = std::move(*vbRes);
-    ib_ = std::move(*ibRes);
+    contactVb_ = std::move(*cvb);
+    contactIb_ = std::move(*cib);
 
     std::vector<uint32_t> indices{};
-    indices.reserve(static_cast<size_t>(kMaxQuads) * 6u);
-    for (uint32_t q{0}; q < kMaxQuads; ++q) {
+    indices.reserve(8u * 6u);
+    for (uint32_t q{0}; q < 8u; ++q) {
         const uint32_t b{q * 4u};
-        indices.push_back(b + 0u);
-        indices.push_back(b + 1u);
-        indices.push_back(b + 2u);
-        indices.push_back(b + 1u);
-        indices.push_back(b + 3u);
-        indices.push_back(b + 2u);
+        indices.insert(indices.end(), {b, b + 1u, b + 2u, b + 1u, b + 3u, b + 2u});
     }
-    device_->WriteBuffer(ib_.Get(), std::span<const uint32_t>{indices});
-    if (auto cvb{device_->CreateBuffer({
-            .label = "ContactShadowVB",
-            .size = 8u * 4u * sizeof(SkidVertex),
-            .usage = bgl::rhi::BufferUsage::Vertex | bgl::rhi::BufferUsage::CopyDst,
-        })};
-        cvb) {
-        contactVb_ = std::move(*cvb);
-    }
-    Clear();
+    device_->WriteBuffer(contactIb_.Get(), std::span<const uint32_t>{indices});
     return {};
 }
 
 void SkidmarkPass::EmitWheelTrail(int wheelIdx, const glm::vec3& contactPos, const glm::vec3& rightDir, float alpha,
                                   bool active) {
-    if (wheelIdx < 0 || static_cast<size_t>(wheelIdx) >= kMaxTrails || !device_ || !vb_) {
+    if (wheelIdx < 0 || static_cast<size_t>(wheelIdx) >= kMaxTrails) {
         return;
     }
-    const size_t wi{static_cast<size_t>(wheelIdx)};
-    if (!active || alpha <= 0.02f) {
-        prevValid_[wi] = false;
-        return;
-    }
-    if (!prevValid_[wi]) {
-        prevValid_[wi] = true;
-        prevPos_[wi] = contactPos;
-        prevRight_[wi] = rightDir;
-        return;
-    }
-
-    const float dist{glm::length(contactPos - prevPos_[wi])};
-    if (dist < 0.35f) {
-        return;
-    }
-    if (dist > 8.0f) {
-        // Teleported / respawned: break trail cleanly
-        prevPos_[wi] = contactPos;
-        prevRight_[wi] = rightDir;
-        return;
-    }
-
-    constexpr float kHalfWidth{0.16f};
-    const std::array<SkidVertex, 4> quad{{
-        {prevPos_[wi] - prevRight_[wi] * kHalfWidth, {0.0f, 0.0f}, alpha},
-        {prevPos_[wi] + prevRight_[wi] * kHalfWidth, {1.0f, 0.0f}, alpha},
-        {contactPos - rightDir * kHalfWidth, {0.0f, 1.0f}, alpha},
-        {contactPos + rightDir * kHalfWidth, {1.0f, 1.0f}, alpha},
-    }};
-    pendingOffsets_.push_back(writeCursor_);
-    pendingVerts_.insert(pendingVerts_.end(), quad.begin(), quad.end());
-
-    writeCursor_ = (writeCursor_ + 1u) % kMaxQuads;
-    activeQuads_ = std::min(kMaxQuads, activeQuads_ + 1u);
-    prevPos_[wi] = contactPos;
-    prevRight_[wi] = rightDir;
+    trails_.EmitSegment(static_cast<uint32_t>(wheelIdx), contactPos, rightDir, alpha, active);
 }
 
 void SkidmarkPass::Clear() noexcept {
-    writeCursor_ = 0;
-    activeQuads_ = 0;
-    pendingVerts_.clear();
-    pendingOffsets_.clear();
-    prevValid_.fill(false);
-    prevPos_.fill(glm::vec3{0.0f});
-    prevRight_.fill(glm::vec3{1.0f, 0.0f, 0.0f});
+    trails_.Clear();
 }
 
 void SkidmarkPass::Render(bgl::rhi::RenderPassEncoder& transparentPass, const bgl::gpu::FrameView& frameView,
                           std::span<const ContactShadowDesc> contactShadows) {
-    if (!pipeline_ || !bindGroup_ || !vb_ || !ib_ || (activeQuads_ == 0u && contactShadows.empty())) {
+    trails_.Render(transparentPass, frameView);
+
+    if (!contactPipeline_ || !contactVb_ || !contactIb_ || !device_ || contactShadows.empty()) {
         return;
     }
-    const SkidUniforms ubo{.viewProj = frameView.viewProj};
-    device_->WriteBufferValue(uniformBuffer_.Get(), ubo);
-
-    transparentPass.SetPipeline(pipeline_.Get());
-    transparentPass.SetBindGroup(0, bindGroup_.Get());
-
-    if (activeQuads_ > 0u) {
-        // Perf-8: flush queued skidmark quads in coalesced spans before drawing (1 write per contiguous span)
-        if (!pendingOffsets_.empty()) {
-            size_t i{0};
-            while (i < pendingOffsets_.size()) {
-                size_t runEnd{i + 1u};
-                while (runEnd < pendingOffsets_.size() &&
-                       pendingOffsets_[runEnd] == pendingOffsets_[runEnd - 1u] + 1u) {
-                    ++runEnd;
-                }
-                const uint64_t byteOffset{static_cast<uint64_t>(pendingOffsets_[i]) * 4u * sizeof(SkidVertex)};
-                device_->WriteBuffer(vb_.Get(),
-                                     std::span<const SkidVertex>{pendingVerts_.data() + i * 4u, (runEnd - i) * 4u},
-                                     byteOffset);
-                i = runEnd;
-            }
-            pendingOffsets_.clear();
-            pendingVerts_.clear();
-        }
-        transparentPass.SetVertexBuffer(0, vb_.Get());
-        transparentPass.SetIndexBuffer(ib_.Get(), bgl::rhi::IndexFormat::Uint32);
-        transparentPass.DrawIndexed(activeQuads_ * 6u);
+    std::array<SkidVertex, 32> cVerts{};
+    uint32_t qCount{0u};
+    for (const auto& cs : contactShadows) {
+        if (qCount >= 8u) break;
+        const float fade{std::clamp(1.0f - cs.heightAboveGroundM * 0.25f, 0.15f, 1.0f)};
+        const float alpha{0.62f * fade};
+        const glm::vec3 fwd{std::sin(cs.yawRad), 0.0f, -std::cos(cs.yawRad)};
+        const glm::vec3 right{std::cos(cs.yawRad), 0.0f, std::sin(cs.yawRad)};
+        const float hw{1.32f * (1.0f + cs.heightAboveGroundM * 0.12f)};
+        const float hl{2.65f * (1.0f + cs.heightAboveGroundM * 0.10f)};
+        const glm::vec3 center{cs.worldPos.x, cs.groundY + 0.022f, cs.worldPos.z};
+        const size_t base{static_cast<size_t>(qCount) * 4u};
+        cVerts[base + 0u] = SkidVertex{.position = center - right * hw - fwd * hl, .uv = {0.0f, -1.5f}, .alpha = alpha};
+        cVerts[base + 1u] = SkidVertex{.position = center + right * hw - fwd * hl, .uv = {1.0f, -1.5f}, .alpha = alpha};
+        cVerts[base + 2u] = SkidVertex{.position = center - right * hw + fwd * hl, .uv = {0.0f, -0.5f}, .alpha = alpha};
+        cVerts[base + 3u] = SkidVertex{.position = center + right * hw + fwd * hl, .uv = {1.0f, -0.5f}, .alpha = alpha};
+        ++qCount;
     }
-
-    // Beta-11: soft oval contact AO decals grounding all active vehicles onto the road surface
-    if (contactVb_ && !contactShadows.empty()) {
-        std::array<SkidVertex, 32> cVerts{};
-        uint32_t qCount{0u};
-        for (const auto& cs : contactShadows) {
-            if (qCount >= 8u) break;
-            const float fade{std::clamp(1.0f - cs.heightAboveGroundM * 0.25f, 0.15f, 1.0f)};
-            const float alpha{0.62f * fade};
-            const glm::vec3 fwd{std::sin(cs.yawRad), 0.0f, -std::cos(cs.yawRad)};
-            const glm::vec3 right{std::cos(cs.yawRad), 0.0f, std::sin(cs.yawRad)};
-            const float hw{1.32f * (1.0f + cs.heightAboveGroundM * 0.12f)};
-            const float hl{2.65f * (1.0f + cs.heightAboveGroundM * 0.10f)};
-            const glm::vec3 center{cs.worldPos.x, cs.groundY + 0.022f, cs.worldPos.z};
-            const size_t base{static_cast<size_t>(qCount) * 4u};
-            cVerts[base + 0u] = SkidVertex{.position = center - right * hw - fwd * hl, .uv = {0.0f, -1.5f}, .alpha = alpha};
-            cVerts[base + 1u] = SkidVertex{.position = center + right * hw - fwd * hl, .uv = {1.0f, -1.5f}, .alpha = alpha};
-            cVerts[base + 2u] = SkidVertex{.position = center - right * hw + fwd * hl, .uv = {0.0f, -0.5f}, .alpha = alpha};
-            cVerts[base + 3u] = SkidVertex{.position = center + right * hw + fwd * hl, .uv = {1.0f, -0.5f}, .alpha = alpha};
-            ++qCount;
-        }
-        if (qCount > 0u) {
-            device_->WriteBuffer(contactVb_.Get(), std::span<const SkidVertex>{cVerts.data(), qCount * 4u});
-            transparentPass.SetVertexBuffer(0, contactVb_.Get());
-            transparentPass.SetIndexBuffer(ib_.Get(), bgl::rhi::IndexFormat::Uint32);
-            transparentPass.DrawIndexed(qCount * 6u);
-        }
+    if (qCount > 0u) {
+        contactUbo_.Update(device_, SkidUniforms{.viewProj = frameView.viewProj});
+        device_->WriteBuffer(contactVb_.Get(), std::span<const SkidVertex>{cVerts.data(), qCount * 4u});
+        transparentPass.SetPipeline(contactPipeline_.Get());
+        transparentPass.SetBindGroup(0, contactUbo_.group.Get());
+        transparentPass.SetVertexBuffer(0, contactVb_.Get());
+        transparentPass.SetIndexBuffer(contactIb_.Get(), bgl::rhi::IndexFormat::Uint32);
+        transparentPass.DrawIndexed(qCount * 6u);
     }
 }
 
 void SkidmarkPass::Shutdown() noexcept {
+    contactIb_.Reset();
     contactVb_.Reset();
-    ib_.Reset();
-    vb_.Reset();
-    bindGroup_.Reset();
-    uniformBuffer_.Reset();
-    pipeline_.Reset();
-    pipelineLayout_.Reset();
-    bgl_.Reset();
-    shader_.Reset();
+    contactUbo_.Reset();
+    contactPipeline_.Reset();
+    contactPipelineLayout_.Reset();
+    contactShader_.Reset();
+    trails_.Shutdown();
     device_ = nullptr;
-    Clear();
 }
 
 } // namespace racer::render

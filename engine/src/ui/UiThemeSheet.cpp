@@ -557,4 +557,51 @@ void UiThemeSheet::Clear() noexcept {
     uiScale_.reset();
 }
 
+void ApplyThemePresetTo(UiThemePreset preset, UiStyle& style) noexcept {
+    const float preservedScale{style.uiScale};
+    const UiEdges preservedSafe{style.safeAreaInsets};
+    const bool preservedHover{style.enableHoverEffects};
+    style = UiStyle{};
+    style.uiScale = preservedScale;
+    style.safeAreaInsets = preservedSafe;
+    style.enableHoverEffects = preservedHover;
+
+    switch (preset) {
+    case UiThemePreset::DarkStudio:
+        break;
+    case UiThemePreset::ParchmentOak:
+        style.windowBg = {0.145f, 0.112f, 0.082f, 0.92f};
+        style.panelBg = {0.165f, 0.128f, 0.094f, 0.90f};
+        style.groupBg = {0.19f, 0.148f, 0.106f, 0.86f};
+        style.headerBg = {0.22f, 0.168f, 0.118f, 0.96f};
+        style.windowBorder = {0.46f, 0.34f, 0.20f, 0.95f};
+        style.widgetBg = {0.24f, 0.185f, 0.132f, 0.94f};
+        style.widgetHover = {0.34f, 0.26f, 0.18f, 0.98f};
+        style.widgetActive = {0.60f, 0.44f, 0.18f, 1.0f};
+        style.textPrimary = {0.96f, 0.92f, 0.83f, 1.0f};
+        style.textMuted = {0.78f, 0.71f, 0.58f, 1.0f};
+        style.popupBg = {0.155f, 0.120f, 0.088f, 0.97f};
+        style.sliderTrack = {0.12f, 0.092f, 0.068f, 1.0f};
+        style.accent = {0.84f, 0.63f, 0.23f, 1.0f};
+        style.hoverHighlight = {0.84f, 0.63f, 0.23f, 0.14f};
+        style.hoverBorder = {0.84f, 0.63f, 0.23f, 0.75f};
+        style.sparklineFill = {0.84f, 0.63f, 0.23f, 0.24f};
+        break;
+    case UiThemePreset::NeonArcade:
+        style.windowBg = {0.06f, 0.09f, 0.14f, 0.86f};
+        style.panelBg = {0.06f, 0.09f, 0.14f, 0.78f};
+        style.groupBg = {0.045f, 0.068f, 0.11f, 0.72f};
+        style.headerBg = {0.08f, 0.13f, 0.20f, 0.96f};
+        style.windowBorder = {0.14f, 0.55f, 0.70f, 0.82f};
+        style.widgetBg = {0.09f, 0.14f, 0.21f, 0.95f};
+        style.widgetHover = {0.13f, 0.22f, 0.32f, 1.0f};
+        style.widgetActive = {0.08f, 0.56f, 0.70f, 1.0f};
+        style.accent = {0.10f, 0.88f, 0.98f, 1.0f};
+        style.hoverHighlight = {0.10f, 0.88f, 0.98f, 0.14f};
+        style.hoverBorder = {0.10f, 0.88f, 0.98f, 0.75f};
+        style.sparklineFill = {0.10f, 0.88f, 0.98f, 0.24f};
+        break;
+    }
+}
+
 } // namespace bgl::ui

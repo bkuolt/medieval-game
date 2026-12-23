@@ -20,6 +20,8 @@ constexpr glm::vec4 IconUv(uint32_t idx) noexcept {
     constexpr float kPad{0.002f};
     return {col * kInvCols + kPad, row * kInvCols + kPad, (col + 1.0f) * kInvCols - kPad,
             (row + 1.0f) * kInvCols - kPad};
+inline glm::vec4 IconUv(uint32_t idx) noexcept {
+    return bgl::ui::UiContext::ComputeGridIconUv(idx, 8u, 8u, 0.002f);
 }
 
 constexpr uint32_t IconForItem(sim::ItemKind k) noexcept {
@@ -77,6 +79,7 @@ bgl::core::Result<void> GameHud::Initialize(bgl::rhi::Device* device, bgl::rhi::
     st.textPrimary = {0.96f, 0.92f, 0.83f, 1.0f};
     st.textMuted = {0.78f, 0.71f, 0.58f, 1.0f};
     ui_.SetAccentColor(glm::vec3{0.84f, 0.63f, 0.23f});
+    ui_.ApplyThemePreset(bgl::ui::UiThemePreset::ParchmentOak);
 
     // Load 1024x1024 UI Icon Atlas
     if (auto bytes{bgl::core::NetworkFetcher::FetchSync(
@@ -414,10 +417,13 @@ void GameHud::Sync(const sim::UiSnapshot& snap, const glm::mat4& viewProj, uint3
     if (snap.fps > 0.1f) {
         fpsEma_ = std::lerp(fpsEma_, snap.fps, 0.12f);
         frameMsEma_ = std::lerp(frameMsEma_, snap.frameMs, 0.12f);
+    if (snap.frameMs > 0.01f) {
+        frameStats_.RecordFrame(snap.frameMs * 0.001f);
     }
     if (fpsTextAccum_ >= 0.25f) {
         fpsTextAccum_ = 0.0f;
         fpsBtn_.SetText(std::format("{:.0f} FPS · {:.0f} ms", fpsEma_, frameMsEma_));
+        fpsBtn_.SetText(std::format("{:.0f} FPS · {:.0f} ms", frameStats_.SmoothedFps(), frameStats_.SmoothedFrameMs()));
     }
 
     const bool isTitle{snap.screen == sim::GameScreen::Title};
@@ -444,6 +450,7 @@ void GameHud::Sync(const sim::UiSnapshot& snap, const glm::mat4& viewProj, uint3
         if (frameMsHistory_.size() > 60)
             frameMsHistory_.erase(frameMsHistory_.begin());
         debugSpark_.SetValues(frameMsHistory_);
+        debugSpark_.SetValues(frameStats_.FrameMsHistory());
     }
 
     if (!showHud) {
@@ -557,6 +564,8 @@ void GameHud::Sync(const sim::UiSnapshot& snap, const glm::mat4& viewProj, uint3
         const auto& w{snap.warnings[i]};
         const glm::vec4 clip{viewProj * glm::vec4{w.worldPos, 1.0f}};
         if (clip.w <= 0.1f) {
+        const auto projected{bgl::ui::UiContext::ProjectWorldToScreen(w.worldPos, viewProj, width, height, true)};
+        if (!projected.has_value()) {
             warningBadges_[i].SetVisible(false);
             continue;
         }
@@ -569,6 +578,7 @@ void GameHud::Sync(const sim::UiSnapshot& snap, const glm::mat4& viewProj, uint3
         const float sy{(1.0f - (ndc.y * 0.5f + 0.5f)) * static_cast<float>(height)};
         warningBadges_[i].SetVisible(true);
         warningBadges_[i].SetPosition(sx - 35.0f, sy - 16.0f);
+        warningBadges_[i].SetPosition(projected->x - 35.0f, projected->y - 16.0f);
         warningBadges_[i].SetText(w.label);
     }
 }

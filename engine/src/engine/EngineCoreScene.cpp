@@ -218,8 +218,12 @@ int EngineCore::PickNodeAt(float screenX, float screenY, float screenWidth, floa
     if (auto hit = scene::RayPicker::Pick(pickRay, activeScene_->rootNodes)) {
         if (hit->hitNode) {
             SelectNode(hit->hitNode, hit->hitNode->nodeIndex);
-            std::error_code audioEc{};
-            if (std::filesystem::exists("assets/audio/click.wav", audioEc)) {
+            if (!clickSoundChecked_) {
+                clickSoundChecked_ = true;
+                std::error_code audioEc{};
+                clickSoundAvailable_ = std::filesystem::exists("assets/audio/click.wav", audioEc) && !audioEc;
+            }
+            if (clickSoundAvailable_) {
                 if (auto audioRes = soundEngine_.PlaySound3D("pick", "assets/audio/click.wav", hit->hitPoint);
                     !audioRes) {
                     BGL_LOG_DEBUG("Audio pick cue skipped: {}", audioRes.error());
