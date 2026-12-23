@@ -46,6 +46,9 @@
 | 5.2 KI-Ausbau (Schwierigkeit, Klassen) | 1.3 | **MUSS** |
 | 5.3 Grafik-/HUD-Polish | 3.x | SOLL |
 | 5.4 TAA & Prewarm | Perf-7 | KANN |
+| 5.5 Beta Gameplay (`Beta-01..07`) | 1.2, 5.1 | SOLL |
+| 5.6 Beta Grafik/Immersion (`Beta-08..14`) | 3.1, 3.5, 5.3 | SOLL |
+| 5.7 Beta UX/Audio/Resilienz (`Beta-15..20`) | 3.4, Perf-10, 5.1 | SOLL |
 
 ### H.5 CLI-Flag-Register (wer führt welches Flag ein)
 | Flag | Status | Eingeführt in |
@@ -1246,8 +1249,94 @@ Für echte Studio-/Photogrammetrie-Drops (sobald online ausgeführt oder Dateien
 1. **Optionales `TAA` (`taa.wgsl` + Subpixel Halton-Jitter in `Camera`):** Historien-Buffer (`RGBA16F`) + Variance-Clamping (`3×3` Nachbarschaft) beseitigt Kantenflimmern an Speichen, Leitplanken und Alpha-Nadelbäumen; im Settings-Menü zwischen `FXAA` und `TAA` wählbar (`taa.wgsl` in `ShaderManager.cpp` & `compile_shaders_spirv.mjs` einbinden!).
 2. **Pipeline-/Shader-Prewarm im Ladebildschirm:** Führe in `LoadStage::ActivateWorld` 1 stummen Offscreen-Warmup-Draw mit aktiven Regen-/Boost-/Partikel-/SSR-Pipelines aus → **null erster Ruckler** beim allerersten Boost oder Tunnel-Eintritt!
 
+### Aufgabe 5.5 — Beta Gameplay & Modus-Tiefe (`Beta-01` bis `Beta-07`)
+
+1. **`Beta-01` Rolling Start & `2.5 s` Start-Ghosting (`RaceWorld.hpp/.cpp`, `RaceSession.hpp/.cpp`, `RacerPrefabManager.cpp`):**
+   - Optionales `bool rollingStart{false}` pro Track/Session: startet beim Übergang in `Racing` bei `0.65 * topSpeed1stGear` (`~36 km/h`) während des Countdowns mit gleitendem `GO!`.
+   - **Startgrid-Kollisionsschutz:** Solange `session.GetState().totalRaceTimeSec < 2.5`, überspringt `RaceWorld::Step` `ResolveCarPairCollision` zwischen Fahrzeugen (`startGhostActive = true`) und rendert überlappende Rivalen leicht transparent (`tint alpha = 0.65`) → keine Massenkarambolage in Sekunde 1!
+
+2. **`Beta-02` Track-Limits, Anti-Cut-Erkennung & Sektor-Strafe (`RaceSession.hpp/.cpp`, `RacerHud.cpp`):**
+   - In `RaceSession::Step`: Tracke `float offTrackAccumSec_` wenn `!car.isAirborne && std::abs(car.d) > curSample.width * 0.5f + 1.35f && car.speedKmh > 60.0f`.
+   - Innenkurven-Abkürzung (`car.d * curSample.curvature > 0.0f` bei starkem Offset `> halfW + 1.4 m` für `> 0.65 s`):
+     - Im `TimeTrial`: setzt `state_.currentLapInvalidated = true` + HUD-Banner `"LAP INVALIDATED (TRACK CUT)"` (`Ghost` & `BestLap` dieser Runde werden nicht gespeichert!).
+     - Im `ArcadeRace`/`GrandPrix`: nach Warnung `0.65 s` greift `cutPenaltyTimerSec_ = 2.0f` (drosselt Boost-Aktivierung + `-20 %` Gas-Cap mit Banner `"CUT PENALTY 2.0s"`).
+
+3. **`Beta-03` Live Sektor-/Strecken-Delta-Leiste gegen Personal Best (`GhostRecorder.hpp/.cpp`, `RacerHud.cpp`):**
+   - Erweitere `GhostRecorder` beim Aufnehmen einer Best-Runde um einen kompakten Abstand-Zeit-Vektor `std::vector<float> splitTimeAt10m_` (1 Float je `10 m` Streckenlänge `s`).
+   - Im HUD (`centerBannerPanel_` / unterhalb `TIME`): Berechne pro Frame `liveDeltaSec = currentLapTimeSec - ghost_.SampleTimeAtS(car.s)` und zeige eine schmale **`+/- 0.00s` Live-Delta-Leiste** (Grün wenn `< 0`, Rot wenn `> 0`), sobald eine gespeicherte Best-Runde existiert!
+
+4. **`Beta-04` Freie Fahrzeug-Lackierung, Bremssattel-Farbe & Kennzeichen-Auswahl (`UserSettings`, `RacerPrefabManager.cpp`, `GarageSelect`):**
+   - Ergänze `struct CarCustomization { glm::vec3 paintRgb{0.08f, 0.34f, 0.85f}; float metallic{0.45f}; float clearcoat{1.0f}; glm::vec3 caliperRgb{0.85f, 0.10f, 0.08f}; uint32_t presetIndex{0}; };` (6 kuratierte Lackierungen + RGB-Regler in `GarageSelect`).
+   - `RacerPrefabManager::ApplyCarCustomization(Scene&, CarVisualRig&, const CarCustomization&)` klont die Material-Slots `Body_Paint` und `Caliper_Mat` instanzspezifisch beim Fahrzeug-Spawn (kein Überschreiben der KI-Rivalen!).
+
+5. **`Beta-05` `Knockout / Eliminator` Spielmodus (`RacerTypes.hpp`, `RaceWorld.cpp`, `RaceSession.cpp`):**
+   - Ergänze `GameMode::Eliminator` (5. Modus): alle `30.0 s` (oder nach jeder Runde bei `4`+ Runden) scheidet das letztplatzierte Auto (`pos == aliveCount`) mit Blink-Warnung `5..0 s` + SFX aus (`RacerEntity::eliminated = true`, bremst sanft aus und wird transparent ausgeblendet); fällt der Spieler auf den letzten Platz beim Timer `0.0`, endet das Rennen als `"KNOCKOUT!"`.
+
+6. **`Beta-06` Post-Race Instant-Replay (`20 s` TV-Streckenkameras) (`RaceWorld.hpp/.cpp`, `RacerApp.cpp`, `ChaseCamController.cpp`):**
+   - Speichere für Spieler + 5 Rivalen pro Frame (gedrosselt auf `20 Hz`) die letzten `400` Posen in einem Ringbuffer (`ReplayFrame { float timeSec; std::array<ReplayCarPose, 6> cars; }`).
+   - Neuer Button `"Watch Replay"` im Finish-Overlay wechselt in `ReplayPlayback`: spielt die letzten `20 s` mit automatischen **TV-Trackside-Kameras** (platziert alle `90 m` erhöht an der Kurvenaußenseite mit `LookAt(playerPos)` + dynamischem Zoom), steuerbar mit `[Space]` Pause / `[Esc/Tab]` Zurück!
+
+7. **`Beta-07` Dynamischer 4-Phasen-Wetterwechsel & Streckenabtrocknung (`RaceWorld.hpp/.cpp`, `RacerApp.cpp`):**
+   - Nutze das bereits vorhandene `RaceWorld::SetDynamicWeather(true)` ([`RaceWorld.hpp`](src/sim/RaceWorld.hpp#L48)) mit einem Optionstoggle `"Weather: Dynamic"`: über `180 s` Rennzeit durchläuft `weatherWetness_` eine sanfte Kurve (`0.0 Dry → 0.45 Drizzle → 1.0 Heavy Storm → 0.25 Drying`).
+   - Kopple in `RacerApp::Run()` Himmelszenith, Wolkenbedeckung (`skybox_.SetProceduralStyle`), `RainLens`, `SSR`-Intensität (`0.22..0.72`) und `weatherParticles_`-Dichte live an `world_.GetWeatherWetness()`!
+
+### Aufgabe 5.6 — Beta Grafik, Kamera & Welt-Immersion (`Beta-08` bis `Beta-14`)
+
+8. **`Beta-08` Pfützen-Verdrängungsspuren & Spritzringe (`SkidmarkPass.cpp`, `skidmark.wgsl`):**
+   - Ergänze `SkidVertex` um `float mode` (`0.0 = Gummiabrieb`, `1.0 = Wasserverdrängungsspur`). Wenn `rainLevel > 0.25f && !car.isAirborne`, emittieren alle 4 Reifen eine matte, leicht aufgehellte Trockenspur (`alpha = 0.38`, schnelleres Ausfaden nach `4.5 s`), plus 2 expandierende Wasser-Wellenringe (`typeId = 2`) beim `PuddleSplash`-Event.
+
+9. **`Beta-09` Stufenlose Bremsscheiben-Glut (`800 K → 1400 K`) (`RacerPrefabManager.cpp`, `ArcadeCar.cpp`):**
+   - Ersetze binäres `rig.brakeGlows[i]->visible = (brakeHeat01 > 0.25f)` ([`RacerPrefabManager.cpp#L544`](src/render/RacerPrefabManager.cpp#L544)) durch dynamische Emissiv-Faktor-Steuerung am geklonten Bremsscheiben-Material (`emissiveFactor = clamp((brakeHeat01 - 0.18f) * 3.8f, 0.0f, 3.2f) * vec3(1.0, 0.28, 0.06)`), gekoppelt mit exponentiellem Abkühlverhalten im `ArcadeCar`.
+
+10. **`Beta-10` Animierte Strecken-Flaggen & Tribünen-Kamerablitze (`pbr.wgsl`, `RacerPrefabManager.cpp`, `RacerApp.cpp`):**
+    - Versehe `start_arch`/`grandstand`/Kurvenposten-Flaggen in `gen_*_props.py` mit dem bestehenden Wind-Flag (`flags & 67108864u`), sodass Banner & Fahnen im Fahrtwind flattern.
+    - Bei `NightNeon`: spawne in `RacerApp::AnimateScenery` alle `0.6–1.4 s` zufällige kurzlebige (`0.07 s`) weiße Kamera-Blitzlicht-Sprites (`SpriteRenderer`) auf den Tribünen-Nodes (`grandstand.glb`)!
+
+11. **`Beta-11` Dynamischer Fahrzeug-Kontaktschatten unter allen 6 Autos (`SkidmarkPass.cpp` oder `TrackPass` Decal-Batch):**
+    - Zeichne pro sichtbarem Auto ein weiches, radial verlaufendes Kontakt-AO-Quad bei `car.trackGroundY + 0.020 m` (rotiert mit `car.yawRad`), das in Tunneln/unter Brücken Bodenhaftung garantiert und sich bei Sprüngen (`car.carY - car.trackGroundY > 0.05 m`) proportional verbreitert und ausfadet (`alpha = exp(-airHeight * 1.4f)`).
+
+12. **`Beta-12` Geschwindigkeitsabhängige Windschutzscheiben-Tropfen & Scheibenwischer-Wischfeld (`PostProcessPassRender.cpp`, `tonemap.wgsl`):**
+    - Erweitere `PostProcessExtraUniforms` um `rainMotionParams = {wetness, speed01, inTunnel01, wiperAngleNorm}`:
+      - Bei `inTunnel01 > 0.5`: neue Regentropfen frieren ein & fließen ab,
+      - Mit steigendem `speed01`: vertikale Gravitation kippt nach oben/außen (realistisches Ablaufen am Glas über `110 km/h`),
+      - In `CockpitCam` löscht der Bogen um `wiperAngleNorm` vorhandene Tropfen dynamisch weg!
+
+13. **`Beta-13` Kamera-Tunneldecken-Kollision & Adaptive Komprimierung (`ChaseCamController.cpp`):**
+    - In `ChaseCamController::Update`: Wenn `sample.isTunnel`, senke `desiredEye.y` sanft via `SmoothMin` auf `min(..., sample.pos.y + 3.25f)` und verkürze `chaseDistM` leicht (`* 0.86f`), sodass auch `ChaseFar` in Tunneln und Brückenunterführungen niemals durch die Decke clippt.
+
+14. **`Beta-14` Nacht-Straßenlaternen- & Startampel-Halos (`SpriteRenderer`, `RacerApp.cpp`):**
+    - Sammle im Umkreis von `140 m` vor der Kamera die bis zu `12` nächsten Straßen-/Tunnel-Laternenpositionen und zeichne dort weiche, additive `SpriteRenderer`-Halos (`radius = 1.6 m`, `alpha = 0.22`) bei `NightNeon`/`Rain` — verleiht Nachtrennen Tiefe ohne globalen Bloom hochzuschrauben!
+
+### Aufgabe 5.7 — Beta UX, Audio-Polish, Accessibility, Resilienz & Telemetry (`Beta-15` bis `Beta-20`)
+
+15. **`Beta-15` Untergrund-Haptic-Texturierung & Auto-Input-Prompt-Switch (`HapticMixer.hpp/.cpp`, `InputRouter.hpp/.cpp`, `RacerHud.cpp`):**
+    - Ergänze `float rumbleStrength{0.85f};` in `UserSettings` & `HapticMixer::SetStrength(float)`. Füge Untergrund-Feedback hinzu (körniges `30 Hz`-Schotter-Rattern bei Runoff, niederfrequentes `14 Hz`-Wummern beim Aquaplaning in tiefen Pfützen).
+    - `InputRouter::GetActiveDeviceHint()` liefert `"Keyboard"` vs. `"Gamepad"` je nach letzter aktiver Eingabe; `RacerHud` tauscht Tasten-Labels automatisch (`[Space]/[W]` ↔ `[A]/[RT]`).
+
+16. **`Beta-16` Minimap-Upgrades (`MinimapPass.cpp`, `minimap.wgsl`): Sektor-Farben, Boost-Pads & Positions-Delta:**
+    - Färbe S1/S2-Übergänge und Ziellinie klar markiert auf dem Spline, zeichne cyan Boost-Pad-Striche direkt auf die Minimap, skaliere den Zoom geschwindigkeitsabhängig (`120 m` langsam → `195 m` Highspeed) und blende bei Positionswechsel `▲ +1` / `▼ -1` für `1.2 s` am Positions-Label ein.
+
+17. **`Beta-17` Barrierefreiheit: Farbenblinden-Modi, HUD-Skalierung & `KM/H`/`MPH`-Umschaltung (`RacerHud.cpp`, `MinimapPass.cpp`):**
+    - In `UserSettings`: `hudScale` (`0.85f..1.25f`), `useMph` (`true`: `* 0.621371f` + `"MPH"`), und `colorblindPalette` (`Standard`, `Deuteranopia`, `Tritanopia`) für Split-Banners, Boost-Bar und Minimap-Gegnerfarben.
+
+18. **`Beta-18` Erste-Start GPU-Auto-Detect & Frame-Time-Schutz (`RacerApp.cpp`, `EngineCore.cpp`):**
+    - Falls `data/settings.json` beim Start fehlt: Wähle automatisch anhand `device->GetAdapterName()` & `caps_.supportsTimestampQueries` ein passendes Start-Preset (`SwiftShader/llvmpipe/Intel UHD` → `LowWasm` oder `BalancedWebGpu`; dedizierte GPU → `BalancedWebGpu`/`RealisticHigh`).
+    - Übersteigt `gpuTotalMs > 28.0 ms` für `120` zusammenhängende Frames (kein Pause/Laden), schaltet das Auto-Tuning optional 1 Qualitätsstufe herunter und informiert per Toast (`"Performance adjusted to Balanced"`).
+
+19. **`Beta-19` In-Game Beta-Diagnose-Report (`[F9]`) (`RacerApp.cpp`):**
+    - Tastendruck `F9` (oder Button `"Save Bug Report"` im `Tab`-Menü) erstellt atomar einen Ordner `logs/beta_report_<timestamp>/` mit:
+      - `screenshot.png` (via `SaveScreenshotPng`),
+      - `state.json` (Track, Auto, Preset, Adapter, WebGPU/Vulkan, `car.{s,d,speedKmh,fps}`, `GpuFrameProfiler`-Timings + `AudioStats`),
+      - Kopie der aktuellen `bgl.log` (letzte 250 Zeilen) + UI-Toast `"Bug Report saved!"`.
+
+20. **`Beta-20` Dynamische Renn-Audio-Dramaturgie & Strecken-Musik (`RacerAudio.hpp/.cpp`, `SoundEngine.hpp/.cpp`):**
+    - Verknüpfe `SoundEngine` (Aufgabe 3.4) mit Renn-Momenten:
+      - Steigender **Countdown-Spannungs-Ton** (`3-2-1`) + druckvoller **Final-Lap-Stinger**,
+      - Weiches `AudioBus::Engine`/`Sfx` Low-Pass-Sweeping beim Ein-/Ausfahren in Tunnel & unter Brücken + **Finish-Fanfare + Siegerehrungs-Ambience**,
+      - Optionale gestreamte Musik (`AudioBus::Music`, pro Biom eigene Spur oder Loop, direkt per **`[M]`** stummschaltbar + Lautstärkeregler in `Settings`).
+
 - **Gate Phase 5:**
-  - Ergänze 3 Unit-Tests (`ReverseTrackPreservesBoostPadsAndBarriers`, `GrandPrixScoresAndAdvancesFourRounds`, `AiDifficultyAndManualGearboxWork`).
+  - Ergänze 5 Unit-Tests (`ReverseTrackPreservesBoostPadsAndBarriers`, `GrandPrixScoresAndAdvancesFourRounds`, `AiDifficultyAndManualGearboxWork`, `TrackCutInvalidatesTimeTrialLapAndWarns`, `GhostDeltaAt10mSamplesMonotonically`).
   ```bash
   NAGA_WASM_PATH=/tmp/naga_tools/node_modules/naga-wasm/dist/node.js node engine/scripts/compile_shaders_spirv.mjs && \
   NAGA_WASM_PATH=/tmp/naga_tools/node_modules/naga-wasm/dist/node.js node engine/scripts/compile_shaders_spirv.mjs --check && \
