@@ -12,7 +12,21 @@
     "gearTopSpeedsKmh": [52.0, 94.0, 138.0, 182.0, 226.0, 288.0],
     "gearDownHysteresisKmh": 8.0,
     "carHalfWidthM": 1.05,
-    "wheelRadiusM": 0.34
+    "wheelRadiusM": 0.34,
+    "massKg": 1320.0,
+    "yawInertiaKgM2": 2350.0,
+    "wheelbaseM": 2.60,
+    "trackWidthM": 1.68,
+    "cgHeightM": 0.45,
+    "frontWeightBias": 0.50,
+    "dragAreaCdA": 0.72,
+    "downforceAreaClA": 0.55,
+    "peakEngineTorqueNm": 495.0,
+    "gearRatios": [3.62, 2.42, 1.76, 1.35, 1.09, 0.90],
+    "finalDriveRatio": 3.73,
+    "tireGripMu": 1.07,
+    "corneringStiffnessNPerRad": 74000.0,
+    "brakeBiasFront": 0.62
   },
   "drift": {
     "minEntryKmh": 82.0,

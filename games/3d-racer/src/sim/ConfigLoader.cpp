@@ -103,6 +103,44 @@ bgl::core::Result<void> ConfigLoader::ValidateCarConfig(const CarConfig& cfg) {
         return r;
     if (auto r = checkPos(p.wheelRadiusM, "wheelRadiusM"); !r)
         return r;
+    if (!std::isfinite(p.massKg) || p.massKg <= 100.0f) {
+        return std::unexpected("massKg must be > 100");
+    }
+    if (!std::isfinite(p.yawInertiaKgM2) || p.yawInertiaKgM2 <= 100.0f) {
+        return std::unexpected("yawInertiaKgM2 must be > 100");
+    }
+    if (!std::isfinite(p.wheelbaseM) || p.wheelbaseM <= 0.5f) {
+        return std::unexpected("wheelbaseM must be > 0.5");
+    }
+    if (!std::isfinite(p.trackWidthM) || p.trackWidthM <= 0.5f) {
+        return std::unexpected("trackWidthM must be > 0.5");
+    }
+    if (auto r = checkPos(p.cgHeightM, "cgHeightM"); !r)
+        return r;
+    if (!std::isfinite(p.frontWeightBias) || p.frontWeightBias <= 0.2f || p.frontWeightBias >= 0.8f) {
+        return std::unexpected("frontWeightBias must be in (0.2, 0.8)");
+    }
+    if (auto r = checkNonNeg(p.dragAreaCdA, "dragAreaCdA"); !r)
+        return r;
+    if (auto r = checkNonNeg(p.downforceAreaClA, "downforceAreaClA"); !r)
+        return r;
+    if (auto r = checkPos(p.peakEngineTorqueNm, "peakEngineTorqueNm"); !r)
+        return r;
+    for (float ratio : p.gearRatios) {
+        if (!std::isfinite(ratio) || ratio <= 0.1f) {
+            return std::unexpected("gearRatios values must be > 0.1");
+        }
+    }
+    if (auto r = checkPos(p.finalDriveRatio, "finalDriveRatio"); !r)
+        return r;
+    if (!std::isfinite(p.tireGripMu) || p.tireGripMu <= 0.2f) {
+        return std::unexpected("tireGripMu must be > 0.2");
+    }
+    if (auto r = checkPos(p.corneringStiffnessNPerRad, "corneringStiffnessNPerRad"); !r)
+        return r;
+    if (!std::isfinite(p.brakeBiasFront) || p.brakeBiasFront <= 0.2f || p.brakeBiasFront >= 0.9f) {
+        return std::unexpected("brakeBiasFront must be in (0.2, 0.9)");
+    }
 
     for (size_t i = 0; i < p.gearTopSpeedsKmh.size(); ++i) {
         if (!std::isfinite(p.gearTopSpeedsKmh[i]) || p.gearTopSpeedsKmh[i] <= 0.0f) {
@@ -259,6 +297,23 @@ bgl::core::Result<CarConfig> ConfigLoader::LoadCarConfig(const std::filesystem::
             cfg.physics.gearDownHysteresisKmh = p.value("gearDownHysteresisKmh", cfg.physics.gearDownHysteresisKmh);
             cfg.physics.carHalfWidthM = p.value("carHalfWidthM", cfg.physics.carHalfWidthM);
             cfg.physics.wheelRadiusM = p.value("wheelRadiusM", cfg.physics.wheelRadiusM);
+            cfg.physics.massKg = p.value("massKg", cfg.physics.massKg);
+            cfg.physics.yawInertiaKgM2 = p.value("yawInertiaKgM2", cfg.physics.yawInertiaKgM2);
+            cfg.physics.wheelbaseM = p.value("wheelbaseM", cfg.physics.wheelbaseM);
+            cfg.physics.trackWidthM = p.value("trackWidthM", cfg.physics.trackWidthM);
+            cfg.physics.cgHeightM = p.value("cgHeightM", cfg.physics.cgHeightM);
+            cfg.physics.frontWeightBias = p.value("frontWeightBias", cfg.physics.frontWeightBias);
+            cfg.physics.dragAreaCdA = p.value("dragAreaCdA", cfg.physics.dragAreaCdA);
+            cfg.physics.downforceAreaClA = p.value("downforceAreaClA", cfg.physics.downforceAreaClA);
+            cfg.physics.peakEngineTorqueNm = p.value("peakEngineTorqueNm", cfg.physics.peakEngineTorqueNm);
+            if (!ReadFloatArray(p, "gearRatios", cfg.physics.gearRatios)) {
+                return std::unexpected("Invalid gearRatios array");
+            }
+            cfg.physics.finalDriveRatio = p.value("finalDriveRatio", cfg.physics.finalDriveRatio);
+            cfg.physics.tireGripMu = p.value("tireGripMu", cfg.physics.tireGripMu);
+            cfg.physics.corneringStiffnessNPerRad =
+                p.value("corneringStiffnessNPerRad", cfg.physics.corneringStiffnessNPerRad);
+            cfg.physics.brakeBiasFront = p.value("brakeBiasFront", cfg.physics.brakeBiasFront);
         }
         if (j.contains("drift")) {
             const auto& d = j.at("drift");

@@ -36,6 +36,7 @@ struct AiRivalEntity {
     float targetLaneD{0.0f};
     float laneChangeTimer{0.0f};
     float nearMissCooldown{0.0f};
+    int32_t hardImpactCount{0};
 };
 
 class AiRivalController {

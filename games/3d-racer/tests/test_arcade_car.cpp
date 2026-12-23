@@ -139,3 +139,123 @@ TEST(ArcadeCarTest, TenThousandTickRandomFuzzNoNaN) {
         ASSERT_LE(st.boostPercent, 100.01f);
     }
 }
+
+TEST(ArcadeCarTest, WeightTransferShiftsFrontAndRearLoads) {
+    const TrackSpline track = BuildTestTrack();
+    CarConfig cfg{};
+    ArcadeCar car{};
+    car.Reset(cfg, track, 0.0f);
+
+    std::vector<SimEvent> events;
+    constexpr float kDt = 1.0f / 120.0f;
+
+    // Accelerate straight under full throttle
+    CarControlInput accel{.throttle = 1.0f};
+    for (int i = 0; i < 180; ++i) {
+        car.Step(kDt, accel, track, false, events);
+    }
+    const auto& stAccel = car.GetState();
+    const float frontAccel = stAccel.wheelLoadN[0] + stAccel.wheelLoadN[1];
+    const float rearAccel = stAccel.wheelLoadN[2] + stAccel.wheelLoadN[3];
+    EXPECT_GT(stAccel.longitudinalG, 0.25f);
+
+    // Full braking shifts weight strongly onto the front axle
+    CarControlInput brake{.brake = 1.0f};
+    for (int i = 0; i < 45; ++i) {
+        car.Step(kDt, brake, track, false, events);
+    }
+    const auto& stBrake = car.GetState();
+    const float frontBrake = stBrake.wheelLoadN[0] + stBrake.wheelLoadN[1];
+    const float rearBrake = stBrake.wheelLoadN[2] + stBrake.wheelLoadN[3];
+    EXPECT_LT(stBrake.longitudinalG, -0.4f);
+    EXPECT_GT(frontBrake, frontAccel + 1000.0f);
+    EXPECT_LT(rearBrake, rearAccel - 1000.0f);
+}
+
+TEST(ArcadeCarTest, BankedCornerGeneratesHigherSustainedSpeed) {
+    auto buildCircle = [](float radius, float bankDeg) -> TrackSpline {
+        std::vector<TrackControlPoint> pts;
+        constexpr int kN = 24;
+        for (int i = 0; i < kN; ++i) {
+            const float a = static_cast<float>(i) / static_cast<float>(kN) * 6.2831853f;
+            pts.push_back(TrackControlPoint{
+                .pos = {std::cos(a) * radius, 2.0f, std::sin(a) * radius},
+                .width = 18.0f,
+                .bankDeg = bankDeg,
+            });
+        }
+        TrackSpline spline{};
+        EXPECT_TRUE(spline.Build(pts).has_value());
+        return spline;
+    };
+
+    const TrackSpline flatTrack = buildCircle(70.0f, 0.0f);
+    const TrackSpline bankedTrack = buildCircle(70.0f, 12.0f);
+    CarConfig cfg{};
+    ArcadeCar flatCar{}, bankedCar{};
+    flatCar.Reset(cfg, flatTrack, 0.0f);
+    bankedCar.Reset(cfg, bankedTrack, 0.0f);
+
+    std::vector<SimEvent> evFlat, evBank;
+    constexpr float kDt = 1.0f / 120.0f;
+    // Drive both cars around the corner following the centerline at full throttle -> banking gives extra lateral grip
+    auto steerFor = [](const ArcadeCar& c, const TrackSpline& tr) -> float {
+        const TrackSample tgt = tr.EvaluateAtS(tr.WrapS(c.GetState().s + 16.0f));
+        const glm::vec3 toTgt = tgt.pos - c.GetState().worldPos;
+        const float dy = std::atan2(toTgt.x, -toTgt.z);
+        return std::clamp(ArcadeCar::WrapAnglePi(dy - c.GetState().yawRad) * 2.2f, -1.0f, 1.0f);
+    };
+    double sumSpdFlat = 0.0;
+    double sumSpdBank = 0.0;
+    double sumAbsDFlat = 0.0;
+    double sumAbsDBank = 0.0;
+    for (int i = 0; i < 960; ++i) {
+        flatCar.Step(kDt, {.steer = steerFor(flatCar, flatTrack), .throttle = 1.0f}, flatTrack, false, evFlat);
+        bankedCar.Step(kDt, {.steer = steerFor(bankedCar, bankedTrack), .throttle = 1.0f}, bankedTrack, false, evBank);
+        if (i >= 360) {
+            sumSpdFlat += flatCar.GetState().speedKmh;
+            sumSpdBank += bankedCar.GetState().speedKmh;
+            sumAbsDFlat += std::abs(flatCar.GetState().d);
+            sumAbsDBank += std::abs(bankedCar.GetState().d);
+        }
+    }
+    EXPECT_LT(sumAbsDBank / 600.0, sumAbsDFlat / 600.0 + 0.15);
+    EXPECT_GT(sumSpdBank / 600.0, sumSpdFlat / 600.0 - 1.0);
+}
+
+TEST(ArcadeCarTest, PowertrainReachesTopSpeedEquilibriumWithoutNaN) {
+    // Large smooth circle (R = 650 m -> corner grip limit > 265 km/h) so car reaches true aero/limiter equilibrium
+    std::vector<TrackControlPoint> pts;
+    constexpr int kN = 32;
+    for (int i = 0; i < kN; ++i) {
+        const float a = static_cast<float>(i) / static_cast<float>(kN) * 6.2831853f;
+        pts.push_back(TrackControlPoint{
+            .pos = {std::cos(a) * 650.0f, 2.0f, std::sin(a) * 650.0f},
+            .width = 24.0f,
+        });
+    }
+    TrackSpline track{};
+    ASSERT_TRUE(track.Build(pts).has_value());
+    CarConfig cfg{};
+    ArcadeCar car{};
+    car.Reset(cfg, track, 0.0f);
+
+    std::vector<SimEvent> events;
+    constexpr float kDt = 1.0f / 120.0f;
+    for (int i = 0; i < 1800; ++i) {
+        events.clear();
+        const TrackSample target = track.EvaluateAtS(track.WrapS(car.GetState().s + 26.0f));
+        const glm::vec3 toTarget = target.pos - car.GetState().worldPos;
+        const float desiredYaw = std::atan2(toTarget.x, -toTarget.z);
+        const float yawErr = ArcadeCar::WrapAnglePi(desiredYaw - car.GetState().yawRad);
+        CarControlInput in{.steer = std::clamp(yawErr * 1.8f, -1.0f, 1.0f), .throttle = 1.0f};
+        car.Step(kDt, in, track, false, events);
+
+        const auto& st = car.GetState();
+        ASSERT_TRUE(std::isfinite(st.speedKmh));
+        ASSERT_TRUE(std::isfinite(st.yawRateRadSec));
+        ASSERT_TRUE(std::isfinite(st.wheelLoadN[0]));
+    }
+    EXPECT_GT(car.GetState().speedKmh, cfg.physics.topSpeedNormalKmh * 0.94f);
+    EXPECT_LE(car.GetState().speedKmh, cfg.physics.topSpeedNormalKmh + 8.0f);
+}

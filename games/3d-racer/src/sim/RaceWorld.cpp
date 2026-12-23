@@ -48,8 +48,11 @@ void ResolveCarPairCollision(ArcadeCar& carA, ArcadeCar& carB, const TrackSpline
     if (absDs < 4.1f && absDd < 2.05f) {
         const float pushSign{(ddSigned >= 0.0f) ? 1.0f : -1.0f};
         const float overlap{(2.05f - absDd) * 0.55f};
+        const float latImpulse{std::clamp(0.25f + overlap * 0.6f, 0.20f, 0.75f)};
         carA.ApplyExternalBump(pushSign * overlap, 0.025f, track);
         carB.ApplyExternalBump(-pushSign * overlap, 0.025f, track);
+        carA.ApplyLateralImpulse(pushSign * latImpulse, -pushSign * 0.05f);
+        carB.ApplyLateralImpulse(-pushSign * latImpulse, pushSign * 0.05f);
         outCollided = true;
     }
 }

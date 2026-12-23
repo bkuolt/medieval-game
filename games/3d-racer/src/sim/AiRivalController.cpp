@@ -35,6 +35,7 @@ void AiRivalController::Reset(const CarConfig& baseConfig, const TrackSpline& tr
         r.lap = 1;
         r.sectorMask = 0u;
         r.nearMissCooldown = 0.0f;
+        r.hardImpactCount = 0;
         // Grid positions: P1 at s = 28 m down to P5 at s = 8 m (Player is P6 at s = 2.0 m)
         const float gridS{28.0f - static_cast<float>(i) * 5.0f};
         const float gridD{(i % 2 == 0) ? -2.8f : 2.8f};
@@ -65,44 +66,69 @@ void AiRivalController::Step(float dt, const TrackSpline& track, bool controlsLo
 
         CarControlInput input{};
         if (!controlsLocked) {
-            const TrackSample nearSample{track.EvaluateAtS(track.WrapS(r.prevState.s + 12.0f))};
-            const TrackSample farSample{track.EvaluateAtS(track.WrapS(r.prevState.s + 28.0f))};
+            const float curvAheadPeak{std::max(std::abs(track.EvaluateAtS(track.WrapS(r.prevState.s + 12.0f)).curvature),
+                                               std::abs(track.EvaluateAtS(track.WrapS(r.prevState.s + 26.0f)).curvature))};
+            const float lookScale{(curvAheadPeak > 0.015f) ? 0.38f : 0.55f};
+            const float lookNearM{std::clamp(r.prevState.speedMs * lookScale, 9.0f, 34.0f)};
+            const float lookFarM{std::max(lookNearM + 18.0f, 32.0f)};
+            const TrackSample nearSample{track.EvaluateAtS(track.WrapS(r.prevState.s + lookNearM))};
+            const TrackSample farSample{track.EvaluateAtS(track.WrapS(r.prevState.s + lookFarM))};
 
             // Dynamic lane selection + simple overtaking avoidance
             r.laneChangeTimer -= dt;
             if (r.laneChangeTimer <= 0.0f) {
                 r.laneChangeTimer = 2.4f + static_cast<float>(i) * 0.45f;
                 // Hug apex on curved sections
-                const float apexShift{-std::clamp(farSample.curvature * 240.0f, -3.2f, 3.2f)};
-                r.targetLaneD = std::clamp(apexShift + r.profile.preferredLaneD * 0.35f, -3.8f, 3.8f);
+                const float apexShift{-std::clamp(farSample.curvature * 190.0f, -2.6f, 2.6f)};
+                r.targetLaneD = std::clamp(apexShift + r.profile.preferredLaneD * 0.25f, -3.2f, 3.2f);
             }
             // Avoid player or other AI rivals close ahead/beside
             const float dsToPlayer{static_cast<float>(playerProgressS - r.totalProgressS)};
             if (dsToPlayer > -3.0f && dsToPlayer < 14.0f && std::abs(r.prevState.d - playerD) < 2.6f) {
-                r.targetLaneD = (playerD >= 0.0f) ? -3.2f : 3.2f;
+                r.targetLaneD = (playerD >= 0.0f) ? -2.8f : 2.8f;
             }
             for (size_t j{0}; j < kNumRivals; ++j) {
                 if (j == i) continue;
                 const float dsOther{track.SignedDeltaS(r.prevState.s, rivals_[j].prevState.s)};
                 if (dsOther > 0.5f && dsOther < 12.0f && std::abs(r.prevState.d - rivals_[j].prevState.d) < 2.2f) {
-                    r.targetLaneD = (rivals_[j].prevState.d >= 0.0f) ? -3.0f : 3.0f;
+                    r.targetLaneD = (rivals_[j].prevState.d >= 0.0f) ? -2.6f : 2.6f;
                     break;
                 }
             }
 
-            const glm::vec3 targetPos{nearSample.pos + nearSample.right * r.targetLaneD};
+            // Clamp target lane comfortably inside track walls (pull back to center near walls or tight hairpins)
+            const float maxSafeLane{std::max(1.0f, nearSample.width * 0.5f - 2.9f)};
+            const bool nearWall{std::abs(r.prevState.d) > (nearSample.width * 0.5f - 2.9f)};
+            const float hairpinCenterFactor{(curvAheadPeak > 0.014f || nearWall) ? 0.25f : 1.0f};
+            const float targetD{std::clamp(r.targetLaneD * hairpinCenterFactor, -maxSafeLane, maxSafeLane)};
+            const glm::vec3 targetPos{nearSample.pos + nearSample.right * targetD};
             const glm::vec3 toTarget{targetPos - r.prevState.worldPos};
             const float desiredYaw{YawFromDirXZ(toTarget)};
             const float yawErr{ArcadeCar::WrapAnglePi(desiredYaw - r.prevState.yawRad)};
 
-            input.steer = std::clamp(yawErr * 1.95f, -1.0f, 1.0f);
+            const float steerGain{(curvAheadPeak > 0.014f || nearWall)
+                                      ? 1.95f
+                                      : glm::mix(1.95f, 1.35f, std::clamp(r.prevState.speedKmh / 200.0f, 0.0f, 1.0f))};
+            input.steer = std::clamp(yawErr * steerGain, -1.0f, 1.0f);
             input.throttle = 1.0f;
 
-            // Auto-drift on sharper corners
-            const float curvAbs{std::max(std::abs(nearSample.curvature), std::abs(farSample.curvature))};
-            if (curvAbs > 0.0085f && r.prevState.speedKmh > 125.0f && std::abs(input.steer) > 0.42f) {
-                input.driftHeld = true;
+            // Look-ahead corner braking for realistic tire physics (not overridden by rubberbanding)
+            bool needCornerBrake{false};
+            const float muEff{std::max(0.35f, r.car.GetConfig().physics.tireGripMu * wetGripFactor * 0.58f)};
+            const float maxDecel{0.62f * muEff * 9.81f};
+            for (float dist : {0.0f, 12.0f, 24.0f, 38.0f, 56.0f, 78.0f, 100.0f}) {
+                const float curvAtDist{std::abs(track.EvaluateAtS(track.WrapS(r.prevState.s + dist)).curvature)};
+                const float vMax{std::sqrt(muEff * 9.81f / std::max(curvAtDist, 1e-4f))};
+                const float vReq{std::sqrt(vMax * vMax + 2.0f * maxDecel * dist)};
+                if (r.prevState.speedMs > vReq) {
+                    needCornerBrake = true;
+                    input.throttle = 0.0f;
+                    input.brake = std::max(input.brake, std::clamp((r.prevState.speedMs - vReq) / 4.5f, 0.25f, 1.0f));
+                }
             }
+
+            // Controlled auto-drift only on moderate corners in Phase 5.2 (grip driving keeps hairpins clean)
+            (void)farSample;
 
             // Fair rubberbanding (disabled in final 300 m of last lap!)
             const bool inFinalStretch{(totalRaceDist - playerProgressS) < 300.0 ||
@@ -110,9 +136,11 @@ void AiRivalController::Step(float dt, const TrackSpline& track, bool controlsLo
             if (!inFinalStretch) {
                 const double gapM{r.totalProgressS - playerProgressS};
                 if (gapM > 85.0) {
-                    input.throttle = 0.84f;
+                    if (!needCornerBrake) {
+                        input.throttle = 0.84f;
+                    }
                 } else if (gapM < -75.0) {
-                    if (r.prevState.boostPercent >= 35.0f) {
+                    if (!needCornerBrake && r.prevState.boostPercent >= 35.0f) {
                         input.boostPressed = true;
                         input.boostHeld = true;
                     }
@@ -127,6 +155,11 @@ void AiRivalController::Step(float dt, const TrackSpline& track, bool controlsLo
 
         scratchEvents_.clear();
         r.car.Step(dt, input, track, controlsLocked, scratchEvents_);
+        for (const auto& ev : scratchEvents_) {
+            if (ev.type == SimEventType::WallHardImpact) {
+                ++r.hardImpactCount;
+            }
+        }
 
         // Track continuous total progress with sectorMask anti-false-lap protection
         const float curS{r.car.GetState().s};

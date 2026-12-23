@@ -136,6 +136,20 @@ struct CarPhysicsConfig {
     float gearDownHysteresisKmh{8.0f};
     float carHalfWidthM{1.05f};
     float wheelRadiusM{0.34f};
+    float massKg{1420.0f};
+    float yawInertiaKgM2{2550.0f};
+    float wheelbaseM{2.64f};
+    float trackWidthM{1.66f};
+    float cgHeightM{0.46f};
+    float frontWeightBias{0.52f};       // 0.53 coupe, 0.50 apex_s, 0.44 phantom_r
+    float dragAreaCdA{0.68f};           // Cd * FrontalArea (m^2)
+    float downforceAreaClA{0.45f};      // Cl * FrontalArea (m^2)
+    float peakEngineTorqueNm{455.0f};
+    std::array<float, 6> gearRatios{3.45f, 2.28f, 1.66f, 1.28f, 1.04f, 0.86f};
+    float finalDriveRatio{3.73f};
+    float tireGripMu{1.12f};
+    float corneringStiffnessNPerRad{76000.0f};
+    float brakeBiasFront{0.62f};
 };
 
 struct CarDriftConfig {
@@ -268,6 +282,15 @@ struct ArcadeCarState {
     int32_t apexCount{0};
     float wallHitAngleDeg{0.0f};
     int32_t lastBoostPadId{-1};
+
+    float yawRateRadSec{0.0f};
+    float vForwardMs{0.0f};
+    float vLateralMs{0.0f};
+    float lateralG{0.0f};
+    float longitudinalG{0.0f};
+    float gearShiftCutTimer{0.0f};
+    std::array<float, 4> wheelLoadN{3500.0f, 3500.0f, 3500.0f, 3500.0f}; // FL, FR, RL, RR
+    std::array<float, 4> wheelSlipRatio{0.0f, 0.0f, 0.0f, 0.0f};
 };
 
 enum class SimEventType : uint8_t {

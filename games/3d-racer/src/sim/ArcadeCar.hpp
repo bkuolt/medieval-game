@@ -22,6 +22,7 @@ public:
     void SetSlipstreamStrength(float strength01) noexcept { slipstreamStrength_ = std::clamp(strength01, 0.0f, 1.0f); }
     void SetWetGripFactor(float gripFactor) noexcept { wetGripFactor_ = std::clamp(gripFactor, 0.55f, 1.0f); }
     void ApplyExternalBump(float deltaD, float speedLossFrac, const TrackSpline& track) noexcept;
+    void ApplyLateralImpulse(float deltaVLatMs, float yawKickRadSec) noexcept;
     void ApplyRearEndImpulse(float deltaSpeedMs, float pitchKickRad) noexcept;
     void AddBonusPointsAndBoost(int32_t pts, float boostPct) noexcept;
     void RefreshDriftComboWindow() noexcept;
@@ -66,6 +67,13 @@ private:
     int32_t lastDriftDir_{0};
 
     float smoothedTurnRate_{0.0f};
+    float yawRate_{0.0f};
+    float vForward_{0.0f};
+    float vLateral_{0.0f};
+    float filteredAx_{0.0f};
+    float filteredAy_{0.0f};
+    float shiftCutTimer_{0.0f};
+    float shiftPitchKick_{0.0f};
     float slipstreamStrength_{0.0f};
     float wetGripFactor_{1.0f};
     float wheelAirSpinRate_{0.0f};
