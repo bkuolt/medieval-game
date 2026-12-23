@@ -26,6 +26,12 @@ struct AudioEmitterComponent {
     float pitch{1.0f};
     bool autoPlay{true};
     bool started{false};
+    float minDistance{3.0f};
+    float maxDistance{160.0f};
+    float rolloff{1.0f};
+    float dopplerFactor{1.0f};
+    glm::vec3 prevWorldPos{0.0f};
+    bool hasPrevPos{false};
 };
 
 /**

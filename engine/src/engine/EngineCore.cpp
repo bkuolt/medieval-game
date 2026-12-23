@@ -205,11 +205,16 @@ void EngineCore::SyncCameraAndListener() noexcept {
         static_cast<float>(gpuContext_.GetWidth()) / std::max(1.0f, static_cast<float>(gpuContext_.GetHeight()));
     camera_.Update(aspect);
 
-    const glm::vec3 forwardDelta{camera_.GetTarget() - camera_.GetPosition()};
+    const glm::vec3 camPos{camera_.GetPosition()};
+    const glm::vec3 forwardDelta{camera_.GetTarget() - camPos};
     const float forwardLenSq{glm::dot(forwardDelta, forwardDelta)};
     const glm::vec3 forwardDir =
         (forwardLenSq > 1e-8f) ? (forwardDelta / std::sqrt(forwardLenSq)) : glm::vec3{0.0f, 0.0f, -1.0f};
-    soundEngine_.UpdateListener(camera_.GetPosition(), forwardDir);
+    const float safeDt{std::max(lastDeltaTime_, 0.0005f)};
+    const glm::vec3 listenerVel = hasPrevListenerPos_ ? ((camPos - prevListenerPos_) / safeDt) : glm::vec3{0.0f};
+    prevListenerPos_ = camPos;
+    hasPrevListenerPos_ = true;
+    soundEngine_.UpdateListener(camPos, forwardDir, camera_.GetUp(), listenerVel);
 }
 
 void EngineCore::AddRenderFeature(std::shared_ptr<gpu::IRenderFeature> feature) {
@@ -281,14 +286,31 @@ void EngineCore::UpdateSimulation(float deltaTime) {
             if (!entry.component.started && entry.component.autoPlay) {
                 entry.component.started = true;
                 (void)soundEngine_.PlaySound3D(entry.component.soundId, entry.component.filePath, pos,
-                                               entry.component.loop);
+                                               entry.component.loop, audio::AudioBus::Ambience);
                 soundEngine_.SetVolume(entry.component.soundId, entry.component.volume);
                 soundEngine_.SetPitch(entry.component.soundId, entry.component.pitch);
+                soundEngine_.SetEmitterSpatialParams(entry.component.soundId,
+                                                     audio::AudioSpatialParams{
+                                                         .minDistance = entry.component.minDistance,
+                                                         .maxDistance = entry.component.maxDistance,
+                                                         .rolloff = entry.component.rolloff,
+                                                         .dopplerFactor = entry.component.dopplerFactor,
+                                                     });
+                entry.component.prevWorldPos = pos;
+                entry.component.hasPrevPos = true;
             } else if (entry.component.started) {
                 soundEngine_.SetEmitterPosition(entry.component.soundId, pos);
+                if (entry.component.hasPrevPos) {
+                    const glm::vec3 vel{(pos - entry.component.prevWorldPos) / std::max(safeDt, 0.0005f)};
+                    soundEngine_.SetEmitterVelocity(entry.component.soundId, vel);
+                }
+                entry.component.prevWorldPos = pos;
+                entry.component.hasPrevPos = true;
             }
         }
     }
+
+    soundEngine_.Update(safeDt);
 
     pipelineManager_.AdvanceWeatherTime(safeDt);
     pipelineManager_.UpdateAutoLod(safeDt);

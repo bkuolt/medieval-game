@@ -790,6 +790,9 @@ void RacerApp::PumpEventsAndInput(float rawDt) {
                 } else if (ev.key.keysym.sym == SDLK_v && loadStage_ == LoadStage::Done) {
                     chaseCam_.CycleMode();
                     hud_.ShowModeToast("CAMERA CHANGED");
+                } else if (ev.key.keysym.sym == SDLK_m && loadStage_ == LoadStage::Done) {
+                    audio_.SetMusicMuted(!audio_.IsMusicMuted());
+                    hud_.ShowModeToast(audio_.IsMusicMuted() ? "MUSIC: OFF" : "MUSIC: ON");
                 } else if (ev.key.keysym.sym == SDLK_h && loadStage_ == LoadStage::Done) {
                     photoMode_ = !photoMode_;
                     photoDofMode_ = photoMode_;
@@ -1242,11 +1245,16 @@ int RacerApp::Run() {
         }
 
         std::array<glm::vec3, sim::AiRivalController::kNumRivals> rivalPositions{};
+        std::array<glm::vec3, sim::AiRivalController::kNumRivals> rivalVelocities{};
         for (size_t i{0}; i < world_.GetRivals().size(); ++i) {
-            rivalPositions[i] = world_.GetRivals()[i].car.GetState().worldPos;
+            const auto& rs{world_.GetRivals()[i].car.GetState()};
+            rivalPositions[i] = rs.worldPos;
+            rivalVelocities[i] = glm::vec3{std::sin(rs.yawRad), 0.0f, -std::cos(rs.yawRad)} * rs.speedMs;
         }
+        const bool inInteriorCam{chaseCam_.GetMode() == CameraViewMode::HoodCam};
         audio_.Update(world_.GetCarState(), world_.GetSessionState(), world_.GetLastEvents(), lastThrottleInput_,
-                      paused_ || photoMode_, isRain_, world_.GetTrackDef().theme.hasOcean, rivalPositions, dtFloat);
+                      paused_ || photoMode_, isRain_, world_.GetTrackDef().theme.hasOcean, rivalPositions, dtFloat,
+                      inInteriorCam, rivalVelocities);
         skybox_.AdvanceCloudTime(dtFloat);
         pipelineManager_.SetWeatherTime(elapsedTime_);
         UpdateSimulation(dtFloat);

@@ -1,6 +1,7 @@
 /**
  * @file RacerAudio.cpp
- * @brief Real-time RPM pitch modulation, tire screech, surf ambience, and event-driven SFX one-shots.
+ * @brief 3-band RPM engine crossfade, DSP tunnel reverb, cockpit LPF, sidechain ducking, surface roll,
+ *        Doppler 3D rival engines, and preloaded zero-stall SFX one-shots.
  */
 #include "render/RacerAudio.hpp"
 #include "core/Log.hpp"
@@ -29,21 +30,85 @@ bgl::core::Result<void> RacerAudio::Initialize(bgl::audio::SoundEngine& engine, 
         return {};
     }
 
-    EnsureLoop("engine", "engine_loop.wav", 0.30f * masterVol_ * engineVol_, 0.75f);
-    EnsureLoop("screech", "tire_screech_loop.wav", 0.0f, 0.95f);
-    EnsureLoop("scrape", "wall_scrape_loop.wav", 0.0f, 0.90f);
-    EnsureLoop("boost_loop", "boost_loop.wav", 0.0f, 1.0f);
-    EnsureLoop("curb", "curb_rumble_loop.wav", 0.0f, 0.90f);
-    EnsureLoop("wind", "wind_rush_loop.wav", 0.0f, 1.0f);
-    EnsureLoop("ocean", "ocean_surf_loop.wav", 0.14f * masterVol_ * sfxVol_, 1.0f);
-    EnsureLoop("rain", "rain_loop.wav", 0.0f, 1.0f);
-    EnsureLoop("slipstream", "slipstream_loop.wav", 0.0f, 1.0f);
-    EnsureLoop("tunnel", "tunnel_ambience_loop.wav", 0.0f, 1.0f);
-    BGL_LOG_INFO("RacerAudio initialized from '{}'.", audioDir_);
+    // Apply initial mixing bus levels
+    SetVolumes(masterVol_, engineVol_, sfxVol_, uiVol_, musicVol_);
+
+    // Preload all one-shots into RAM (zero disk I/O during racing!)
+    for (const char* f : {"countdown_beep.wav", "countdown_go.wav", "start_boost.wav", "gear_shift.wav",
+                          "gear_shift_clunk.wav", "exhaust_pop.wav", "turbo_flutter.wav", "near_miss_whoosh.wav",
+                          "puddle_splash.wav", "rubber_debris.wav", "boost_ignite.wav", "exit_boost_mini.wav",
+                          "exit_boost_super.wav", "exit_boost_ultra.wav", "drift_bank.wav", "checkpoint_split.wav",
+                          "ui_confirm.wav", "combo_lost.wav", "wall_impact.wav", "boost_pad.wav", "lap_complete.wav",
+                          "new_record.wav", "car_bump.wav", "landing_thud.wav", "wrong_way_beep.wav",
+                          "thunder_crack.wav", "final_lap_stinger.wav"}) {
+        PreloadFile(f, f);
+    }
+
+    // Continuous 3-band crossfade engine + transmission whine + surfaces + ambience
+    EnsureLoop("eng_idle", "engine_idle.wav", 0.25f, 1.0f, bgl::audio::AudioBus::Engine);
+    EnsureLoop("eng_mid", "engine_mid.wav", 0.0f, 1.0f, bgl::audio::AudioBus::Engine);
+    EnsureLoop("eng_high", "engine_high.wav", 0.0f, 1.0f, bgl::audio::AudioBus::Engine);
+    EnsureLoop("tx_whine", "transmission_whine.wav", 0.0f, 0.8f, bgl::audio::AudioBus::Engine);
+
+    EnsureLoop("screech", "tire_screech_loop.wav", 0.0f, 0.95f, bgl::audio::AudioBus::Sfx);
+    EnsureLoop("scrape", "wall_scrape_loop.wav", 0.0f, 0.90f, bgl::audio::AudioBus::Sfx);
+    EnsureLoop("boost_loop", "boost_loop.wav", 0.0f, 1.0f, bgl::audio::AudioBus::Sfx);
+    EnsureLoop("curb", "curb_rumble_loop.wav", 0.0f, 0.90f, bgl::audio::AudioBus::Sfx);
+    EnsureLoop("roll_dry", "road_roll_dry.wav", 0.0f, 1.0f, bgl::audio::AudioBus::Sfx);
+    EnsureLoop("roll_wet", "road_roll_wet.wav", 0.0f, 1.0f, bgl::audio::AudioBus::Sfx);
+    EnsureLoop("roll_gravel", "gravel_roll.wav", 0.0f, 1.0f, bgl::audio::AudioBus::Sfx);
+
+    EnsureLoop("wind", "wind_rush_loop.wav", 0.0f, 1.0f, bgl::audio::AudioBus::Ambience);
+    EnsureLoop("ocean", "ocean_surf_loop.wav", 0.14f, 1.0f, bgl::audio::AudioBus::Ambience);
+    EnsureLoop("rain", "rain_loop.wav", 0.0f, 1.0f, bgl::audio::AudioBus::Ambience);
+    EnsureLoop("slipstream", "slipstream_loop.wav", 0.0f, 1.0f, bgl::audio::AudioBus::Ambience);
+    EnsureLoop("tunnel", "tunnel_ambience_loop.wav", 0.0f, 1.0f, bgl::audio::AudioBus::Ambience);
+
+    // Tracked 3D Doppler rival engines (2 closest AI cars)
+    const bgl::audio::AudioSpatialParams rivalSpatial{
+        .minDistance = 4.0f,
+        .maxDistance = 120.0f,
+        .rolloff = 1.15f,
+        .dopplerFactor = 1.1f,
+        .innerConeDeg = 120.0f,
+        .outerConeDeg = 240.0f,
+        .outerConeGain = 0.55f,
+    };
+    const std::string rivalPath{(std::filesystem::path{audioDir_} / "engine_mid.wav").string()};
+    if (std::filesystem::is_regular_file(rivalPath)) {
+        for (int i{0}; i < 2; ++i) {
+            const std::string id{std::format("rival_eng_{}", i)};
+            (void)engine_->PlaySound3D(id, rivalPath, glm::vec3{0.0f, -1000.0f, 0.0f}, true,
+                                       bgl::audio::AudioBus::Sfx);
+            engine_->SetVolume(id, 0.0f);
+            engine_->SetEmitterSpatialParams(id, rivalSpatial);
+        }
+    }
+
+    // Optional streaming background synth pulse (Beta-20, muteable with [M])
+    const std::string bgPath{(std::filesystem::path{audioDir_} / "bg_race_pulse.wav").string()};
+    if (std::filesystem::is_regular_file(bgPath)) {
+        (void)engine_->CrossfadeMusic(bgPath, 0.8f, true);
+        engine_->SetBusMute(bgl::audio::AudioBus::Music, musicMuted_);
+    }
+
+    finalLapPlayed_ = false;
+    BGL_LOG_INFO("RacerAudio (multi-layer + DSP + preload) initialized from '{}'.", audioDir_);
     return {};
 }
 
-void RacerAudio::EnsureLoop(std::string_view id, std::string_view filename, float volume, float pitch) {
+void RacerAudio::PreloadFile(std::string_view key, std::string_view filename) {
+    if (!ready_ || !engine_) {
+        return;
+    }
+    const std::string path{(std::filesystem::path{audioDir_} / filename).string()};
+    if (std::filesystem::is_regular_file(path)) {
+        (void)engine_->PreloadSound(key, path);
+    }
+}
+
+void RacerAudio::EnsureLoop(std::string_view id, std::string_view filename, float volume, float pitch,
+                            bgl::audio::AudioBus bus) {
     if (!ready_ || !engine_) {
         return;
     }
@@ -52,52 +117,88 @@ void RacerAudio::EnsureLoop(std::string_view id, std::string_view filename, floa
         return;
     }
     if (!engine_->IsPlaying(id)) {
-        (void)engine_->PlaySound2D(id, path, true, volume, pitch);
+        (void)engine_->PlaySound2D(id, path, true, volume, pitch, bus);
     }
 }
 
-void RacerAudio::PlayOneShot(std::string_view id, std::string_view filename, float volume, float pitch) {
+void RacerAudio::PlayOneShot(std::string_view key, std::string_view filename, float volume, float pitch,
+                             bgl::audio::AudioBus bus) {
     if (!ready_ || !engine_) {
         return;
     }
     const std::string path{(std::filesystem::path{audioDir_} / filename).string()};
-    if (!std::filesystem::is_regular_file(path)) {
-        return;
-    }
-    (void)engine_->PlaySound2D(id, path, false, volume * masterVol_, pitch);
+    (void)engine_->PlayOneShot2D(key, path, volume, pitch, bus);
 }
 
 void RacerAudio::PlayThunder() {
-    PlayOneShot("thunder", "thunder_crack.wav", 0.65f * sfxVol_, 0.96f);
+    PlayOneShot("thunder_crack.wav", "thunder_crack.wav", 0.65f, 0.96f, bgl::audio::AudioBus::Ambience);
 }
 
-void RacerAudio::SetVolumes(float master, float engine, float sfx, float ui) noexcept {
+void RacerAudio::SetVolumes(float master, float engine, float sfx, float ui, float music) noexcept {
     masterVol_ = std::clamp(master, 0.0f, 2.0f);
     engineVol_ = std::clamp(engine, 0.0f, 2.0f);
     sfxVol_ = std::clamp(sfx, 0.0f, 2.0f);
     uiVol_ = std::clamp(ui, 0.0f, 2.0f);
+    musicVol_ = std::clamp(music, 0.0f, 2.0f);
+    if (engine_) {
+        engine_->SetBusVolume(bgl::audio::AudioBus::Master, masterVol_);
+        engine_->SetBusVolume(bgl::audio::AudioBus::Engine, engineVol_);
+        engine_->SetBusVolume(bgl::audio::AudioBus::Sfx, sfxVol_);
+        engine_->SetBusVolume(bgl::audio::AudioBus::Ambience, sfxVol_);
+        engine_->SetBusVolume(bgl::audio::AudioBus::Ui, uiVol_);
+        engine_->SetBusVolume(bgl::audio::AudioBus::Music, musicVol_);
+    }
+}
+
+void RacerAudio::SetMusicMuted(bool muted) noexcept {
+    musicMuted_ = muted;
+    if (engine_) {
+        engine_->SetBusMute(bgl::audio::AudioBus::Music, muted);
+    }
 }
 
 void RacerAudio::Update(const sim::ArcadeCarState& car, const sim::RaceSessionState& session,
                         std::span<const sim::SimEvent> events, float throttleInput, bool paused, bool isRain,
-                        bool hasOcean, std::span<const glm::vec3> rivalPositions, float dt) {
+                        bool hasOcean, std::span<const glm::vec3> rivalPositions, float dt, bool inCockpitOrHood,
+                        std::span<const glm::vec3> rivalVelocities) {
     if (!ready_ || !engine_ || dt <= 0.0f) {
         return;
     }
     const float safeDt{std::min(dt, 0.05f)};
+    if (session.phase == sim::RacePhase::Countdown && session.countdownTimer > 2.4f) {
+        finalLapPlayed_ = false;
+    }
     if (paused) {
-        engine_->SetVolume("engine", 0.06f * masterVol_ * engineVol_);
+        engine_->SetBusLowPassCutoff(bgl::audio::AudioBus::Engine, 720.0f);
+        engine_->SetBusLowPassCutoff(bgl::audio::AudioBus::Sfx, 900.0f);
+        engine_->SetVolume("eng_idle", 0.14f);
+        engine_->SetVolume("eng_mid", 0.0f);
+        engine_->SetVolume("eng_high", 0.0f);
+        engine_->SetVolume("tx_whine", 0.0f);
         engine_->SetVolume("screech", 0.0f);
         engine_->SetVolume("scrape", 0.0f);
         engine_->SetVolume("boost_loop", 0.0f);
         engine_->SetVolume("curb", 0.0f);
+        engine_->SetVolume("roll_dry", 0.0f);
+        engine_->SetVolume("roll_wet", 0.0f);
+        engine_->SetVolume("roll_gravel", 0.0f);
         engine_->SetVolume("wind", 0.0f);
         engine_->SetVolume("ocean", 0.0f);
         engine_->SetVolume("rain", 0.0f);
         engine_->SetVolume("slipstream", 0.0f);
         engine_->SetVolume("tunnel", 0.0f);
+        engine_->SetVolume("rival_eng_0", 0.0f);
+        engine_->SetVolume("rival_eng_1", 0.0f);
         return;
     }
+
+    // Real-time DSP: Tunnel reverb (instead of pitch shift!) & Cockpit/Hood low-pass muffling
+    engine_->SetReverbPreset(car.inTunnel ? bgl::audio::AudioReverbPreset::Tunnel
+                                          : bgl::audio::AudioReverbPreset::OpenAir);
+    const float engCutoff{inCockpitOrHood ? 1450.0f : (throttleInput < 0.08f ? 4200.0f : 18500.0f)};
+    const float sfxCutoff{inCockpitOrHood ? 2400.0f : 19500.0f};
+    engine_->SetBusLowPassCutoff(bgl::audio::AudioBus::Engine, engCutoff);
+    engine_->SetBusLowPassCutoff(bgl::audio::AudioBus::Sfx, sfxCutoff);
 
     auto dec = [safeDt](float& cd) { cd = std::max(0.0f, cd - safeDt); };
     dec(gearShiftCd_);
@@ -106,107 +207,113 @@ void RacerAudio::Update(const sim::ArcadeCarState& car, const sim::RaceSessionSt
     dec(exitBoostCd_);
     dec(boostPadCd_);
     dec(wrongWayCd_);
-    dec(rivalWhooshCd_);
-    dec(engineDuckTimer_);
 
-    // 1. One-shot event triggers
+    // 1. Preloaded zero-I/O one-shot triggers + sidechain ducking
     for (const auto& ev : events) {
         switch (ev.type) {
         case sim::SimEventType::CountdownTick:
-            PlayOneShot("cd_tick", "countdown_beep.wav", 0.55f * uiVol_);
+            PlayOneShot("countdown_beep.wav", "countdown_beep.wav", 0.55f,
+                        0.92f + 0.08f * static_cast<float>(4 - ev.intVal), bgl::audio::AudioBus::Ui);
             break;
         case sim::SimEventType::CountdownGo:
-            PlayOneShot("cd_go", "countdown_go.wav", 0.72f * uiVol_);
+            PlayOneShot("countdown_go.wav", "countdown_go.wav", 0.72f, 1.0f, bgl::audio::AudioBus::Ui);
             break;
         case sim::SimEventType::StartBoost:
-            PlayOneShot("start_boost", "start_boost.wav", 0.78f * sfxVol_);
+            PlayOneShot("start_boost.wav", "start_boost.wav", 0.78f);
+            engine_->TriggerBusDuck(bgl::audio::AudioBus::Engine, -3.5f, 0.14f, 0.25f);
             break;
         case sim::SimEventType::GearShift:
             if (gearShiftCd_ <= 0.0f) {
-                gearShiftCd_ = 0.25f;
-                PlayOneShot("gear", "gear_shift.wav", 0.30f * sfxVol_, 0.92f + 0.04f * static_cast<float>(ev.intVal));
-                PlayOneShot("exh_pop", "exhaust_pop.wav", 0.28f * sfxVol_, 0.95f + 0.05f * static_cast<float>(ev.intVal));
+                gearShiftCd_ = 0.20f;
+                const float gPitch{0.92f + 0.04f * static_cast<float>(ev.intVal)};
+                PlayOneShot("gear_shift_clunk.wav", "gear_shift_clunk.wav", 0.36f, gPitch);
+                PlayOneShot("exhaust_pop.wav", "exhaust_pop.wav", 0.28f, gPitch + 0.04f);
+                engine_->TriggerBusDuck(bgl::audio::AudioBus::Engine, -3.0f, 0.055f, 0.12f);
             }
             break;
         case sim::SimEventType::ThrottleLiftPop:
-            PlayOneShot("flutter", "turbo_flutter.wav", 0.44f * sfxVol_, 1.0f);
-            PlayOneShot("exh_pop", "exhaust_pop.wav", 0.38f * sfxVol_, 1.04f);
+            PlayOneShot("turbo_flutter.wav", "turbo_flutter.wav", 0.42f, 1.0f);
+            PlayOneShot("exhaust_pop.wav", "exhaust_pop.wav", 0.36f, 1.04f);
             break;
         case sim::SimEventType::NearMiss:
-            PlayOneShot("nm_whoosh", "near_miss_whoosh.wav", 0.62f * sfxVol_, 1.0f);
+            PlayOneShot("near_miss_whoosh.wav", "near_miss_whoosh.wav", 0.62f, 1.0f);
             break;
         case sim::SimEventType::PuddleSplash:
-            PlayOneShot("splash", "puddle_splash.wav", 0.56f * sfxVol_, 1.0f);
+            PlayOneShot("puddle_splash.wav", "puddle_splash.wav", 0.56f, 1.0f);
             break;
         case sim::SimEventType::DestructibleHit:
-            PlayOneShot("debris", "rubber_debris.wav", 0.50f * sfxVol_, 1.0f);
+            PlayOneShot("rubber_debris.wav", "rubber_debris.wav", 0.50f, 1.0f);
             break;
         case sim::SimEventType::OverdriveIgnite:
-            PlayOneShot("boost_ig", "boost_ignite.wav", 0.85f * sfxVol_, 1.18f);
+            PlayOneShot("boost_ignite.wav", "boost_ignite.wav", 0.85f, 1.18f);
+            engine_->TriggerBusDuck(bgl::audio::AudioBus::Engine, -4.5f, 0.20f, 0.35f);
             break;
         case sim::SimEventType::BoostIgnite:
             if (boostIgniteCd_ <= 0.0f) {
                 boostIgniteCd_ = 0.25f;
-                engineDuckTimer_ = 0.25f;
-                PlayOneShot("boost_ig", "boost_ignite.wav", 0.75f * sfxVol_);
+                PlayOneShot("boost_ignite.wav", "boost_ignite.wav", 0.75f);
+                engine_->TriggerBusDuck(bgl::audio::AudioBus::Engine, -3.5f, 0.16f, 0.28f);
             }
             break;
         case sim::SimEventType::ExitBoost:
             if (exitBoostCd_ <= 0.0f) {
                 exitBoostCd_ = 0.20f;
-                if (ev.intVal >= 3) {
-                    PlayOneShot("eb", "exit_boost_ultra.wav", 0.72f * sfxVol_);
-                } else if (ev.intVal == 2) {
-                    PlayOneShot("eb", "exit_boost_super.wav", 0.64f * sfxVol_);
-                } else {
-                    PlayOneShot("eb", "exit_boost_mini.wav", 0.56f * sfxVol_);
-                }
+                const char* fn{(ev.intVal >= 3) ? "exit_boost_ultra.wav"
+                                                : ((ev.intVal == 2) ? "exit_boost_super.wav" : "exit_boost_mini.wav")};
+                PlayOneShot(fn, fn, (ev.intVal >= 3) ? 0.72f : ((ev.intVal == 2) ? 0.64f : 0.56f));
             }
             break;
         case sim::SimEventType::DriftBank:
             if (ev.value0 >= 150.0f) {
-                PlayOneShot("dbank", "drift_bank.wav", 0.52f * uiVol_);
+                PlayOneShot("drift_bank.wav", "drift_bank.wav", 0.50f, 1.0f, bgl::audio::AudioBus::Ui);
             }
             break;
         case sim::SimEventType::DriftSwitch:
-            PlayOneShot("dsw", "checkpoint_split.wav", 0.50f * uiVol_, 1.0f + 0.08f * static_cast<float>(ev.intVal));
+            PlayOneShot("checkpoint_split.wav", "checkpoint_split.wav", 0.48f,
+                        1.0f + 0.08f * static_cast<float>(ev.intVal), bgl::audio::AudioBus::Ui);
             break;
         case sim::SimEventType::CloseWallBonus:
         case sim::SimEventType::CurbBonus:
-            PlayOneShot("bonus", "ui_confirm.wav", 0.44f * uiVol_, 1.15f);
+            PlayOneShot("ui_confirm.wav", "ui_confirm.wav", 0.42f, 1.15f, bgl::audio::AudioBus::Ui);
             break;
         case sim::SimEventType::ComboLost:
-            PlayOneShot("clost", "combo_lost.wav", 0.62f * sfxVol_);
+            PlayOneShot("combo_lost.wav", "combo_lost.wav", 0.60f);
             break;
         case sim::SimEventType::WallHardImpact:
             if (wallImpactCd_ <= 0.0f) {
-                wallImpactCd_ = 0.35f;
-                PlayOneShot("wimp", "wall_impact.wav", 0.75f * sfxVol_);
+                wallImpactCd_ = 0.30f;
+                PlayOneShot("wall_impact.wav", "wall_impact.wav", 0.75f);
+                engine_->TriggerBusDuck(bgl::audio::AudioBus::Engine, -3.5f, 0.08f, 0.22f);
             }
             break;
         case sim::SimEventType::BoostPad:
             if (boostPadCd_ <= 0.0f) {
-                boostPadCd_ = 0.50f;
-                PlayOneShot("bpad", "boost_pad.wav", 0.72f * sfxVol_);
+                boostPadCd_ = 0.45f;
+                PlayOneShot("boost_pad.wav", "boost_pad.wav", 0.70f);
             }
             break;
         case sim::SimEventType::CheckpointSplit:
-            PlayOneShot("split", "checkpoint_split.wav", 0.55f * uiVol_, (ev.value0 <= 0.0f) ? 1.12f : 0.94f);
+            PlayOneShot("checkpoint_split.wav", "checkpoint_split.wav", 0.54f, (ev.value0 <= 0.0f) ? 1.12f : 0.94f,
+                        bgl::audio::AudioBus::Ui);
             break;
         case sim::SimEventType::LapComplete:
-            PlayOneShot("lap", "lap_complete.wav", 0.72f * uiVol_);
+            PlayOneShot("lap_complete.wav", "lap_complete.wav", 0.72f, 1.0f, bgl::audio::AudioBus::Ui);
+            if (!finalLapPlayed_ && session.currentLap == session.totalLaps && session.totalLaps > 1) {
+                finalLapPlayed_ = true;
+                PlayOneShot("final_lap_stinger.wav", "final_lap_stinger.wav", 0.62f, 1.0f, bgl::audio::AudioBus::Ui);
+            }
             break;
         case sim::SimEventType::RaceFinish:
-            PlayOneShot("fin", "new_record.wav", 0.80f * uiVol_);
+            PlayOneShot("new_record.wav", "new_record.wav", 0.80f, 1.0f, bgl::audio::AudioBus::Ui);
             break;
         case sim::SimEventType::CarBump:
             if (wallImpactCd_ <= 0.0f) {
-                wallImpactCd_ = 0.25f;
-                PlayOneShot("cbump", "car_bump.wav", 0.72f * sfxVol_);
+                wallImpactCd_ = 0.22f;
+                PlayOneShot("car_bump.wav", "car_bump.wav", 0.70f);
             }
             break;
         case sim::SimEventType::AirborneLand:
-            PlayOneShot("land", "landing_thud.wav", 0.78f * sfxVol_);
+            PlayOneShot("landing_thud.wav", "landing_thud.wav", 0.78f);
             break;
         default:
             break;
@@ -215,70 +322,84 @@ void RacerAudio::Update(const sim::ArcadeCarState& car, const sim::RaceSessionSt
 
     if (session.wrongWay && wrongWayCd_ <= 0.0f) {
         wrongWayCd_ = 0.80f;
-        PlayOneShot("ww", "wrong_way_beep.wav", 0.52f * uiVol_);
+        PlayOneShot("wrong_way_beep.wav", "wrong_way_beep.wav", 0.50f, 1.0f, bgl::audio::AudioBus::Ui);
     }
 
-    // 2. Continuous EMA-smoothed 2D loops
-    const float ema{1.0f - std::exp(-safeDt / 0.04f)};
+    // 2. 3-band crossfade engine + transmission whine
+    const float ema{1.0f - std::exp(-safeDt / 0.035f)};
     const bool boostOn{car.boostActive || car.boostPadTimer > 0.0f};
-    const float targetPitch{(0.70f + 1.18f * car.rpm01 + (boostOn ? 0.14f : 0.0f)) *
-                            (car.inTunnel ? 1.22f : 1.0f)};
-    const float duck{(engineDuckTimer_ > 0.0f) ? 0.85f : 1.0f};
-    const float targetEngVol{(0.34f + 0.32f * std::clamp(throttleInput, 0.0f, 1.0f) + (boostOn ? 0.12f : 0.0f)) * duck};
-
-    smoothPitch_ = glm::mix(smoothPitch_, targetPitch, ema);
+    smoothRpm_ = glm::mix(smoothRpm_, std::clamp(car.rpm01, 0.0f, 1.0f), ema);
+    const float targetEngVol{0.34f + 0.34f * std::clamp(throttleInput, 0.0f, 1.0f) + (boostOn ? 0.12f : 0.0f)};
     smoothEngVol_ = glm::mix(smoothEngVol_, targetEngVol, ema);
-    engine_->SetPitch("engine", smoothPitch_);
-    engine_->SetVolume("engine", smoothEngVol_ * masterVol_ * engineVol_);
+
+    const float wIdle{1.0f - SmoothStep(0.18f, 0.48f, smoothRpm_)};
+    const float wHigh{SmoothStep(0.55f, 0.88f, smoothRpm_)};
+    const float wMid{std::max(0.0f, 1.0f - wIdle * 0.85f - wHigh * 0.75f)};
+    engine_->SetVolume("eng_idle", wIdle * smoothEngVol_ * 0.85f);
+    engine_->SetPitch("eng_idle", 0.82f + 0.62f * smoothRpm_);
+    engine_->SetVolume("eng_mid", wMid * smoothEngVol_ * 0.92f);
+    engine_->SetPitch("eng_mid", 0.62f + 0.92f * smoothRpm_);
+    engine_->SetVolume("eng_high", wHigh * smoothEngVol_ * 1.05f);
+    engine_->SetPitch("eng_high", 0.74f + 0.72f * smoothRpm_ + (boostOn ? 0.08f : 0.0f));
+
+    const float spd01{std::clamp(car.speedKmh / 240.0f, 0.0f, 1.0f)};
+    engine_->SetVolume("tx_whine", spd01 * (0.04f + 0.09f * std::clamp(throttleInput, 0.0f, 1.0f)));
+    engine_->SetPitch("tx_whine", 0.55f + 1.45f * spd01);
+
+    // 3. Surface roll (dry / wet / gravel) & tire/wall SFX
+    const bool onGravel{!car.isAirborne && std::abs(car.d) > 6.8f};
+    const float rollBase{car.isAirborne ? 0.0f : SmoothStep(15.0f, 140.0f, car.speedKmh)};
+    engine_->SetVolume("roll_dry", (onGravel || isRain) ? 0.0f : rollBase * 0.22f);
+    engine_->SetPitch("roll_dry", 0.75f + 0.55f * spd01);
+    engine_->SetVolume("roll_wet", (!onGravel && isRain) ? rollBase * 0.30f : 0.0f);
+    engine_->SetPitch("roll_wet", 0.80f + 0.50f * spd01);
+    engine_->SetVolume("roll_gravel", onGravel ? rollBase * 0.38f : 0.0f);
+    engine_->SetPitch("roll_gravel", 0.85f + 0.45f * spd01);
 
     const float absSlip{std::abs(car.slipAngleDeg)};
     const float screechVol{
-        (absSlip > 12.0f) ? (SmoothStep(12.0f, 28.0f, absSlip) * std::clamp(car.speedKmh / 140.0f, 0.0f, 1.0f) * 0.58f)
+        (absSlip > 12.0f) ? (SmoothStep(12.0f, 28.0f, absSlip) * std::clamp(car.speedKmh / 140.0f, 0.0f, 1.0f) * 0.55f)
                           : 0.0f};
-    engine_->SetVolume("screech", screechVol * masterVol_ * sfxVol_);
+    engine_->SetVolume("screech", screechVol);
     engine_->SetPitch("screech", 0.92f + 0.20f * std::clamp(absSlip / 40.0f, 0.0f, 1.0f));
 
-    const float scrapeVol{car.inWallSlide ? std::clamp(car.speedKmh / 180.0f, 0.15f, 0.62f) : 0.0f};
-    engine_->SetVolume("scrape", scrapeVol * masterVol_ * sfxVol_);
-    engine_->SetPitch("scrape", 0.85f + 0.35f * std::clamp(car.speedKmh / 240.0f, 0.0f, 1.0f));
+    const float scrapeVol{car.inWallSlide ? std::clamp(car.speedKmh / 180.0f, 0.15f, 0.60f) : 0.0f};
+    engine_->SetVolume("scrape", scrapeVol);
+    engine_->SetPitch("scrape", 0.85f + 0.35f * spd01);
+    engine_->SetVolume("boost_loop", boostOn ? 0.48f : 0.0f);
 
-    engine_->SetVolume("boost_loop", (boostOn ? 0.50f : 0.0f) * masterVol_ * sfxVol_);
+    const float curbVol{(car.onCurb && car.speedKmh > 25.0f) ? std::clamp(car.speedKmh / 160.0f, 0.10f, 0.40f) : 0.0f};
+    engine_->SetVolume("curb", curbVol);
+    engine_->SetPitch("curb", 0.75f + 0.55f * spd01);
 
-    const float curbVol{(car.onCurb && car.speedKmh > 25.0f) ? std::clamp(car.speedKmh / 160.0f, 0.10f, 0.42f) : 0.0f};
-    engine_->SetVolume("curb", curbVol * masterVol_ * sfxVol_);
-    engine_->SetPitch("curb", 0.75f + 0.55f * std::clamp(car.speedKmh / 240.0f, 0.0f, 1.0f));
-
-    const float windVol{(car.speedKmh > 140.0f) ? (SmoothStep(140.0f, 295.0f, car.speedKmh) * 0.30f) : 0.0f};
-    engine_->SetVolume("wind", windVol * masterVol_ * sfxVol_);
-
-    // Subtle coastal surf ambience (disabled on ocean-less tracks like Canyon)
+    engine_->SetVolume("wind", (car.speedKmh > 130.0f) ? SmoothStep(130.0f, 290.0f, car.speedKmh) * 0.28f : 0.0f);
     const float coastalFactor{1.0f - SmoothStep(4.0f, 16.0f, car.trackGroundY) * 0.65f};
-    const float oceanVol{hasOcean ? (0.14f * coastalFactor * masterVol_ * sfxVol_) : 0.0f};
-    engine_->SetVolume("ocean", oceanVol);
-
-    // Rain storm loop & slipstream whoosh loop
-    engine_->SetVolume("rain", (isRain ? 0.34f : 0.0f) * masterVol_ * sfxVol_);
-    engine_->SetVolume("slipstream", car.slipstreamStrength * 0.38f * masterVol_ * sfxVol_);
+    engine_->SetVolume("ocean", hasOcean ? (0.14f * coastalFactor) : 0.0f);
+    engine_->SetVolume("rain", isRain ? 0.32f : 0.0f);
+    engine_->SetVolume("slipstream", car.slipstreamStrength * 0.36f);
     engine_->SetPitch("slipstream", 0.88f + 0.35f * car.slipstreamStrength);
-    engine_->SetVolume("tunnel", (car.inTunnel ? 0.36f : 0.0f) * masterVol_ * sfxVol_);
+    engine_->SetVolume("tunnel", car.inTunnel ? 0.28f : 0.0f);
 
-    // 3D spatial rival pass-by audio for the 2 closest rivals
-    if (!rivalPositions.empty() && rivalWhooshCd_ <= 0.0f) {
-        const std::string passPath{(std::filesystem::path{audioDir_} / "wind_rush_loop.wav").string()};
-        if (std::filesystem::is_regular_file(passPath)) {
-            int played{0};
-            for (const glm::vec3& rp : rivalPositions) {
-                const float d{glm::distance(car.worldPos, rp)};
-                if (d < 16.0f && played < 2) {
-                    const std::string id{std::format("rival3d_{}", played)};
-                    (void)engine_->PlaySound3D(id, passPath, rp, false);
-                    engine_->SetVolume(id, 0.28f * masterVol_ * sfxVol_);
-                    engine_->SetPitch(id, 1.15f);
-                    ++played;
-                }
-            }
-            if (played > 0) {
-                rivalWhooshCd_ = 1.2f;
+    // 4. Continuously tracked 3D Doppler engines for the 2 closest AI rivals
+    if (!rivalPositions.empty()) {
+        std::vector<std::pair<float, size_t>> order{};
+        order.reserve(rivalPositions.size());
+        for (size_t i{0}; i < rivalPositions.size(); ++i) {
+            order.push_back({glm::distance(car.worldPos, rivalPositions[i]), i});
+        }
+        std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (size_t slot{0}; slot < 2; ++slot) {
+            const std::string id{std::format("rival_eng_{}", slot)};
+            if (slot < order.size() && order[slot].first < 110.0f) {
+                const size_t ri{order[slot].second};
+                const glm::vec3 vel{(ri < rivalVelocities.size()) ? rivalVelocities[ri] : glm::vec3{0.0f}};
+                const float rSpd01{std::clamp(glm::length(vel) / 70.0f, 0.0f, 1.0f)};
+                engine_->SetEmitterPosition(id, rivalPositions[ri]);
+                engine_->SetEmitterVelocity(id, vel);
+                engine_->SetPitch(id, 0.72f + 0.85f * rSpd01);
+                engine_->SetVolume(id, 0.34f * (1.0f - SmoothStep(45.0f, 110.0f, order[slot].first)));
+            } else {
+                engine_->SetVolume(id, 0.0f);
             }
         }
     }
@@ -288,9 +409,12 @@ void RacerAudio::StopAllLoops() noexcept {
     if (!engine_) {
         return;
     }
-    for (const char* id : {"engine", "screech", "scrape", "boost_loop", "curb", "wind", "ocean", "rain", "slipstream"}) {
+    for (const char* id : {"eng_idle", "eng_mid", "eng_high", "tx_whine", "screech", "scrape", "boost_loop", "curb",
+                           "roll_dry", "roll_wet", "roll_gravel", "wind", "ocean", "rain", "slipstream", "tunnel",
+                           "rival_eng_0", "rival_eng_1"}) {
         engine_->StopSound(id);
     }
+    engine_->StopMusic(0.15f);
 }
 
 void RacerAudio::Shutdown() {

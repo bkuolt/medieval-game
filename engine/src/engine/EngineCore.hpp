@@ -283,6 +283,8 @@ protected:
     gpu::Skybox skybox_{};
     gpu::SpriteRenderer spriteRenderer_{};
     audio::SoundEngine soundEngine_{};
+    glm::vec3 prevListenerPos_{0.0f};
+    bool hasPrevListenerPos_{false};
     SDL_Window* nativeWindow_{nullptr};
     scene::AssetManager assetManager_{};
     std::unique_ptr<scene::FastGltfLoader> gltfLoader_{nullptr};

@@ -237,7 +237,58 @@ def main():
     tunnel = tn * 0.8 + 0.22 * np.sin(2 * np.pi * 88.0 * t) + 0.16 * np.sin(2 * np.pi * 132.0 * t + 0.6)
     save_wav("tunnel_ambience_loop.wav", crossfade_loop(tunnel, int(SR_LOOP * 0.08)), SR_LOOP)
 
-    print(f"Generated 37 racer WAV files in {OUT_DIR}")
+    # --- Phase 3.4 Multi-Layer Engine & Surface Audio ---
+    def gen_engine_band(dur, base_hz, roughness, grit):
+        tt = np.linspace(0.0, dur, int(SR_LOOP * dur), endpoint=False)
+        # 4-stroke firing pulse comb + exhaust formant resonances (130 Hz / 310 Hz)
+        phase = 2.0 * np.pi * base_hz * tt
+        pulses = (
+            0.52 * np.sin(phase)
+            + 0.36 * np.sin(2.0 * phase + 0.4)
+            + 0.28 * np.sin(3.0 * phase + 0.9)
+            + 0.18 * np.sin(4.0 * phase + 1.2)
+            + 0.14 * np.sin(6.0 * phase + 0.3)
+            + roughness * np.sin(0.5 * phase)
+            + 0.12 * np.sin(1.5 * phase)
+        )
+        formant = 0.20 * np.sin(2.0 * np.pi * 130.0 * tt) * (0.6 + 0.4 * np.sin(phase)) + 0.12 * np.sin(
+            2.0 * np.pi * 310.0 * tt
+        ) * (0.6 + 0.4 * np.cos(phase))
+        raw = pulses + formant + grit * rng.normal(0.0, 0.18, len(tt))
+        return moving_avg(np.tanh(raw * 1.15), 3)
+
+    save_wav("engine_idle.wav", gen_engine_band(2.0, 38.0, 0.24, 0.32), SR_LOOP)
+    save_wav("engine_mid.wav", gen_engine_band(2.0, 118.0, 0.14, 0.26), SR_LOOP)
+    save_wav("engine_high.wav", gen_engine_band(2.0, 236.0, 0.08, 0.20), SR_LOOP)
+
+    t = np.linspace(0.0, 1.5, int(SR_LOOP * 1.5), endpoint=False)
+    whine = 0.55 * np.sin(2 * np.pi * 640.0 * t) + 0.30 * np.sin(2 * np.pi * 1280.0 * t) + 0.15 * rng.normal(0.0, 0.08, len(t))
+    save_wav("transmission_whine.wav", crossfade_loop(moving_avg(whine, 2), int(SR_LOOP * 0.04)), SR_LOOP)
+
+    t = np.linspace(0.0, 2.0, int(SR_LOOP * 2.0), endpoint=False)
+    rn = rng.normal(0.0, 0.6, len(t))
+    save_wav("road_roll_dry.wav", crossfade_loop(moving_avg(rn, 12) * 0.9, int(SR_LOOP * 0.06)), SR_LOOP)
+    rw = moving_avg(rn, 5) * 0.55 + (rn - moving_avg(rn, 14)) * 0.45
+    save_wav("road_roll_wet.wav", crossfade_loop(rw, int(SR_LOOP * 0.06)), SR_LOOP)
+    gv = (rng.normal(0.0, 0.7, len(t)) - moving_avg(rn, 18)) * (0.65 + 0.35 * np.sin(2 * np.pi * 24.0 * t))
+    save_wav("gravel_roll.wav", crossfade_loop(gv, int(SR_LOOP * 0.06)), SR_LOOP)
+
+    t = np.linspace(0.0, 0.16, int(SR_SFX * 0.16), endpoint=False)
+    clunk = (np.sin(2 * np.pi * 145.0 * np.exp(-22.0 * t) * t) * 0.75 + rng.normal(0.0, 0.45, len(t)) * np.exp(-32.0 * t)) * np.exp(-18.0 * t)
+    save_wav("gear_shift_clunk.wav", clunk, SR_SFX)
+
+    # Final-lap tension stinger & subtle looped driving synth pulse (Beta-20)
+    t = np.linspace(0.0, 0.85, int(SR_LOOP * 0.85), endpoint=False)
+    stinger = (np.sin(2 * np.pi * 440.0 * t) + 0.7 * np.sin(2 * np.pi * 659.25 * t) + 0.5 * np.sin(2 * np.pi * 880.0 * t)) * np.exp(-3.4 * t)
+    save_wav("final_lap_stinger.wav", stinger, SR_LOOP)
+
+    t = np.linspace(0.0, 8.0, int(SR_LOOP * 8.0), endpoint=False)
+    beat = np.maximum(0.0, np.sin(2 * np.pi * 2.1 * t)) ** 6
+    bass = np.sin(2 * np.pi * (55.0 + 18.0 * ((t.astype(int) % 4) == 3)) * t) * (0.35 + 0.45 * beat)
+    arp = 0.22 * np.sin(2 * np.pi * np.where(((t * 4.2).astype(int) % 2) == 0, 220.0, 277.18) * t) * (0.4 + 0.6 * np.maximum(0.0, np.sin(2 * np.pi * 4.2 * t)))
+    save_wav("bg_race_pulse.wav", crossfade_loop(moving_avg(bass + arp, 3), int(SR_LOOP * 0.12)), SR_LOOP)
+
+    print(f"Generated 47 racer WAV files in {OUT_DIR}")
 
 
 if __name__ == "__main__":
