@@ -34,10 +34,22 @@ core::Result<void> GpuParticleSystem::Initialize(rhi::Device* device, rhi::Forma
     }
 
     const uint64_t bufSize{static_cast<uint64_t>(maxParticles_) * sizeof(GpuParticle)};
+    const uint64_t aliveBufSize{static_cast<uint64_t>(maxParticles_) * sizeof(uint32_t)};
+    const std::array<uint32_t, 4> initArgs{6u, 0u, 0u, 0u};
     auto pBuf{device_->CreateBuffer({
         .label = "GpuParticleRingBuffer",
         .size = bufSize,
         .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::CopyDst,
+    })};
+    auto aBuf{device_->CreateBuffer({
+        .label = "GpuParticleAliveIndices",
+        .size = aliveBufSize,
+        .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::CopyDst,
+    })};
+    auto indBuf{device_->CreateBuffer({
+        .label = "GpuParticleIndirectArgs",
+        .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::Indirect | rhi::BufferUsage::CopyDst,
+        .initialData = std::as_bytes(std::span{initArgs}),
     })};
     auto sUbo{device_->CreateBuffer({
         .label = "GpuParticleSimUBO",
@@ -49,25 +61,31 @@ core::Result<void> GpuParticleSystem::Initialize(rhi::Device* device, rhi::Forma
         .size = sizeof(RenderUniforms),
         .usage = rhi::BufferUsage::Uniform | rhi::BufferUsage::CopyDst,
     })};
-    if (!pBuf || !sUbo || !rUbo) {
+    if (!pBuf || !aBuf || !indBuf || !sUbo || !rUbo) {
         return std::unexpected("GpuParticleSystem failed to allocate GPU buffers");
     }
     particleBuffer_ = std::move(*pBuf);
+    aliveIndexBuffer_ = std::move(*aBuf);
+    indirectArgsBuffer_ = std::move(*indBuf);
     simUniformBuffer_ = std::move(*sUbo);
     renderUniformBuffer_ = std::move(*rUbo);
-    core::MemoryTracker::Instance().TrackBufferAlloc(bufSize);
+    core::MemoryTracker::Instance().TrackBufferAlloc(bufSize + aliveBufSize + sizeof(initArgs));
 
-    const std::array<rhi::BindGroupLayoutEntry, 2> simEntries{{
+    const std::array<rhi::BindGroupLayoutEntry, 4> simEntries{{
         rhi::BindGroupLayoutEntry::UniformBuffer(0, rhi::ShaderStage::Compute, false, simUboSize),
         rhi::BindGroupLayoutEntry::StorageBuffer(1, rhi::ShaderStage::Compute, false),
+        rhi::BindGroupLayoutEntry::StorageBuffer(2, rhi::ShaderStage::Compute, false),
+        rhi::BindGroupLayoutEntry::StorageBuffer(3, rhi::ShaderStage::Compute, false),
     }};
     auto sBgl{device_->CreateBindGroupLayout({.label = "GpuParticleSimBGL", .entries = simEntries})};
     if (!sBgl) return std::unexpected(sBgl.error());
     simBgl_ = std::move(*sBgl);
 
-    const std::array<rhi::BindGroupEntry, 2> sBgEntries{{
+    const std::array<rhi::BindGroupEntry, 4> sBgEntries{{
         rhi::BindGroupEntry::Buffer(0, simUniformBuffer_.Get(), 0, simUboSize),
         rhi::BindGroupEntry::Buffer(1, particleBuffer_.Get(), 0, bufSize),
+        rhi::BindGroupEntry::Buffer(2, aliveIndexBuffer_.Get(), 0, aliveBufSize),
+        rhi::BindGroupEntry::Buffer(3, indirectArgsBuffer_.Get(), 0, sizeof(initArgs)),
     }};
     auto sBg{device_->CreateBindGroup({.label = "GpuParticleSimBG", .layout = simBgl_.Get(), .entries = sBgEntries})};
     if (!sBg) return std::unexpected(sBg.error());
@@ -105,11 +123,12 @@ core::Result<void> GpuParticleSystem::Initialize(rhi::Device* device, rhi::Forma
     fallbackDepthTex_ = std::move(*fbTex);
     fallbackDepthView_ = std::move(*fbView);
 
-    const std::array<rhi::BindGroupLayoutEntry, 3> rndEntries{{
+    const std::array<rhi::BindGroupLayoutEntry, 4> rndEntries{{
         rhi::BindGroupLayoutEntry::UniformBuffer(0, rhi::ShaderStage::VertexFragment, false, sizeof(RenderUniforms)),
         rhi::BindGroupLayoutEntry::StorageBuffer(1, rhi::ShaderStage::Vertex, true),
         rhi::BindGroupLayoutEntry::Texture(2, rhi::ShaderStage::Fragment, rhi::TextureSampleType::UnfilterableFloat,
                                            rhi::TextureViewDimension::View2D),
+        rhi::BindGroupLayoutEntry::StorageBuffer(3, rhi::ShaderStage::Vertex, true),
     }};
     auto rBgl{device_->CreateBindGroupLayout({.label = "GpuParticleRenderBGL", .entries = rndEntries})};
     if (!rBgl) return std::unexpected(rBgl.error());
@@ -155,7 +174,9 @@ core::Result<void> GpuParticleSystem::Initialize(rhi::Device* device, rhi::Forma
 
 void GpuParticleSystem::Shutdown() noexcept {
     if (particleBuffer_) {
-        core::MemoryTracker::Instance().TrackBufferFree(static_cast<uint64_t>(maxParticles_) * sizeof(GpuParticle));
+        const uint64_t aliveBufSize{static_cast<uint64_t>(maxParticles_) * sizeof(uint32_t)};
+        core::MemoryTracker::Instance().TrackBufferFree(static_cast<uint64_t>(maxParticles_) * sizeof(GpuParticle) +
+                                                        aliveBufSize + 16ull);
     }
     renderPipeline_.Reset();
     renderBg_.Reset();
@@ -165,6 +186,8 @@ void GpuParticleSystem::Shutdown() noexcept {
     simBgl_.Reset();
     renderUniformBuffer_.Reset();
     simUniformBuffer_.Reset();
+    indirectArgsBuffer_.Reset();
+    aliveIndexBuffer_.Reset();
     particleBuffer_.Reset();
     fallbackDepthView_.Reset();
     fallbackDepthTex_.Reset();
@@ -202,6 +225,8 @@ void GpuParticleSystem::Simulate(rhi::CommandEncoder& encoder, float dt) {
         .carWakeVelSpeed = carWakeVelSpeed_,
     };
     device_->WriteBufferValue(simUniformBuffer_.Get(), ubo, 0);
+    // Reset DrawIndirectArgs.instanceCount = 0 on GPU before compute compaction (Perf-4)
+    encoder.ClearBuffer(indirectArgsBuffer_.Get(), 4ull, 4ull);
 
     auto pass{encoder.BeginComputePass({.label = "GpuParticleSimPass"})};
     if (!pass) {
@@ -226,6 +251,8 @@ void GpuParticleSystem::SimulateWeather(rhi::CommandEncoder& encoder, const glm:
         .counts = glm::vec4{static_cast<float>(maxParticles_), std::clamp(intensity, 0.0f, 1.0f), 0.0f, 0.0f},
     };
     device_->WriteBufferValue(simUniformBuffer_.Get(), ubo, 0);
+    // Reset DrawIndirectArgs.instanceCount = 0 on GPU before weather compaction (Perf-4)
+    encoder.ClearBuffer(indirectArgsBuffer_.Get(), 4ull, 4ull);
 
     auto pass{encoder.BeginComputePass({.label = "GpuWeatherSimPass"})};
     if (!pass) {
@@ -245,10 +272,12 @@ void GpuParticleSystem::RebuildRenderBindGroup(rhi::TextureViewHandle depthView)
         return;
     }
     const uint64_t bufSize{static_cast<uint64_t>(maxParticles_) * sizeof(GpuParticle)};
-    const std::array<rhi::BindGroupEntry, 3> rBgEntries{{
+    const uint64_t aliveBufSize{static_cast<uint64_t>(maxParticles_) * sizeof(uint32_t)};
+    const std::array<rhi::BindGroupEntry, 4> rBgEntries{{
         rhi::BindGroupEntry::Buffer(0, renderUniformBuffer_.Get(), 0, sizeof(RenderUniforms)),
         rhi::BindGroupEntry::Buffer(1, particleBuffer_.Get(), 0, bufSize),
         rhi::BindGroupEntry::TextureView(2, depthView),
+        rhi::BindGroupEntry::Buffer(3, aliveIndexBuffer_.Get(), 0, aliveBufSize),
     }};
     if (auto rBg{device_->CreateBindGroup(
             {.label = "GpuParticleRenderBG", .layout = renderBgl_.Get(), .entries = rBgEntries})};
@@ -284,7 +313,7 @@ void GpuParticleSystem::Render(rhi::RenderPassEncoder& pass, const glm::mat4& vi
 
     pass.SetPipeline(renderPipeline_.Get());
     pass.SetBindGroup(0, renderBg_.Get());
-    pass.Draw(6u, maxParticles_, 0u, 0u);
+    pass.DrawIndirect(indirectArgsBuffer_.Get(), 0u);
 }
 
 } // namespace bgl::gpu

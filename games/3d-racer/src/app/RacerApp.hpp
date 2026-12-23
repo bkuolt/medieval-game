@@ -38,9 +38,18 @@ enum class TimeOfDayMode : uint8_t {
     NightNeon,
 };
 
+enum class QualityPreset : uint8_t {
+    LowWasm = 0,
+    BalancedWebGpu = 1,
+    RealisticHigh = 2,
+    Ultra = 3,
+};
+
 struct RacerAppConfig {
     uint32_t width{1280};
     uint32_t height{720};
+    uint32_t msaaSamples{0}; ///< 0 = determined by qualityPreset
+    QualityPreset qualityPreset{QualityPreset::BalancedWebGpu};
     bgl::core::BackendType backend{bgl::core::BackendType::WebGpu};
     bool fullscreen{true};
     bool vsync{true};

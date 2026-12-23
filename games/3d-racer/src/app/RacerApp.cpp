@@ -218,12 +218,14 @@ void RacerApp::ApplyTrackLightingPreset(const sim::TrackThemeDef& theme) {
     pp.SetBloomSoftKnee(0.50f);
     pp.SetBloomScatter(1.35f);
     pp.SetBloomIntensity(baseBloomIntensity_);
-    pp.SetSsaoEnabled(true);
+    const bool isLow{appConfig_.qualityPreset == QualityPreset::LowWasm};
+    const bool isUltra{appConfig_.qualityPreset == QualityPreset::Ultra};
+    pp.SetSsaoEnabled(!isLow);
     pp.SetSsaoIntensity(0.90f);
     pp.SetSsaoRadius(0.048f);
-    pp.SetLensFlareEnabled(!isNight && !isRain_);
-    pp.SetLensFlareIntensity(0.14f);
-    pp.SetGodRaysEnabled(!isNight && !isRain_);
+    pp.SetLensFlareEnabled(!isLow && !isNight && !isRain_);
+    pp.SetLensFlareIntensity(isUltra ? 0.18f : 0.14f);
+    pp.SetGodRaysEnabled(!isLow && !isNight && !isRain_);
     pp.SetGodRaysIntensity(isSunset ? 0.28f : 0.16f);
     pp.SetMotionBlurIntensity(0.0f);
     pp.SetRainLensIntensity(isRain_ ? 0.85f : 0.0f);
@@ -267,7 +269,17 @@ bgl::core::Result<void> RacerApp::Initialize(const RacerAppConfig& config) {
     bgl::engine::EngineCoreConfig coreCfg{};
     coreCfg.width = config.width;
     coreCfg.height = config.height;
-    coreCfg.sampleCount = 4;
+    const uint32_t defaultMsaa{(appConfig_.qualityPreset == QualityPreset::LowWasm ||
+                                appConfig_.qualityPreset == QualityPreset::BalancedWebGpu)
+                                   ? 1u
+                                   : 4u};
+    uint32_t chosenMsaa{(config.msaaSamples == 1u || config.msaaSamples == 2u || config.msaaSamples == 4u)
+                            ? config.msaaSamples
+                            : defaultMsaa};
+    if (config.backend == bgl::core::BackendType::WebGpu && chosenMsaa == 2u) {
+        chosenMsaa = 1u;
+    }
+    coreCfg.sampleCount = chosenMsaa;
     coreCfg.windowTitle = "3D Arcade Racer — " + trackDefRes->name;
     coreCfg.backend = config.backend;
     coreCfg.fullscreen = config.fullscreen;
@@ -483,7 +495,8 @@ bgl::core::Result<void> RacerApp::StepLoadingStage() {
         ActivateScene(masterScene_, world_.GetTrackDef().id);
         SetQuadtreeBounds({{-1500.0f, -80.0f, -1500.0f}, {1500.0f, 360.0f, 1500.0f}});
         RebuildSpatialIndex();
-        SetGpuCullerEnabled(true);
+        // Perf-2: disable unused GpuCuller compute pass while Quadtree CPU culling is active
+    SetGpuCullerEnabled(false);
 
         showBoundingBoxes_ = false;
         showSelectionBoundingBox_ = false;
@@ -592,7 +605,8 @@ void RacerApp::ReloadTrackAssets() {
     ActivateScene(masterScene_, world_.GetTrackDef().id);
     SetQuadtreeBounds({{-1500.0f, -80.0f, -1500.0f}, {1500.0f, 360.0f, 1500.0f}});
     RebuildSpatialIndex();
-    SetGpuCullerEnabled(true);
+    // Perf-2: disable unused GpuCuller compute pass while Quadtree CPU culling is active
+    SetGpuCullerEnabled(false);
     GetCamera().SetClipPlanes(0.25f, 2500.0f, 0.25f);
     ApplyTrackLightingPreset(theme);
     ResetRaceSession();

@@ -13,8 +13,17 @@ struct ParticleSimUniforms {
     carWakeVelSpeed : vec4<f32>,  // xyz = carVel, w = speedMs
 };
 
+struct DrawIndirectArgs {
+    vertexCount : u32,
+    instanceCount : atomic<u32>,
+    firstVertex : u32,
+    firstInstance : u32,
+};
+
 @group(0) @binding(0) var<uniform> ubo : ParticleSimUniforms;
 @group(0) @binding(1) var<storage, read_write> particles : array<GpuParticle>;
+@group(0) @binding(2) var<storage, read_write> aliveIndices : array<u32>;
+@group(0) @binding(3) var<storage, read_write> drawArgs : DrawIndirectArgs;
 
 fn hash11Sim(n : f32) -> f32 {
     return fract(sin(n * 127.1 + 311.7) * 43758.5453123);
@@ -86,4 +95,8 @@ fn cs_simulate(@builtin(global_invocation_id) gid : vec3<u32>) {
     p.velLife = vec4<f32>(vel, life);
     p.misc.y = rotRad;
     particles[idx] = p;
+    if (life > 0.0) {
+        let slot = atomicAdd(&drawArgs.instanceCount, 1u);
+        aliveIndices[slot] = idx;
+    }
 }

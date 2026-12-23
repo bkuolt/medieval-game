@@ -15,8 +15,17 @@ struct WeatherSimUniforms {
     counts : vec4<f32>,    // x = maxParticles, y = intensity [0..1]
 };
 
+struct DrawIndirectArgs {
+    vertexCount : u32,
+    instanceCount : atomic<u32>,
+    firstVertex : u32,
+    firstInstance : u32,
+};
+
 @group(0) @binding(0) var<uniform> ubo : WeatherSimUniforms;
 @group(0) @binding(1) var<storage, read_write> particles : array<GpuParticle>;
+@group(0) @binding(2) var<storage, read_write> aliveIndices : array<u32>;
+@group(0) @binding(3) var<storage, read_write> drawArgs : DrawIndirectArgs;
 
 fn hash11(n : f32) -> f32 {
     return fract(sin(n * 127.1 + 311.7) * 43758.5453123);
@@ -87,4 +96,6 @@ fn cs_weather(@builtin(global_invocation_id) gid : vec3<u32>) {
     p.params = vec4<f32>(1.0, 0.0, 0.0, -9999.0);
     p.misc = vec4<f32>(select(2.0, 4.0, isSnow), fi * 0.37, select(0.0, 0.8, isSnow), 0.3);
     particles[idx] = p;
+    let slot = atomicAdd(&drawArgs.instanceCount, 1u);
+    aliveIndices[slot] = idx;
 }

@@ -377,7 +377,11 @@ void PipelineManager::AppendRenderItem(const scene::Scene& scene, const scene::S
     const bool hasMat = (prim.materialIndex >= 0 && prim.materialIndex < static_cast<int>(scene.materials.size()));
     const bool isTransparent = hasMat && IsMaterialTransparentOrTransmissive(scene.materials[prim.materialIndex]);
     const bool isDoubleSided = hasMat && scene.materials[prim.materialIndex].doubleSided;
-    if (hasMat && scene.materials[prim.materialIndex].transmissionFactor > 0.001f) {
+    // Smart Transmission Bypass: thin clear automotive glass skips the expensive full-scene 4x MSAA OpaqueCopy split
+    const bool needsSceneRefraction{hasMat && scene.materials[prim.materialIndex].transmissionFactor > 0.05f &&
+                                    (scene.materials[prim.materialIndex].roughnessFactor > 0.08f ||
+                                     scene.materials[prim.materialIndex].thicknessFactor > 0.02f)};
+    if (needsSceneRefraction) {
         hasTransmissiveItems_ = true;
     }
     renderItemsScratch_.push_back(RenderItem{

@@ -212,6 +212,13 @@ core::Result<void> Context::Initialize(const ContextConfig& config) {
                  caps.supportsBindlessTextures ? "YES" : "NO", caps.maxBindingArrayElements,
                  caps.supportsSubgroups ? "YES" : "NO", caps.supportsTimestampQueries ? "YES" : "NO");
 
+    if (device_.GetBackendType() == core::BackendType::WebGpu && sampleCount_ != 1u && sampleCount_ != 4u) {
+        const uint32_t clamped{(sampleCount_ >= 4u) ? 4u : 1u};
+        BGL_LOG_WARN("WebGPU core spec guarantees MSAA sample counts [1, 4]; clamping requested {}x to {}x.",
+                     sampleCount_, clamped);
+        sampleCount_ = clamped;
+    }
+
     if (!CreateRenderBuffers()) {
         Shutdown();
         return std::unexpected("Failed to allocate RHI HDR/Depth render targets");

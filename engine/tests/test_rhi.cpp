@@ -732,3 +732,29 @@ fn fs_main() -> @location(0) vec4<f32> {
     EXPECT_EQ((*pxRes)[centerOff + 3], 255);
     EXPECT_EQ(dev.GetUncapturedErrorCount(), 0u);
 }
+
+TEST(RhiTest, RenderPassEncoderElidesRedundantBinds) {
+    rhi::CommandEncoder enc{"ElideTestEnc"};
+    rhi::RenderPipelineHandle pipeA{1u, 1u};
+    rhi::BindGroupHandle bgA{2u, 1u};
+    rhi::BufferHandle vbA{3u, 1u};
+    rhi::BufferHandle ibA{4u, 1u};
+
+    {
+        auto rp{enc.BeginRenderPass({.label = "ElidePass"})};
+        rp.SetPipeline(pipeA);
+        rp.SetPipeline(pipeA);
+        rp.SetBindGroup(0u, bgA);
+        rp.SetBindGroup(0u, bgA);
+        rp.SetVertexBuffer(0u, vbA, 0u, 64u);
+        rp.SetVertexBuffer(0u, vbA, 0u, 64u);
+        rp.SetIndexBuffer(ibA, rhi::IndexFormat::Uint32, 0u, 128u);
+        rp.SetIndexBuffer(ibA, rhi::IndexFormat::Uint32, 0u, 128u);
+        rp.DrawIndexed(3u);
+    }
+    ASSERT_EQ(enc.Commands().size(), 1u);
+    const auto* passRec{std::get_if<rhi::cmd::RenderPassRecord>(&enc.Commands()[0])};
+    ASSERT_NE(passRec, nullptr);
+    // Exactly 1 SetPipeline + 1 SetBindGroup + 1 SetVertexBuffer + 1 SetIndexBuffer + 1 DrawIndexed = 5 commands
+    EXPECT_EQ(passRec->commands.size(), 5u);
+}

@@ -27,7 +27,12 @@
 - [x] Gate Phase 3 (Shader `44/44` + `6/6` Racer OK, `bgl_unit_tests` `387/387 PASSED`, GLB-Validator `0` Errors/Warnings, WebGPU `--validation` `0` Errors, Screenshot `/tmp/racer_v5_phase3_check.png`) + Commit
 
 ## Phase 4 — Performance-Optimierungen (`Perf-1` bis `Perf-10`)
-- [ ] Perf-1..Perf-10 + Gate Phase 4 + Commit
+- [~] Perf-1 State-Elision (`CommandList.hpp` Dirty-Tracking für `BindGroup`/`VB`/`IB` + `RhiTest.RenderPassEncoderElidesRedundantBinds`), Mip-Batching & async Validation-Modus siehe Offene Punkte
+- [~] Perf-2 Leerlauffahrender `GpuCuller` deaktiviert (`SetGpuCullerEnabled(false)`); Flat-Cache / statisch-dynamisch / echtes Indirect-Culling siehe Offene Punkte
+- [~] Perf-4 GPU-Compute `AliveList` + `DrawIndirectArgs` (`particles_sim.wgsl`, `weather_sim.wgsl`, `particles_render.wgsl`, `GpuParticleSystem.{hpp,cpp}`); Half-Res Smoke Composite siehe Offene Punkte
+- [~] Perf-5 Smart Transmission Bypass (`PipelineRender.cpp`) + konfigurierbares `--msaa 1|2|4` (WebGPU-Spec-Fix: Core-WebGPU klemmt `2x` auf `1x` in `Context.cpp` & `RacerApp.cpp`); RenderGraph/Compute-MipGen siehe Offene Punkte
+- [x] Perf-10 CLI-Qualitäts-Presets (`--quality low|balanced|high|ultra` in `RacerApp.{hpp,cpp}` & `main.cpp`)
+- [x] Gate Phase 4 (`check_shader_sync: OK`, `bgl_unit_tests` `388/390 PASSED`, `racer_sim_tests` `20/20 PASSED`, WebGPU `--no-vsync --quality balanced --validation` `600` Frames in `21.3 s` / `0` Errors, Screenshot `/tmp/racer_v5_perf_gate.png`) + Commit
 
 ## Phase 5 — Spiel-Loop, Menüs, KI-Ausbau & Polish
 - [ ] 5.1..5.4 + Gate Phase 5 + Commit
@@ -49,5 +54,8 @@
 - **Phase 3.1:** `ColorGradingPreset::None` heißt im Code `ColorGradingPreset::Neutral`. `Depth24Plus` wurde zentral über `Context::GetDepthFormat()` (`Depth32Float`) in Engine, Tests, Racer und Medieval (`Overlay3D`, `TerrainPass`, `WaterPass`) ersetzt. `particles_render.wgsl` vermeidet WGSL-Schlüsselwort `meta` (`pMeta`). `tonemap.wgsl` rein ASCII (kein Em-Dash in C++-Embedding).
 
 ## Offene Punkte / Blocker
-- **3.3.A / 3.3.C / 3.3.D (Folge-Iteration):** Vollständige 1024-px-Folien-/Fassaden-Texturgeneratoren in `tex_gen.py`, Alpha-Masking-Umbau aller Baum-/Prop-Skripte (`gen_*_props.py`), Class-A-Karosserie-Neubau (`95k–145k` Tris) sowie `fetch_real_assets.py` / `rig_external_car.py` v2.0.
+- **3.3.A / 3.3.C / 3.3.D (Folge-Iteration):** Vollständige 1024-px-Folien-/Fassaden-Texturgeneratoren in `tex_gen.py`, Alpha-Masking-Umbau aller Baum-/Prop-Skripte (`gen_*_props.py`), Class-A-Karosserie-Neubau (`95k–145k` Tris) sowie `fetch_real_assets.py` / `rig_external_car.py` v2.0; einzelne `cliff_b.glb`-Felsen auf Hangneigung noch leicht schwebend (in `/tmp/racer_v5_perf_gate.png` sichtbar).
 - **3.4 (Folge-Iteration):** Großer `SoundEngine`-Umbau (6 `ma_sound_group`-Buses, RAM-Preload/Copy-Instancing, FDN-Reverb/LPF/HPF, Emscripten-WebAudio) + `gen_racer_audio.py` 3-Band-Crossfade-Synthese.
+- **3.5 Optik-Feintuning:** Wand-Schramm-Funken in `RacerVfx.cpp` / `particles_render.wgsl` aktuell noch etwas zu breit/groß (Starburst-Eindruck in `/tmp/racer_v5_perf_gate.png`).
+- **Phase 4 Folge-Optimierungen:** `Perf-1` Mip-Batching (`PrepareScene`) + `syncBindGroupValidation`, `Perf-2` `staticTransformVersion_` + `FlatNodeInstanceCache` + `GpuCuller`-Indirect, `Perf-3` `1024²×3` 2DArray-CSM + Per-Cascade-Staggering, `Perf-4` Half-Res Smoke Composite, `Perf-6` Opaque `Z-Pre-Pass`, `Perf-7` `ssr_half.wgsl` + `godrays_quarter.wgsl`, `Perf-8` `8×8` Terrain-/Ocean-Chunks + gemergter `TrackPass`, `Perf-9` `KTX2/BC7` + Async-Decode + CPU-RAM-Freigabe, `Perf-10` `GpuFrameProfiler` (`TimestampQuery`) + `F11`-HUD.
+- **Phase 4 WebGPU-Spec-Fix:** Core-WebGPU garantiert MSAA-Samplecounts `[1, 4]` (kein `2×` ohne `TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES`). `Context.cpp` klemmt `2× → 1×` auf WebGPU und `BalancedWebGpu` nutzt `1×` + FXAA.

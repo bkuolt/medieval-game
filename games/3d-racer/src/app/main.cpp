@@ -27,6 +27,22 @@ racer::app::RacerAppConfig ParseArgs(int argc, char** argv) {
             cfg.fullscreen = false;
         } else if (arg == "--no-vsync") {
             cfg.vsync = false;
+        } else if (arg == "--msaa" && i + 1 < argc) {
+            uint64_t m{0};
+            if (ParseU64(argv[++i], m) && (m == 1 || m == 2 || m == 4)) {
+                cfg.msaaSamples = static_cast<uint32_t>(m);
+            }
+        } else if (arg == "--quality" && i + 1 < argc) {
+            const std::string_view val{argv[++i]};
+            if (val == "low") {
+                cfg.qualityPreset = racer::app::QualityPreset::LowWasm;
+            } else if (val == "high") {
+                cfg.qualityPreset = racer::app::QualityPreset::RealisticHigh;
+            } else if (val == "ultra") {
+                cfg.qualityPreset = racer::app::QualityPreset::Ultra;
+            } else {
+                cfg.qualityPreset = racer::app::QualityPreset::BalancedWebGpu;
+            }
         } else if (arg == "--validation") {
             cfg.enableValidation = true;
         } else if (arg == "--no-focus-pause") {

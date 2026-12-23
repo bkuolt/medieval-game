@@ -107,6 +107,8 @@ private:
     glm::vec4 headlightPosDir_{0.0f};
 
     rhi::UniqueBuffer particleBuffer_{};
+    rhi::UniqueBuffer aliveIndexBuffer_{};
+    rhi::UniqueBuffer indirectArgsBuffer_{};
     rhi::UniqueBuffer simUniformBuffer_{};
     rhi::UniqueBuffer renderUniformBuffer_{};
     rhi::UniqueTexture fallbackDepthTex_{};

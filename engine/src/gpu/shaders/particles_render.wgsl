@@ -21,6 +21,7 @@ struct ParticleRenderUniforms {
 @group(0) @binding(0) var<uniform> ubo : ParticleRenderUniforms;
 @group(0) @binding(1) var<storage, read> particles : array<GpuParticle>;
 @group(0) @binding(2) var linearDepthTex : texture_2d<f32>;
+@group(0) @binding(3) var<storage, read> aliveIndices : array<u32>;
 
 struct VertexOut {
     @builtin(position) clipPos : vec4<f32>,
@@ -65,7 +66,8 @@ fn vs_particle(@builtin(vertex_index) vIdx : u32, @builtin(instance_index) instI
         vec2<f32>(-0.5, -0.5), vec2<f32>( 0.5, -0.5), vec2<f32>( 0.5,  0.5),
         vec2<f32>(-0.5, -0.5), vec2<f32>( 0.5,  0.5), vec2<f32>(-0.5,  0.5)
     );
-    let p = particles[instIdx];
+    let realIdx = aliveIndices[instIdx];
+    let p = particles[realIdx];
     var out : VertexOut;
     if (p.velLife.w <= 0.0 || p.posSize.w <= 0.0) {
         out.clipPos = vec4<f32>(0.0, 0.0, 2.0, 1.0);
@@ -136,7 +138,7 @@ fn vs_particle(@builtin(vertex_index) vIdx : u32, @builtin(instance_index) instI
     out.uv = c + vec2<f32>(0.5);
     out.color = vec4<f32>(p.color.rgb, p.color.a * smoothstep(0.0, 0.15, lifeRatio));
     out.viewZ = max(clip.w, 0.0);
-    out.seed = f32(instIdx & 255u) * 0.37;
+    out.seed = f32(realIdx & 255u) * 0.37;
     out.pMeta = vec4<f32>(p.misc.x, lifeRatio, p.misc.y, ageT);
     out.worldPos = worldPos;
     return out;

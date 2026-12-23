@@ -245,13 +245,33 @@ public:
 
     RenderPassEncoder(RenderPassEncoder&& other) noexcept
         : record_{std::exchange(other.record_, nullptr)},
-          lastPipeline_{std::exchange(other.lastPipeline_, RenderPipelineHandle{})} {}
+          lastPipeline_{std::exchange(other.lastPipeline_, RenderPipelineHandle{})},
+          lastBindGroups_{std::exchange(other.lastBindGroups_, {})},
+          lastDynOffsetCounts_{std::exchange(other.lastDynOffsetCounts_, {})},
+          lastDynOffsets_{std::exchange(other.lastDynOffsets_, {})},
+          lastVertexBuffers_{std::exchange(other.lastVertexBuffers_, {})},
+          lastVertexOffsets_{std::exchange(other.lastVertexOffsets_, {})},
+          lastVertexSizes_{std::exchange(other.lastVertexSizes_, {})},
+          lastIndexBuffer_{std::exchange(other.lastIndexBuffer_, BufferHandle{})},
+          lastIndexFormat_{std::exchange(other.lastIndexFormat_, IndexFormat::Uint32)},
+          lastIndexOffset_{std::exchange(other.lastIndexOffset_, 0)},
+          lastIndexSize_{std::exchange(other.lastIndexSize_, kWholeSize)} {}
 
     RenderPassEncoder& operator=(RenderPassEncoder&& other) noexcept {
         if (this != &other) {
             End();
             record_ = std::exchange(other.record_, nullptr);
             lastPipeline_ = std::exchange(other.lastPipeline_, RenderPipelineHandle{});
+            lastBindGroups_ = std::exchange(other.lastBindGroups_, {});
+            lastDynOffsetCounts_ = std::exchange(other.lastDynOffsetCounts_, {});
+            lastDynOffsets_ = std::exchange(other.lastDynOffsets_, {});
+            lastVertexBuffers_ = std::exchange(other.lastVertexBuffers_, {});
+            lastVertexOffsets_ = std::exchange(other.lastVertexOffsets_, {});
+            lastVertexSizes_ = std::exchange(other.lastVertexSizes_, {});
+            lastIndexBuffer_ = std::exchange(other.lastIndexBuffer_, BufferHandle{});
+            lastIndexFormat_ = std::exchange(other.lastIndexFormat_, IndexFormat::Uint32);
+            lastIndexOffset_ = std::exchange(other.lastIndexOffset_, 0);
+            lastIndexSize_ = std::exchange(other.lastIndexSize_, kWholeSize);
         }
         return *this;
     }
@@ -266,10 +286,30 @@ public:
         record_->commands.emplace_back(cmd::SetRenderPipeline{.pipeline = pipeline});
     }
 
-    /** @brief Binds `group` at set `index` with optional dynamic buffer offsets. */
+    /** @brief Binds `group` at set `index` with optional dynamic buffer offsets (elides redundant binds). */
     void SetBindGroup(uint32_t index, BindGroupHandle group, std::span<const uint32_t> dynamicOffsets = {}) {
         if (!record_ || !group.IsValid()) {
             return;
+        }
+        if (index < 4u && dynamicOffsets.size() <= 4u) {
+            bool same{lastBindGroups_[index] == group &&
+                      lastDynOffsetCounts_[index] == static_cast<uint8_t>(dynamicOffsets.size())};
+            if (same) {
+                for (size_t i{0}; i < dynamicOffsets.size(); ++i) {
+                    if (lastDynOffsets_[index][i] != dynamicOffsets[i]) {
+                        same = false;
+                        break;
+                    }
+                }
+            }
+            if (same) {
+                return;
+            }
+            lastBindGroups_[index] = group;
+            lastDynOffsetCounts_[index] = static_cast<uint8_t>(dynamicOffsets.size());
+            for (size_t i{0}; i < dynamicOffsets.size(); ++i) {
+                lastDynOffsets_[index][i] = dynamicOffsets[i];
+            }
         }
         record_->commands.emplace_back(cmd::MakeSetBindGroup(index, group, dynamicOffsets));
     }
@@ -277,6 +317,15 @@ public:
     void SetVertexBuffer(uint32_t slot, BufferHandle buffer, uint64_t offset = 0, uint64_t size = kWholeSize) {
         if (!record_ || !buffer.IsValid()) {
             return;
+        }
+        if (slot < 4u && lastVertexBuffers_[slot] == buffer && lastVertexOffsets_[slot] == offset &&
+            lastVertexSizes_[slot] == size) {
+            return;
+        }
+        if (slot < 4u) {
+            lastVertexBuffers_[slot] = buffer;
+            lastVertexOffsets_[slot] = offset;
+            lastVertexSizes_[slot] = size;
         }
         record_->commands.emplace_back(
             cmd::SetVertexBuffer{.slot = slot, .buffer = buffer, .offset = offset, .size = size});
@@ -286,6 +335,14 @@ public:
         if (!record_ || !buffer.IsValid()) {
             return;
         }
+        if (lastIndexBuffer_ == buffer && lastIndexFormat_ == format && lastIndexOffset_ == offset &&
+            lastIndexSize_ == size) {
+            return;
+        }
+        lastIndexBuffer_ = buffer;
+        lastIndexFormat_ = format;
+        lastIndexOffset_ = offset;
+        lastIndexSize_ = size;
         record_->commands.emplace_back(
             cmd::SetIndexBuffer{.buffer = buffer, .format = format, .offset = offset, .size = size});
     }
@@ -366,11 +423,25 @@ public:
     void End() noexcept {
         record_ = nullptr;
         lastPipeline_ = RenderPipelineHandle{};
+        lastBindGroups_ = {};
+        lastDynOffsetCounts_ = {};
+        lastVertexBuffers_ = {};
+        lastIndexBuffer_ = BufferHandle{};
     }
 
 private:
     cmd::RenderPassRecord* record_{nullptr};
     RenderPipelineHandle lastPipeline_{};
+    std::array<BindGroupHandle, 4> lastBindGroups_{};
+    std::array<uint8_t, 4> lastDynOffsetCounts_{};
+    std::array<std::array<uint32_t, 4>, 4> lastDynOffsets_{};
+    std::array<BufferHandle, 4> lastVertexBuffers_{};
+    std::array<uint64_t, 4> lastVertexOffsets_{};
+    std::array<uint64_t, 4> lastVertexSizes_{kWholeSize, kWholeSize, kWholeSize, kWholeSize};
+    BufferHandle lastIndexBuffer_{};
+    IndexFormat lastIndexFormat_{IndexFormat::Uint32};
+    uint64_t lastIndexOffset_{0};
+    uint64_t lastIndexSize_{kWholeSize};
 };
 
 /**
