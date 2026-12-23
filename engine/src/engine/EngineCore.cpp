@@ -19,7 +19,6 @@
 
 #if defined(BGL_PLATFORM_NATIVE)
 #include <SDL2/SDL.h>
-#include <SDL2/SDL_vulkan.h>
 #endif
 
 namespace bgl::engine {
@@ -72,11 +71,11 @@ core::Result<void> EngineCore::Initialize(const EngineCoreConfig& config) {
         nativeWindow_ = window;
         int drawW{static_cast<int>(width)};
         int drawH{static_cast<int>(height)};
-        if ((winFlags & SDL_WINDOW_VULKAN) != 0u) {
-            SDL_Vulkan_GetDrawableSize(window, &drawW, &drawH);
-        } else {
-            SDL_GetWindowSize(window, &drawW, &drawH);
-        }
+#if SDL_VERSION_ATLEAST(2, 26, 0)
+        SDL_GetWindowSizeInPixels(window, &drawW, &drawH);
+#else
+        SDL_GetWindowSize(window, &drawW, &drawH);
+#endif
         SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
         SDL_EventState(SDL_DROPTEXT, SDL_ENABLE);
         BGL_LOG_INFO("Created native SDL2 window {}x{} (drawable {}x{}, fullscreen={}, Drag & Drop enabled)", width,
@@ -91,11 +90,11 @@ core::Result<void> EngineCore::Initialize(const EngineCoreConfig& config) {
     if (nativeWindow_) {
         int drawW{static_cast<int>(width)};
         int drawH{static_cast<int>(height)};
-        if ((SDL_GetWindowFlags(nativeWindow_) & SDL_WINDOW_VULKAN) != 0u) {
-            SDL_Vulkan_GetDrawableSize(nativeWindow_, &drawW, &drawH);
-        } else {
-            SDL_GetWindowSize(nativeWindow_, &drawW, &drawH);
-        }
+#if SDL_VERSION_ATLEAST(2, 26, 0)
+        SDL_GetWindowSizeInPixels(nativeWindow_, &drawW, &drawH);
+#else
+        SDL_GetWindowSize(nativeWindow_, &drawW, &drawH);
+#endif
         cfg.width = static_cast<uint32_t>(std::max(1, drawW));
         cfg.height = static_cast<uint32_t>(std::max(1, drawH));
     }

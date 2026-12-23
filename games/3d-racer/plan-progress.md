@@ -42,7 +42,11 @@
 - [x] Gate Phase 5 (`racer_sim_tests`: `25/25 PASSED` in `386 ms`, inkl. aller 5 neuen Phase-5-Tests) + Commit
 
 ## Phase 6 — Abschlussprüfung & Verifikation
-- [ ] End-to-End Check + Commit
+- [x] `check_layering.py`: OK (`0` violations — `#include <SDL2/SDL_vulkan.h>` in `EngineCore.cpp` durch `SDL_GetWindowSizeInPixels` ersetzt)
+- [x] `check_shader_sync.py`: OK
+- [x] `ctest` (28/28 Tests inkl. `AllUnitTests`, `LayeringCheck`, `ShaderSyncCheck`, 25/25 `racer_sim_tests`): **100 % PASSED** (`16.53 s`)
+- [x] 7 Headless-Läufe (WebGPU `--validation` über alle 4 Biome, Nacht+Regen, `--reverse` sowie Vulkan-Sanity): **`0` Errors / `0` WebGPU Validation-Errors**
+- [x] Alle 7 Screenshots via `read_file` visuell geprüft (`/tmp/racer_v5_webgpu_{beach_action,night_rain,alpine,canyon,city,reverse}.png`, `/tmp/racer_v5_vulkan_sanity.png`) + Abschluss-Commit
 
 ## Entscheidungen & Abweichungen
 - **Phase 1.2 (`ArcadeCar.cpp`):**
